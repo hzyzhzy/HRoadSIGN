@@ -172,10 +172,9 @@ public class SignEditScreen extends Screen {
                                     sideButton.setMessage(Component.literal(
                                             smallSide == 0 ? "编辑：正面" : "编辑：背面"));
                                 }
-                                SignBlockEntity s2 = be();
-                                String cur = s2 == null ? null : s2.getCustomText()
-                                        .get(smallSide == 0 ? "small_front" : "small_back");
-                                if (input != null) input.setValue(cur == null ? "" : cur);
+                                if (input != null) {
+                                    input.setValue(currentText(smallSide == 0 ? "small_front" : "small_back"));
+                                }
                             })
                     .bounds(pvX() + 118, barY, 104, 18).build();
             addRenderableWidget(sideButton);
@@ -214,6 +213,61 @@ public class SignEditScreen extends Screen {
     private void say(String msg) {
         flash = msg;
         flashUntil = System.currentTimeMillis() + 2500;
+    }
+
+    /**
+     * 某个槽位「此刻牌面上显示的文字」：自定义过就是自定义的，否则按服务端存的版面算出来。
+     * 编辑时用它预填输入框，点开就能直接改。
+     */
+    private String currentText(String slot) {
+        SignBlockEntity sbe = be();
+        if (sbe == null) return "";
+        String custom = sbe.getCustomText().get(slot);
+        if (custom != null && !custom.isEmpty()) return custom;
+
+        if (slot.startsWith("small_")) {
+            double x = sbe.getBlockPos().getX() + 0.5;
+            double z = sbe.getBlockPos().getZ() + 0.5;
+            var sm = com.hzy.lupai.data.SignContent.smallAt(x, z, sbe.getFacing());
+            return "small_front".equals(slot) ? sm.cn : sm.cnBack;
+        }
+
+        var panel = com.hzy.lupai.data.SignContent.decode(sbe.getLayoutJson());
+        if (panel == null) return "";
+        int dirIdx = Math.floorMod(sbe.getFacing() + 2, 4);
+        switch (slot) {
+            case "north":
+                return com.hzy.lupai.data.SignContent.DIR_CN[dirIdx] + " "
+                        + com.hzy.lupai.data.SignContent.DIR_EN[dirIdx];
+            case "top_name":
+                return panel.ahead.isEmpty() ? panel.cross : panel.ahead.get(0).name;
+            case "top_dist":
+                return panel.ahead.isEmpty() ? ""
+                        : "(" + SignDataProvider.roundDist(panel.ahead.get(0).dist) + "m)";
+            case "cross":
+                return panel.cross;
+            case "left_name":
+                return panel.left.isEmpty() ? "" : panel.left.get(0).name;
+            case "left_dist":
+                return panel.left.isEmpty() ? ""
+                        : "(" + SignDataProvider.roundDist(panel.left.get(0).dist) + "m)";
+            case "right_name":
+                return panel.right.isEmpty() ? "" : panel.right.get(0).name;
+            case "right_dist":
+                return panel.right.isEmpty() ? ""
+                        : "(" + SignDataProvider.roundDist(panel.right.get(0).dist) + "m)";
+            case "bottom": {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i <= 2 && i < panel.ahead.size(); i++) {
+                    if (sb.length() > 0) sb.append(' ');
+                    sb.append(panel.ahead.get(i).name).append(' ')
+                            .append(SignDataProvider.roundDist(panel.ahead.get(i).dist)).append('m');
+                }
+                return sb.toString();
+            }
+            default:
+                return "";
+        }
     }
 
     private void applyInput() {
@@ -582,9 +636,7 @@ public class SignEditScreen extends Screen {
                         && uy >= r[1] - 3 && uy < r[1] + r[3] + 3) {
                     selected = en.getKey();
                     flyTo(s.L + s.W / 2.0, s.T + s.H / 2.0, ZOOM_MAX);
-                    SignBlockEntity sbe = be();
-                    String cur = sbe != null ? sbe.getCustomText().get(selected) : null;
-                    input.setValue(cur == null ? "" : cur);
+                    input.setValue(currentText(selected));
                     setFocused(input);
                     return true;
                 }
