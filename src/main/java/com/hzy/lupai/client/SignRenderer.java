@@ -164,6 +164,13 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             SignCache.releaseLast();   // 已上传 GPU，丢掉 13MB 的 CPU 副本
         }
 
+        // 光影的阴影渲染阶段直接跳过整块牌：
+        //   牌面是 6×4 格的双面大平面，横梁又贴在牌面背后 0.1 格 —— 两者在 shadow map 里
+        //   深度几乎相同，牌面就会收到「横梁 + 自己」的影子，表现就是靠近时牌面上一块怪影子、
+        //   走远（超出阴影覆盖范围）就没了。单面渲染只能解决自遮挡，挡不住横梁投上来，
+        //   所以整块牌不参与阴影投射。代价：地面上不再有牌子自己的影子。
+        if (inShadowPass()) return;
+
         final ResourceLocation panelLoc = loc;
         pose.pushPose();
         // 把模型原点从方块中心对齐，并按朝向旋转
@@ -173,13 +180,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // m_metal 用金属灰贴图（大小牌都一样，小牌的柱/抱箍/底座已拆成 m_metal）；
         // m_panel 用动态绘制的牌面。
         // light 用真实世界光照（不要 FULL_BRIGHT，否则阴天/夜里也发亮）
-        // 光影的阴影贴图里跳过牌面：6×4 格的大平面在 shadow map 里会和自己打架
-        // （shadow acne），表现就是走近了牌面上罩一层怪影子、走远（超出阴影范围）就没了。
-        // 铁骨架照旧投影，地面的牌子影子还在。
-        final boolean shadowPass = inShadowPass();
         model.render(pose, buf, 1.0f, light,
-                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX
-                        : (shadowPass ? null : panelLoc));
+                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX : panelLoc);
 
         pose.popPose();
     }

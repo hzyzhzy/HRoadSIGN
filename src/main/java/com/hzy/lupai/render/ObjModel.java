@@ -172,6 +172,19 @@ public final class ObjModel {
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
                        java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf) {
+        render(pose, buf, alpha, light, texOf, false);
+    }
+
+    /**
+     * @param cullBackface 是否做背面剔除。正常渲染要 false（手工画的圆柱/梯形板绕序不统一，
+     *                     剔除会丢面）；但光影的<b>阴影渲染阶段</b>必须 true ——
+     *                     牌面是双面片，两面在 shadow map 里深度几乎相同，
+     *                     不剔除就会出现「牌面上罩一层自己影子」的斑纹。
+     */
+    public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                       float alpha, int light,
+                       java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf,
+                       boolean cullBackface) {
         PoseStack.Pose p = pose.last();
         Matrix4f mat = p.pose();
         Matrix3f nmat = p.normal();
@@ -181,8 +194,9 @@ public final class ObjModel {
             if (tex == null) continue;
             // entityCutoutNoCull：不做背面剔除（手工画的圆柱/梯形板绕序不完全一致，
             // 用 entitySolid 时会有几个面被剔掉看不见），alpha test 对全不透明贴图无影响。
-            VertexConsumer vc = buf.getBuffer(
-                    net.minecraft.client.renderer.RenderType.entityCutoutNoCull(tex));
+            VertexConsumer vc = buf.getBuffer(cullBackface
+                    ? net.minecraft.client.renderer.RenderType.entityCutout(tex)
+                    : net.minecraft.client.renderer.RenderType.entityCutoutNoCull(tex));
             for (Face f : g.faces) {
                 for (int[] v : f.verts) {
                     float x = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3] : 0;
