@@ -32,8 +32,12 @@ import java.util.Map;
  */
 public class SignEditScreen extends Screen {
 
+    /** 大牌画布 */
     private static final double CANVAS_W = 2268.0;
     private static final double CANVAS_H = 1513.0;
+    /** 小牌模板（正方形 UV） */
+    private static final double SMALL_W = 2048.0;
+    private static final double SMALL_H = 2048.0;
     /** 聚焦放大倍数 */
     private static final float ZOOM_MAX = 2.0f;
     /** 每帧推进的归一化时间（≈12 帧走完，60fps 下 0.2 秒） */
@@ -59,6 +63,11 @@ public class SignEditScreen extends Screen {
 
     private EditBox input;
     private Button modeButton;
+    /** 小牌当前编辑哪一面：0 = 正面（朝 facing），1 = 背面 */
+    private int smallSide = 0;
+    /** 小牌 3D 预览：推近程度、模型绕 Y 轴的角度（切面时转 180°） */
+    private float smallZoom = 1f, smallZoomTo = 1f;
+    private float smallYaw, smallYawTo;
 
     private ResourceLocation previewTex;
     private int previewW, previewH;
@@ -84,6 +93,22 @@ public class SignEditScreen extends Screen {
         this.cyFrom = this.cyTo = this.cy;
     }
 
+    /** 这块牌是不是小牌 */
+    private boolean isSmall() {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return false;
+        return level.getBlockState(pos).getBlock() instanceof com.hzy.lupai.block.SignBlock sb
+                && sb.kind() == com.hzy.lupai.block.SignBlock.Kind.SMALL;
+    }
+
+    private double canvasW() {
+        return isSmall() ? SMALL_W : CANVAS_W;
+    }
+
+    private double canvasH() {
+        return isSmall() ? SMALL_H : CANVAS_H;
+    }
+
     private SignBlockEntity be() {
         var level = Minecraft.getInstance().level;
         return (level != null && level.getBlockEntity(pos) instanceof SignBlockEntity sbe) ? sbe : null;
@@ -104,10 +129,10 @@ public class SignEditScreen extends Screen {
         SignBlockEntity sbe = be();
         int maxW = (int) (this.width * 0.72);
         previewW = maxW;
-        previewH = (int) (maxW * CANVAS_H / CANVAS_W);
+        previewH = (int) (maxW * canvasH() / canvasW());
         if (pvY() + previewH > this.height - 60) {
             previewH = this.height - 60 - pvY();
-            previewW = (int) (previewH * CANVAS_W / CANVAS_H);
+            previewW = (int) (previewH * canvasW() / canvasH());
         }
 
         int barY = pvY() + previewH + 8;
@@ -126,6 +151,22 @@ public class SignEditScreen extends Screen {
         input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车生效"));
         addRenderableWidget(input);
 
+        if (isSmall()) {
+            addRenderableWidget(Button.builder(
+                            Component.literal(smallSide == 0 ? "编辑：正面" : "编辑：背面"),
+                            b -> {
+                                smallSide = 1 - smallSide;
+                                // 真正把模型转过去：正面 0°、背面 180°
+                                smallZoomTo = 1.3f;
+                                smallYawTo = smallSide == 0 ? 0f : 180f;
+                                SignBlockEntity s2 = be();
+                                String cur = s2 == null ? null
+                                        : s2.getCustomText().get(smallSide == 0 ? "small_front" : "small_back");
+                                if (input != null) input.setValue(cur == null ? "" : cur);
+                                rebuildWidgets();
+                            })
+                    .bounds(pvX() + previewW - 170, barY, 86, 20).build());
+        }
         addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
                 .bounds(pvX() + previewW - 80, barY, 80, 20).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
@@ -154,6 +195,13 @@ public class SignEditScreen extends Screen {
     }
 
     private void applyInput() {
+        if (isSmall()) {
+            String slot = smallSide == 0 ? "small_front" : "small_back";
+            send(slot, input.getValue(), true);
+            uploadedFor = Integer.MIN_VALUE;
+            say("已应用：" + (smallSide == 0 ? "正面路名" : "背面路名"));
+            return;
+        }
         if (selected == null) {
             say("先点一下牌面上的文字框，再输入");
             return;
@@ -201,10 +249,11 @@ public class SignEditScreen extends Screen {
 
     /** 当前可见的画布窗口：{左上 u0, 左上 v0, 可见宽, 可见高} */
     private double[] viewport() {
-        double vw = CANVAS_W / zoom;
-        double vh = CANVAS_H / zoom;
-        double u0 = clamp(cx - vw / 2, 0, CANVAS_W - vw);
-        double v0 = clamp(cy - vh / 2, 0, CANVAS_H - vh);
+        double cw = canvasW(), ch = canvasH();
+        double vw = cw / zoom;
+        double vh = ch / zoom;
+        double u0 = clamp(cx - vw / 2, 0, cw - vw);
+        double v0 = clamp(cy - vh / 2, 0, ch - vh);
         return new double[]{u0, v0, vw, vh};
     }
 
@@ -232,7 +281,9 @@ public class SignEditScreen extends Screen {
         if (hash == uploadedFor) return;
         uploadedFor = hash;
 
-        BufferedImage img = SignDataProvider.bigTexture(sbe, sbe.getTheme());
+        BufferedImage img = isSmall()
+                ? SignDataProvider.smallTexture(sbe, sbe.getTheme())
+                : SignDataProvider.bigTexture(sbe, sbe.getTheme());
         if (img == null) return;
         try {
             int w = img.getWidth(), h = img.getHeight();
@@ -253,6 +304,56 @@ public class SignEditScreen extends Screen {
             com.hzy.lupai.cache.SignCache.releaseLast();
         } catch (Exception e) {
             Lupai.LOG.error("编辑预览上传失败", e);
+        }
+    }
+
+    /**
+     * 小牌预览：直接把整块模型（牌面 + 立柱）画进界面。
+     * 切「正面 / 背面」时模型绕 Y 轴真的转 180°（不是换一张贴图），
+     * 同时非线性推近一点，手感和大牌点槽位那套一致。
+     */
+    private void renderSmall3D(SignBlockEntity sbe, int x, int y, int mouseX, int mouseY) {
+        if (sbe == null) return;
+
+        // 平滑收敛（指数逼近，起步快收尾慢）
+        smallZoom += (smallZoomTo - smallZoom) * 0.22f;
+        smallYaw += (smallYawTo - smallYaw) * 0.22f;
+
+        // 跟随鼠标的轻微倾斜
+        float tyTo = (float) ((mouseX - (x + previewW / 2.0)) / (previewW / 2.0)) * TILT_MAX;
+        float txTo = (float) (-(mouseY - (y + previewH / 2.0)) / (previewH / 2.0)) * TILT_MAX;
+        tiltY += (Math.max(-TILT_MAX, Math.min(TILT_MAX, tyTo)) - tiltY) * 0.22f;
+        tiltX += (Math.max(-TILT_MAX, Math.min(TILT_MAX, txTo)) - tiltX) * 0.22f;
+
+        var model = SignRenderer.modelFor(false);
+        if (model == null) return;
+        java.awt.image.BufferedImage tex = SignDataProvider.smallTexture(sbe, sbe.getTheme());
+        if (tex == null) return;
+        net.minecraft.resources.ResourceLocation panel =
+                SignRenderer.uploadPublic("gui_panel_" + pos.asLong(), tex);
+        net.minecraft.resources.ResourceLocation metal = SignRenderer.metalTex();
+
+        Minecraft mc = Minecraft.getInstance();
+        float scale = (float) (previewH / 13.0) * smallZoom;
+
+        var pose = new com.mojang.blaze3d.vertex.PoseStack();
+        pose.translate(x + previewW / 2.0, y + previewH * 0.58, 200.0);
+        pose.scale(scale, -scale, scale);
+
+        var rot = new org.joml.Quaternionf();
+        rot.rotationY((float) Math.toRadians(180.0 + smallYaw + tiltY));
+        var rotX = new org.joml.Quaternionf().rotationX((float) Math.toRadians(tiltX));
+        rot.mul(rotX);
+        pose.mulPose(rot);
+        // 模型原点在方块中心：把「牌面 + 立柱」的视觉中心挪到原点
+        pose.translate(3.2f, -5.4f, 0f);
+
+        try {
+            var buf = mc.renderBuffers().bufferSource();
+            model.render(pose, buf, 1.0f, 0xF000F0,
+                    mat -> (mat != null && mat.contains("metal")) ? metal : panel);
+            buf.endBatch();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -300,11 +401,11 @@ public class SignEditScreen extends Screen {
 
         // 牌面衬底（做出一点厚度感）
         g.fill(-5, -5, previewW + 5, previewH + 5, 0xFF1A1D22);
-        if (previewTex != null) {
+        if (previewTex != null && !isSmall()) {
             // 按视口裁 UV：放大 2 倍时只画画布的 1/4
             g.blit(previewTex, 0, 0, previewW, previewH,
                     (float) vp[0], (float) vp[1], (int) vp[2], (int) vp[3],
-                    (int) CANVAS_W, (int) CANVAS_H);
+                    (int) canvasW(), (int) canvasH());
         }
 
         // 先选出「唯一一个」悬停槽位：重叠的矩形（top_name 盖住 top_dist）原来会
@@ -315,7 +416,7 @@ public class SignEditScreen extends Screen {
                 && uy >= pvY() && uy < pvY() + previewH;
         String hoverKey = null;
         long hoverArea = Long.MAX_VALUE;
-        if (inPv) {
+        if (inPv && !isSmall()) {
             for (Map.Entry<String, String> en : LABELS.entrySet()) {
                 LargeSignPainter.Slot sl = slotOf(en.getKey());
                 if (sl == null) continue;
@@ -332,6 +433,7 @@ public class SignEditScreen extends Screen {
         }
 
         for (Map.Entry<String, String> en : LABELS.entrySet()) {
+            if (isSmall()) break;      // 小牌没有大牌那套槽位，别乱画框
             LargeSignPainter.Slot sl = slotOf(en.getKey());
             if (sl == null) continue;
             int[] r = screenRect(sl, vp);
@@ -350,6 +452,13 @@ public class SignEditScreen extends Screen {
             // 牌面上一个字都不画：槽位名统一走标题栏右侧，避免和牌面里的中英文互相压
         }
         ps.popPose();
+
+        // 小牌：整块模型画在面板底之上，这样不会被底色盖掉
+        if (isSmall()) {
+            renderSmall3D(sbe, x, y, mouseX, mouseY);
+        }
+
+        // 悬停提示
 
         // 标题栏
         int barTop = y - 34;
@@ -381,8 +490,13 @@ public class SignEditScreen extends Screen {
             g.drawString(this.font, flash, x + (previewW - w) / 2, barTop + 30, 0x9EFF9E);
         }
 
-        String tip = selected == null ? "点牌面上的文字框选中槽位"
-                : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
+        String tip;
+        if (isSmall()) {
+            tip = "小牌：先切「正面 / 背面」，再在下面输入（可写 中文|English）";
+        } else {
+            tip = selected == null ? "点牌面上的文字框选中槽位"
+                    : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
+        }
         g.drawString(this.font, tip, x - 4, y - 10, 0xBFD7FF);
         if (sbe != null && sbe.isManualEdit()) {
             g.drawString(this.font, "· 手动编辑中，牌面不再随路网更新",
@@ -423,7 +537,7 @@ public class SignEditScreen extends Screen {
         // 下面的按钮条上，点「应用 / 关闭」会被槽位先吃掉（实测就是这么误触的）。
         boolean inPreview = ux >= pvX() && ux < pvX() + previewW
                 && uy >= pvY() && uy < pvY() + previewH;
-        if (inPreview) {
+        if (inPreview && !isSmall()) {
             double[] vp = viewport();
             for (Map.Entry<String, String> en : LABELS.entrySet()) {
                 LargeSignPainter.Slot s = slotOf(en.getKey());

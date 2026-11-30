@@ -262,6 +262,21 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         }
     }
 
+    /** 给编辑界面用：拿模型 / 金属贴图 / 上传贴图的手段 */
+    public static ObjModel modelFor(boolean big) {
+        ensureModels();
+        return big ? bigModel : smallModel;
+    }
+
+    public static ResourceLocation metalTex() {
+        ensureModels();
+        return METAL_TEX;
+    }
+
+    public static ResourceLocation uploadPublic(String key, BufferedImage img) {
+        return upload(key, img);
+    }
+
     @Override
     public int getViewDistance() {
         // 方块实体默认只画 64~256 格。这里放到视距的 2 倍（至少 512），

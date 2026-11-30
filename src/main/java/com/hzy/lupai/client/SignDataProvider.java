@@ -116,10 +116,25 @@ public final class SignDataProvider {
         BufferedImage tpl = eastWest ? smallTplEw : smallTplNs;
         if (tpl == null) return null;
 
+        // 手动编辑：正面 / 背面分别可覆盖（格式同大牌，支持「中文|English」）
+        String backCn = cn, backEn = en;
+        if (be.isManualEdit()) {
+            var ct = be.getCustomText();
+            String[] f = splitCnEn(ct.get("small_front"), cn, en);
+            cn = f[0];
+            en = f[1];
+            String[] b = splitCnEn(ct.get("small_back"), cn, en);
+            backCn = b[0];
+            backEn = b[1];
+        }
+
         final String fCn = cn;
         final String fEn = en;
-        String key = "small|L5|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + eastWest;
-        return SignCache.getOrCreate(key, () -> smallPainter.generate(tpl, fCn, fEn, fCn, fEn));
+        final String bCn = backCn;
+        final String bEn = backEn;
+        String key = "small|L6|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + bCn
+                + "\u0001" + bEn + "\u0001" + eastWest;
+        return SignCache.getOrCreate(key, () -> smallPainter.generate(tpl, fCn, fEn, bCn, bEn));
     }
 
     /** 大牌贴图：内容优先取 BE（服务端 encode 的字符串），为空再本地算 */
@@ -210,6 +225,14 @@ public final class SignDataProvider {
                 + "|" + describe(panel.left) + "|" + describe(panel.right)
                 + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
         return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
+    }
+
+    /** 把「中文|English」拆成 {中文, 英文}；没有竖线就只换中文，英文沿用 fallback */
+    private static String[] splitCnEn(String raw, String fallbackCn, String fallbackEn) {
+        if (raw == null || raw.isEmpty()) return new String[]{fallbackCn, fallbackEn};
+        int bar = raw.indexOf('|');
+        if (bar < 0) return new String[]{raw.trim(), fallbackEn};
+        return new String[]{raw.substring(0, bar).trim(), raw.substring(bar + 1).trim()};
     }
 
     /** 手动编辑的文字覆盖自动内容（按槽位对齐；自动那边没有的槽位补在后面） */
