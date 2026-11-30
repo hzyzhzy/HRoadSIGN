@@ -362,11 +362,9 @@ public class SignEditScreen extends Screen {
 
         var pose = new com.mojang.blaze3d.vertex.PoseStack();
         pose.translate(x + previewW / 2.0, y + previewH / 2.0, 200.0);
-        // ⚠ 不能用 scale(s, -s, s)：那是镜像（行列式 -1），法线会朝里，
-        //    一转起来光照就翻，肉眼看到的就是"亮度一直在变"。
-        //    改成纯旋转（绕 X 转 180°），Y 照样翻转，法线却是对的。
-        pose.scale(scale, scale, scale);
-        pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(180f));
+        // 用负 Y 缩放把「Y 朝上」的模型塞进「Y 朝下」的界面。
+        // ⚠ 别改成 rotateX(180)：那是纯旋转，会把牌子的正面转到背面去，文字就镜像了。
+        pose.scale(scale, -scale, scale);
 
         var rot = new org.joml.Quaternionf();
         rot.rotationY((float) Math.toRadians(180.0 + smallYaw + tiltY));
@@ -374,16 +372,19 @@ public class SignEditScreen extends Screen {
         rot.mul(rotX);
         pose.mulPose(rot);
         // 小牌模型原点在底部中心：把包围盒中心 (0, 1.1, 0) 挪到原点
-        pose.translate(0f, -1.1f, 0f);
+        // 模型 y 范围 -0.5~2.7，中心 1.1；负缩放后要加回 1.1 才在预览区正中
+        pose.translate(0f, 1.1f, 0f);
 
+        // 关键：把模型裁在预览区里，否则它会盖到下面的按钮条上
+        g.enableScissor(x, y, x + previewW, y + previewH);
         try {
-            // 关键：先把 GUI 已经提交的面板绘制刷出去，否则模型会盖住下面的按钮
-            g.flush();
             var buf = mc.renderBuffers().bufferSource();
             model.render(pose, buf, 1.0f, 0xF000F0,
                     mat -> (mat != null && mat.contains("metal")) ? metal : panel);
             buf.endBatch();
         } catch (Throwable ignored) {
+        } finally {
+            g.disableScissor();
         }
     }
 
