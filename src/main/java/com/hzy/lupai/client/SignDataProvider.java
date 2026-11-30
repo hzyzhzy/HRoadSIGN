@@ -128,6 +128,12 @@ public final class SignDataProvider {
             backEn = b[1];
         }
 
+        // 小牌规则：一律不写「辅道 / 辅路」，英文也不写 Aux.
+        cn = stripAux(cn);
+        en = stripAuxEn(en);
+        backCn = stripAux(backCn);
+        backEn = stripAuxEn(backEn);
+
         final String fCn = cn;
         final String fEn = en;
         final String bCn = backCn;
@@ -233,6 +239,24 @@ public final class SignDataProvider {
             if (s.charAt(i) >= 0x4E00 && s.charAt(i) <= 0x9FFF) return true;
         }
         return false;
+    }
+
+    /**
+     * 小牌的显示规则：不写「辅道 / 辅路」这种附属道路后缀，英文对应去掉 Aux. / Auxiliary。
+     * 大牌不套这条规则（大牌版面本来就区分主路和辅路）。
+     */
+    private static String stripAux(String s) {
+        if (s == null) return "";
+        return s.replace("辅道", "").replace("辅路", "").trim();
+    }
+
+    private static String stripAuxEn(String s) {
+        if (s == null) return "";
+        String out = s.replaceAll("(?i)\\s*\\bAuxiliary\\b\\.?", " ")
+                .replaceAll("(?i)\\s*\\bAux\\b\\.?", " ")
+                .replaceAll("\\s{2,}", " ")
+                .trim();
+        return out.isEmpty() ? s : out;
     }
 
     /** 把「中文|English」拆成 {中文, 英文}；没有竖线就只换中文，英文沿用 fallback */
