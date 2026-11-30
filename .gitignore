@@ -2,3 +2,10 @@ build/
 .gradle/
 run/
 *.log
+_*.py
+*.bak
+*.bak-*
+_preview*.png
+TestDir.java
+PreviewBig.java
+PreviewSlot.java
