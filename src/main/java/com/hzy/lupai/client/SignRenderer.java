@@ -165,7 +165,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         String sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
                 + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
                 + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
-                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
+                // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
+                // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
+                + "|i" + System.identityHashCode(be);
         net.minecraft.core.BlockPos bp = be.getBlockPos();
         ResourceLocation loc = null;
         if (sig.equals(SIG.get(bp))) {
