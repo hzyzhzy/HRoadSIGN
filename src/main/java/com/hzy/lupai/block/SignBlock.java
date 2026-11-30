@@ -178,24 +178,11 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
     }
 
     private VoxelShape shapeFor(BlockState state) {
-        Direction dir = state.getValue(FACING);
-        // 小牌：柱子 + 牌面（宽约 1.8，高 2.7）
-        // 大牌：只给立柱 + 牌面投影（高 11）
-        if (kind == Kind.SMALL) {
-            double w = 0.9, h = 2.7, d = 0.4;
-            return boxFor(dir, w, h, d);
-        }
-        double w = 3.5, h = 11.0, d = 0.8;
-        return boxFor(dir, w, h, d);
-    }
-
-    private VoxelShape boxFor(Direction dir, double halfW, double h, double d) {
-        // 以方块中心为原点，按朝向把宽度摊到 X 或 Z
-        boolean alongX = dir.getAxis() == Direction.Axis.Z;
-        double hx = alongX ? halfW : d / 2;
-        double hz = alongX ? d / 2 : halfW;
-        double cx = 0.5, cz = 0.5;
-        return Shapes.box(cx - hx, 0, cz - hz, cx + hx, Math.min(h, 16), cz + hz);
+        // 交互/碰撞盒就是方块自己这一整格。
+        // ⚠️ 不能用越界的形状去贴合模型（模型高 11 格、宽 3.5 格）：VoxelShape 一旦
+        // 超出 [0,1]，ClientLevel.clip 的射线会完全命中不到（实测直接 MISS）。
+        // 玩家看向柱子底部这一格，用手持工具右击即可换图/换主题。
+        return Shapes.block();
     }
 
     /**
@@ -223,7 +210,50 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
     }
 
     /** 海报牌换图：右击下一张、潜行右击上一张（列表按文件名排序，全量） */
-    private static void cyclePoster(Player player, SignBlockEntity sbe) {
+    public static void cyclePosterForward(Player player, SignBlockEntity sbe) {
+        cyclePoster(player, sbe, 1);
+    }
+
+    /**
+     * 找玩家视线里最近的一块海报牌（点积门槛 {@code minDot}）。
+     * <p>
+     * 牌面比方块本身高得多（模型 11 格高），手持工具对着牌面右击时射线打在空气上，
+     * 所以「对着空气右键」也要能定位到牌子。
+     */
+    public static SignBlockEntity findNearbyPoster(Level level, Player player, int radius, double minDot) {
+        if (level == null || player == null) return null;
+        var eye = player.getEyePosition(1.0f);
+        var look = player.getViewVector(1.0f);
+        BlockPos base = player.blockPosition();
+        SignBlockEntity best = null;
+        double bestDot = minDot;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.betweenClosed(base.offset(-radius, -radius, -radius),
+                base.offset(radius, radius, radius))) {
+            BlockState st = level.getBlockState(p);
+            if (!(st.getBlock() instanceof SignBlock sb) || sb.kind() != Kind.POSTER) continue;
+            if (!(level.getBlockEntity(p) instanceof SignBlockEntity sbe)) continue;
+            // 牌面中心大致在方块上方 9 格
+            var d = new net.minecraft.world.phys.Vec3(p.getX() + 0.5, p.getY() + 9.0, p.getZ() + 0.5)
+                    .subtract(eye);
+            double len = d.length();
+            if (len < 0.001) continue;
+            double dot = d.scale(1.0 / len).dot(look);
+            if (dot < minDot) continue;
+            if (dot > bestDot || (dot == bestDot && len < bestDist)) {
+                bestDot = dot;
+                bestDist = len;
+                best = sbe;
+            }
+        }
+        return best;
+    }
+
+    public static void cyclePosterBackward(Player player, SignBlockEntity sbe) {
+        cyclePoster(player, sbe, -1);
+    }
+
+    public static void cyclePoster(Player player, SignBlockEntity sbe, int step) {
         var list = com.hzy.lupai.poster.PosterLibrary.all();
         if (list.isEmpty()) {
             if (player != null) {
@@ -235,7 +265,6 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         int n = list.size();
         int cur = com.hzy.lupai.poster.PosterLibrary.indexOfName(sbe.getPosterName());
         if (cur < 0) cur = sbe.getPosterIndex();
-        int step = (player != null && player.isShiftKeyDown()) ? -1 : 1;
         int next = (cur < 0) ? 0 : Math.floorMod(cur + step, n);
 
         var entry = list.get(next);
@@ -262,7 +291,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         if (kind == Kind.POSTER && sbe != null
                 && (held.getItem() instanceof ISignTool || isMtrTool(held))) {
             if (!level.isClientSide) {
-                cyclePoster(player, sbe);
+                cyclePoster(player, sbe, player.isShiftKeyDown() ? -1 : 1);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }

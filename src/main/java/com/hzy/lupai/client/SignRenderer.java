@@ -139,8 +139,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         String theme = be.getTheme();
         // 内容优先用服务端算好的（BE 里），BE 为空时由 Provider 回退到本地推算
         // 每块牌只生成/上传一次：之后直接复用 ResourceLocation，不再走 bigTexture
+        // 海报牌换图时前面几项都不变（路名固定"自定义图片"、cacheKey 空），
+        // 所以图片序号/文件名必须进签名，否则换了图也不会重画。
         String sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
-                + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing;
+                + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
+                + "|p" + be.getPosterIndex() + "|" + be.getPosterName();
         net.minecraft.core.BlockPos bp = be.getBlockPos();
         ResourceLocation loc = null;
         if (sig.equals(SIG.get(bp))) {
@@ -150,7 +153,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             BufferedImage tex = big ? SignDataProvider.bigTexture(be, theme)
                                     : SignDataProvider.smallTexture(be, theme);
             if (tex == null) return;
-            String texKey = (big ? "big" : "small") + "|" + theme + "|" + wx + "|" + wz + "|" + facing;
+            String texKey = (big ? "big" : "small") + "|" + theme + "|" + wx + "|" + wz + "|" + facing
+                    + "|p" + be.getPosterIndex() + "|" + be.getPosterName();
             loc = upload(texKey, tex);
             if (loc == null) return;
             SIG.put(bp, sig);

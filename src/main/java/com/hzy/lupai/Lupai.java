@@ -22,6 +22,8 @@ public class Lupai {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ModBlocks.register(bus);
         com.hzy.lupai.net.PosterNet.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                com.hzy.lupai.command.PosterCommand::register);
         LOG.info("[{}] HZY Road Signs loaded", MOD_ID);
     }
 }

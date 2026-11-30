@@ -131,6 +131,11 @@ public final class SignDataProvider {
         boolean isPoster = be.getBlockState().getBlock() instanceof com.hzy.lupai.block.SignBlock sb
                 && sb.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER;
         if (isPoster || be.getPosterIndex() >= 0 || !be.getPosterName().isEmpty()) {
+            Lupai.LOG.info("POSTER 诊断: isPoster={} block={} kind={} idx={} name='{}' lib={}",
+                    isPoster, be.getBlockState().getBlock(),
+                    (be.getBlockState().getBlock() instanceof com.hzy.lupai.block.SignBlock s2
+                            ? s2.kind() : "N/A"),
+                    be.getPosterIndex(), be.getPosterName(), PosterLibrary.size());
             return posterTexture(be);
         }
 
@@ -215,11 +220,33 @@ public final class SignDataProvider {
         PosterLibrary.Entry e = PosterLibrary.byName(be.getPosterName());
         if (e == null) e = PosterLibrary.at(be.getPosterIndex());
         if (e == null) e = PosterLibrary.at(0);
-        if (e == null) return null;
+        if (e == null) {
+            // 图片库是空的：给一张占位牌面，别让整块牌子（连铁架）都不渲染
+            String emptyKey = "poster|empty|" + cw + "x" + ch;
+            final int fw = cw, fh = ch;
+            return SignCache.getOrCreate(emptyKey, () -> emptyPoster(fw, fh));
+        }
 
         final PosterLibrary.Entry entry = e;
         String key = "poster|L1|" + entry.fileName + "|" + cw + "x" + ch;
         return SignCache.getOrCreate(key, () -> PosterLibrary.fitToCanvas(entry.index, cw, ch));
+    }
+
+    /** 空图库占位牌面：牌面蓝底 + 一行提示 */
+    private static BufferedImage emptyPoster(int w, int h) {
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = out.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(new java.awt.Color(27, 78, 169));
+        g.fillRect(0, 0, w, h);
+        g.setColor(java.awt.Color.WHITE);
+        g.setFont(new Font("SansSerif", Font.BOLD, Math.max(28, h / 14)));
+        String line = "把 png/jpg 放进 config/lupai/posters/";
+        int tw = g.getFontMetrics().stringWidth(line);
+        g.drawString(line, (w - tw) / 2, h / 2);
+        g.dispose();
+        return out;
     }
 
     /** 距离只精确到十位：143 → 140，165 → 170（路牌本来就不该报个位数） */

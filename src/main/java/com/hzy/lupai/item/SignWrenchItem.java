@@ -1,6 +1,7 @@
 package com.hzy.lupai.item;
 
 import com.hzy.lupai.block.ISignTool;
+import com.hzy.lupai.block.SignBlock;
 import com.hzy.lupai.block.SignBlockEntity;
 import com.hzy.lupai.cache.SignCache;
 import net.minecraft.ChatFormatting;
@@ -91,9 +92,29 @@ public class SignWrenchItem extends Item implements ISignTool {
         return resetTheme(player, level, pos, be);
     }
 
+    /**
+     * 对着空气右键：牌面比方块本身高得多，点牌面时射线打在空气上，
+     * 这里补一条「找视线里最近的海报牌换图」，这样对着牌面右键也能用。
+     */
+    @Override
+    public net.minecraft.world.InteractionResultHolder<ItemStack> use(Level level, Player player,
+                                                                     net.minecraft.world.InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (!level.isClientSide) {
+            SignBlockEntity sbe = SignBlock.findNearbyPoster(level, player, 24, 0.97);
+            if (sbe != null) {
+                SignBlock.cyclePoster(player, sbe, player.isShiftKeyDown() ? -1 : 1);
+                return net.minecraft.world.InteractionResultHolder.success(stack);
+            }
+        }
+        return net.minecraft.world.InteractionResultHolder.pass(stack);
+    }
+
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tips, TooltipFlag flag) {
         tips.add(Component.literal("右击路牌：切换主题").withStyle(ChatFormatting.GRAY));
         tips.add(Component.literal("潜行右击：重置并清除缓存").withStyle(ChatFormatting.DARK_GRAY));
+        tips.add(Component.literal("海报牌：右击下一张图 / 潜行右击上一张")
+                .withStyle(ChatFormatting.DARK_GRAY));
     }
 }
