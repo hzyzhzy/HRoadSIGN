@@ -42,6 +42,8 @@ public final class SmallSignPainter {
         PITCH.put(4, 137);
     }
 
+    /** 缺字回退（Dialog → 系统 CJK） */
+    private final Font fallbackFont;
     private final Font cnFont;
     private final Font enFont;
     private final FontRenderContext frc = new FontRenderContext(null, true, true);
@@ -49,13 +51,15 @@ public final class SmallSignPainter {
     public SmallSignPainter(Font cnFont, Font enFont) {
         this.cnFont = cnFont.deriveFont((float) CN_SIZE);
         this.enFont = enFont.deriveFont((float) EN_SIZE);
+        this.fallbackFont = new java.awt.Font("Dialog", java.awt.Font.PLAIN, CN_SIZE);
     }
 
     // ------------------------------------------------------------ 字形工具
 
     /** 单字按 ink 高精确缩放的轮廓 */
     private Shape glyphShape(char ch, double inkH) {
-        GlyphVector gv = cnFont.createGlyphVector(frc, String.valueOf(ch));
+        Font f = cnFont.canDisplay(ch) ? cnFont : fallbackFont;
+        GlyphVector gv = f.createGlyphVector(frc, String.valueOf(ch));
         Shape outline = gv.getOutline();
         Rectangle2D b = outline.getBounds2D();
         if (b.getHeight() <= 0) return null;

@@ -96,10 +96,13 @@ public final class LargeSignPainter {
     }
 
     private final Font font;
+    /** sign.ttf 缺字时的回退字体（Dialog 是逻辑字体，缺字会落到系统 CJK 字体上） */
+    private final Font fallbackFont;
     private final FontRenderContext frc = new FontRenderContext(null, true, true);
 
     public LargeSignPainter(Font font) {
         this.font = font;
+        this.fallbackFont = new Font("Dialog", Font.PLAIN, 64);
     }
 
     // ---------------------------------------------------------------- 度量
@@ -117,7 +120,11 @@ public final class LargeSignPainter {
         double sx = xScale <= 0 ? 1.0 : xScale;
         double sy = yScale <= 0 ? 1.0 : yScale;
         for (int i = 0; i < n; i++) {
-            GlyphVector one = f.createGlyphVector(frc, new char[]{text.charAt(i)});
+            // sign.ttf 覆盖不全（自定义路名里出现生僻字/常用字都可能缺），
+            // 缺字时改用系统逻辑字体，别让它画成 ???? 看起来像没保存
+            char ch = text.charAt(i);
+            Font uf = f.canDisplay(ch) ? f : fallbackFont.deriveFont((float) sizePx);
+            GlyphVector one = uf.createGlyphVector(frc, new char[]{ch});
             Shape s = one.getGlyphOutline(0);
             AffineTransform at = AffineTransform.getTranslateInstance(cx, 0);
             at.concatenate(AffineTransform.getScaleInstance(sx, sy));
