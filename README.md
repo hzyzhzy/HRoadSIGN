@@ -120,6 +120,11 @@ config/howtogo/
 - JDK **17**
 - 运行时可选：Embeddium / Oculus（光影下会自动跳过牌面的阴影投射，避免 shadow acne）
 
+> ⚠ 仓库里**不包含** `libs/oculus-prod-1.0.jar` 和 `libs/embeddium-prod-1.0.jar` ——
+> 它们是第三方模组本体，不适合放进公开仓库。`build.gradle` 用 `fg.deobf('local:...')` 引用它们，
+> 所以自己构建前需要把这两个 jar 放进 `libs/` 并改名成上面那两个名字（从本地 mods 目录里拷即可）。
+> 不装光影、不需要 PBR 那部分的话，把 `build.gradle` 里对应的两行依赖去掉也能正常构建主 jar。
+
 ## 八、目录
 
 ```

@@ -233,6 +233,14 @@ public final class SignDataProvider {
         return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
     }
 
+    /** 把「中文|English」拆成 {中文, 英文}；没有竖线就返回 {原文, fallbackEn} */
+    private static String[] splitPipe(String raw, String fallbackEn) {
+        if (raw == null) return new String[]{"", fallbackEn};
+        int bar = raw.indexOf('|');
+        if (bar < 0) return new String[]{raw.trim(), fallbackEn};
+        return new String[]{raw.substring(0, bar).trim(), raw.substring(bar + 1).trim()};
+    }
+
     private static boolean hasChinese(String s) {
         if (s == null) return false;
         for (int i = 0; i < s.length(); i++) {
@@ -286,21 +294,17 @@ public final class SignDataProvider {
             }
             // 输入框不限制语言：整串原样当中文行；
             // 想单独指定英文行就写成「中文|English」（竖线分隔，两个都能随便写）。
-            String cn = (over == null || over.isEmpty()) ? t.cn : over;
+            String raw = (over == null || over.isEmpty()) ? t.cn : over;
+            boolean hasBar = raw != null && raw.indexOf('|') >= 0;
             String en = t.en;
-            int bar = cn.indexOf('|');
-            if (bar >= 0) {
-                // 有竖线：后面那截就是英文行（用户显式写的，优先级最高）
-                en = cn.substring(bar + 1).trim();
-                cn = cn.substring(0, bar).trim();
-            } else if (hasChinese(cn)) {
-                // 没有竖线但输入了中文：英文行按新中文重新转写
-                en = com.hzy.lupai.data.SignContent.en(cn);
-                // ⚠ 只有「没写竖线」时旧的 xxx_en 才允许兜底；
-                //    否则用户写了 中文|English 会被旧值盖回去，显示成原文。
+            if (!hasBar && hasChinese(raw)) {
+                // 没写竖线但输入了中文：英文行按新中文重新转写
+                en = com.hzy.lupai.data.SignContent.en(raw);
+                // 只有「没写竖线」时旧的 xxx_en 才允许兜底
                 if (overEn != null && !overEn.isEmpty()) en = overEn;
             }
-            out.add(new LargeSignPainter.Text(t.slot, cn, en));
+            String[] se = splitPipe(raw, en);
+            out.add(new LargeSignPainter.Text(t.slot, se[0], se[1]));
         }
         for (java.util.Map.Entry<String, String> e : ct.entrySet()) {
             if (used.contains(e.getKey()) || e.getValue() == null || e.getValue().isEmpty()) continue;
@@ -309,8 +313,9 @@ public final class SignDataProvider {
             String key = e.getKey();
             String val = e.getValue();
             boolean nameSlot = key.endsWith("_name");
-            String en = nameSlot ? com.hzy.lupai.data.SignContent.en(val) : null;
-            out.add(new LargeSignPainter.Text(key, val, en));
+            // ⚠ 这里也要拆竖线：自动没数据的槽位（left_name / right_name）正是走这条分支的
+            String[] se = splitPipe(val, nameSlot ? com.hzy.lupai.data.SignContent.en(val) : null);
+            out.add(new LargeSignPainter.Text(key, se[0], nameSlot ? se[1] : null));
         }
         return out;
     }
