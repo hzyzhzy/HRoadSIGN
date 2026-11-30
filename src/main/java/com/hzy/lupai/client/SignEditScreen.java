@@ -334,7 +334,8 @@ public class SignEditScreen extends Screen {
      * 切「正面 / 背面」时模型绕 Y 轴真的转 180°（不是换一张贴图），
      * 同时非线性推近一点，手感和大牌点槽位那套一致。
      */
-    private void renderSmall3D(SignBlockEntity sbe, int x, int y, int mouseX, int mouseY) {
+    private void renderSmall3D(GuiGraphics g, SignBlockEntity sbe, int x, int y,
+                               int mouseX, int mouseY) {
         if (sbe == null) return;
 
         // 平滑收敛（指数逼近，起步快收尾慢）
@@ -361,7 +362,11 @@ public class SignEditScreen extends Screen {
 
         var pose = new com.mojang.blaze3d.vertex.PoseStack();
         pose.translate(x + previewW / 2.0, y + previewH / 2.0, 200.0);
-        pose.scale(scale, -scale, scale);
+        // ⚠ 不能用 scale(s, -s, s)：那是镜像（行列式 -1），法线会朝里，
+        //    一转起来光照就翻，肉眼看到的就是"亮度一直在变"。
+        //    改成纯旋转（绕 X 转 180°），Y 照样翻转，法线却是对的。
+        pose.scale(scale, scale, scale);
+        pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(180f));
 
         var rot = new org.joml.Quaternionf();
         rot.rotationY((float) Math.toRadians(180.0 + smallYaw + tiltY));
@@ -372,6 +377,8 @@ public class SignEditScreen extends Screen {
         pose.translate(0f, -1.1f, 0f);
 
         try {
+            // 关键：先把 GUI 已经提交的面板绘制刷出去，否则模型会盖住下面的按钮
+            g.flush();
             var buf = mc.renderBuffers().bufferSource();
             model.render(pose, buf, 1.0f, 0xF000F0,
                     mat -> (mat != null && mat.contains("metal")) ? metal : panel);
@@ -478,7 +485,7 @@ public class SignEditScreen extends Screen {
 
         // 小牌：整块模型画在面板底之上，这样不会被底色盖掉
         if (isSmall()) {
-            renderSmall3D(sbe, x, y, mouseX, mouseY);
+            renderSmall3D(g, sbe, x, y, mouseX, mouseY);
         }
 
         // 悬停提示
