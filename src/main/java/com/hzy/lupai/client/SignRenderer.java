@@ -265,7 +265,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     private static double viewDistanceBlocks() {
         try {
             Minecraft mc = Minecraft.getInstance();
-            int chunks = Math.max(2, mc.options.getEffectiveRenderDistance());
+            // ⚠ 用玩家设置值 renderDistance()，不要用 getEffectiveRenderDistance()：
+            //    后者是 Embeddium/Sodium 的「有效」值，光影或优化组件会把它砍掉一半，
+            //    结果高模距离只有真实视距的一半（实测 12 区块 → 只画到 96 格）。
+            int chunks = Math.max(2, mc.options.renderDistance().get());
             return chunks * 16.0;
         } catch (Throwable t) {
             return 192.0;
