@@ -60,6 +60,8 @@ public class SignEditScreen extends Screen {
 
     private final BlockPos pos;
     private String selected = null;
+    /** 最近一次真正选中的槽位：点空白/换焦点之后仍然记得，避免「应用」变成空操作 */
+    private String lastSelected = null;
 
     private EditBox input;
     private Button modeButton;
@@ -271,6 +273,7 @@ public class SignEditScreen extends Screen {
     }
 
     private void applyInput() {
+        if (!isSmall() && selected == null) selected = lastSelected;
         if (isSmall()) {
             String slot = smallSide == 0 ? "small_front" : "small_back";
             send(slot, input.getValue(), true);
@@ -609,10 +612,12 @@ public class SignEditScreen extends Screen {
         double rx = Math.toRadians(tiltX), ry = Math.toRadians(tiltY);
         double cosY = Math.cos(ry);
         if (Math.abs(cosY) < 1e-4) cosY = 1e-4;
-        double dx = xp / cosY;
         double cosX = Math.cos(rx);
         if (Math.abs(cosX) < 1e-4) cosX = 1e-4;
-        double dy = (yp - Math.sin(rx) * Math.sin(ry) * dx) / cosX;
+        // 倾斜矩阵是 x' = cos(ry)·dx + sin(rx)sin(ry)·dy、y' = cos(rx)·dy
+        // 反解必须先解 dy 再解 dx（之前把 dx 先算了，倾斜时命中框最多偏 9px）
+        double dy = yp / cosX;
+        double dx = (xp - Math.sin(rx) * Math.sin(ry) * dy) / cosY;
         return new double[]{ox + dx, oy + dy};
     }
 
@@ -635,15 +640,38 @@ public class SignEditScreen extends Screen {
                 if (ux >= r[0] - 3 && ux < r[0] + r[2] + 3
                         && uy >= r[1] - 3 && uy < r[1] + r[3] + 3) {
                     selected = en.getKey();
+                    lastSelected = selected;
                     flyTo(s.L + s.W / 2.0, s.T + s.H / 2.0, ZOOM_MAX);
                     input.setValue(currentText(selected));
                     setFocused(input);
                     return true;
                 }
             }
-            // 预览区里的空白：取消选中并拉回全牌面
-            release();
-            setFocused(null);
+            // 点到没有槽位覆盖的空白：不能清掉选中 —— 之前就是这里把 selected 弄成 null，
+            // 用户点完槽位再在牌面上点一下查看，接着点「应用」就什么都不会发生了。
+            // 兜底选一个最近的槽位，点偏一点也有反应。
+            String nearest = null;
+            double best = Double.MAX_VALUE;
+            for (Map.Entry<String, String> en : LABELS.entrySet()) {
+                LargeSignPainter.Slot sl = slotOf(en.getKey());
+                if (sl == null) continue;
+                int[] r = screenRect(sl, vp);
+                double dx = ux - (r[0] + r[2] / 2.0);
+                double dy = uy - (r[1] + r[3] / 2.0);
+                double d = dx * dx + dy * dy;
+                if (d < best) {
+                    best = d;
+                    nearest = en.getKey();
+                }
+            }
+            if (nearest != null) {
+                selected = nearest;
+                lastSelected = nearest;
+                input.setValue(currentText(nearest));
+                setFocused(input);
+            } else {
+                setFocused(null);
+            }
             return true;
         }
         return super.mouseClicked(mx, my, button);
