@@ -373,8 +373,10 @@ public class SignEditScreen extends Screen {
         rot.mul(rotX);
         pose.mulPose(rot);
         // 小牌模型原点在底部中心：把包围盒中心 (0, 1.1, 0) 挪到原点
-        // 模型 y 范围 -0.5~2.7，中心 1.1；负缩放后要加回 1.1 才在预览区正中
-        pose.translate(0f, 1.1f, 0f);
+        // 负 Y 缩放已经把模型上下翻过来了：模型中心 y=1.1 会跑到屏幕上方，
+        // 所以要再减 1.1 把它拉回预览区正中（写 +1.1 会把整块牌顶出屏幕上沿，
+        // 只剩底座留在画面里 —— 实测就是这个现象）。
+        pose.translate(0f, -1.1f, 0f);
 
         // 关键：把模型裁在预览区里，否则它会盖到下面的按钮条上
         g.enableScissor(x, y, x + previewW, y + previewH);

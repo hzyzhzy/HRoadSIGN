@@ -67,7 +67,9 @@ public final class SmallSignPainter {
         // 一条粗横杠，同一行里字就不一样大了。统一按字体的 em 尺寸算缩放，
         // 0.94 是「路」这种满格的字形相对 em 的 ink 比例（和原来的观感一致）。
         double sc = inkH / (cnFont.getSize2D() * 0.94);
-        AffineTransform at = AffineTransform.getTranslateInstance(-b.getX() * sc, -b.getY() * sc);
+        // 按 ink *底部*（≈基线）对齐：不同字的 ink 高度不一样，按顶部对齐会让底部参差，
+        // 一行字看起来就不在一条线上。
+        AffineTransform at = AffineTransform.getTranslateInstance(-b.getX() * sc, -b.getMaxY() * sc);
         at.scale(sc, sc);
         return at.createTransformedShape(outline);
     }
@@ -186,7 +188,8 @@ public final class SmallSignPainter {
                 if (s == null) continue;
                 g.setColor(Color.WHITE);
                 AffineTransform old = g.getTransform();
-                g.translate(cxs[i] - CN_INK_H / 2.0, inkTop);
+                // 底部对齐 -> 传的是「原字底部」的 y
+                g.translate(cxs[i] - CN_INK_H / 2.0, inkTop + CN_INK_H);
                 g.fill(s);
                 g.setTransform(old);
             }
