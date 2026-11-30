@@ -299,6 +299,12 @@ public final class PosterNet {
                 if (!(sp.level().getBlockEntity(m.pos)
                         instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
                 sbe.setManualEdit(m.manual);
+                // 全是问号 = 中文输入法没把字送进游戏（MC 1.20.1 的 EditBox 老问题），给个提示
+                if (!m.text.isEmpty() && m.text.matches("\\?+")) {
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                            "§e中文没能输入进游戏（输入法问题）：请点界面上的「粘贴」按钮，"
+                                    + "或用 /lupai sign text " + m.slot + " <文字>"), false);
+                }
                 if (m.slot.isEmpty()) {
                     // 只有在「关掉手动编辑」时才清空 —— 打开手动编辑这个动作本身
                     // 不能把已经保存的文字擦掉（之前就是这么丢的）

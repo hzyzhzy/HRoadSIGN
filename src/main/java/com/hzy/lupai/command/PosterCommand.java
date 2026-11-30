@@ -32,6 +32,10 @@ public final class PosterCommand {
                         .then(Commands.literal("next").executes(c -> cycle(c, 1)))
                         .then(Commands.literal("prev").executes(c -> cycle(c, -1)))
                         .then(Commands.literal("list").executes(PosterCommand::list))
+                        .then(Commands.literal("text")
+                                .then(Commands.argument("slot", StringArgumentType.word())
+                                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                                .executes(PosterCommand::setText))))
                         .then(Commands.literal("set")
                                 .then(Commands.argument("file", StringArgumentType.greedyString())
                                         .executes(PosterCommand::set)))));
@@ -65,6 +69,24 @@ public final class PosterCommand {
             }
         }
         return best;
+    }
+
+    /** /lupai sign text <slot> <文字>：直接改视线内那块牌的一个槽位（调试 / 布景用） */
+    private static int setText(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer sp = ctx.getSource().getPlayerOrException();
+        String slot = StringArgumentType.getString(ctx, "slot");
+        String text = StringArgumentType.getString(ctx, "text");
+        SignBlockEntity sbe = target(sp);
+        if (sbe == null) {
+            ctx.getSource().sendFailure(Component.literal("没找到路牌：看着它或者站近一点"));
+            return 0;
+        }
+        sbe.setManualEdit(true);
+        sbe.setCustomText(slot, text);
+        sbe.setCacheKey("");
+        sbe.sync();
+        sp.displayClientMessage(Component.literal("§b写入 §f" + slot + " §7= §f[" + text + "]"), false);
+        return 1;
     }
 
     private static int cycle(CommandContext<CommandSourceStack> ctx, int step) throws CommandSyntaxException {

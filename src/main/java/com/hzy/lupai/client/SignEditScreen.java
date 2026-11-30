@@ -188,6 +188,30 @@ public class SignEditScreen extends Screen {
         input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车"));
         addRenderableWidget(input);
 
+        // 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 '?'），但粘贴不受影响。
+        addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
+            try {
+                Object o = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                        .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+                if (o != null) input.setValue(String.valueOf(o));
+            } catch (Throwable ignored) {
+            }
+        }).bounds(pvX() + 226, barY, 72, 18).build());
+
+        // 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 '?'，实测存进 NBT 就是 "????"）。
+        // 粘贴走的是剪贴板字符串，不经过 GLFW 的 char 回调，中文原样保留。
+        addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
+            try {
+                String clip = Minecraft.getInstance().keyboardHandler.getClipboard();
+                if (clip != null && !clip.isEmpty()) {
+                    input.setValue(clip);
+                    input.setFocused(true);
+                    setFocused(input);
+                }
+            } catch (Throwable ignored) {
+            }
+        }).bounds(pvX() + 226, barY, 72, 18).build());
+
         addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
                 .bounds(pvX() + previewW - 74, barY + 22, 74, 18).build());
 
