@@ -200,12 +200,39 @@ public final class SignDataProvider {
             texts.add(new LargeSignPainter.Text("bottom", sb.toString(), null));
         }
 
+        // 手动编辑过就用自定义文字覆盖（没有对应槽位的再补一个）
+        final List<LargeSignPainter.Text> finalTexts = applyCustomText(be, texts);
+
         // LAYOUT 版本号进 key：改了版面/槽位必须换代，否则会命中旧缓存图，看到的永远是老布局
-        String key = "big|L21|" + theme + "|" + panel.current + "|" + panel.cross
+        String key = "big|L22|" + theme + "|" + panel.current + "|" + panel.cross
                 + "|" + panel.heading + "|" + fmtDist(panel.junctionDist)
                 + "|" + describe(panel.ahead)
-                + "|" + describe(panel.left) + "|" + describe(panel.right);
-        return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, texts));
+                + "|" + describe(panel.left) + "|" + describe(panel.right)
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
+        return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
+    }
+
+    /** 手动编辑的文字覆盖自动内容（按槽位对齐；自动那边没有的槽位补在后面） */
+    private static List<LargeSignPainter.Text> applyCustomText(
+            SignBlockEntity be, List<LargeSignPainter.Text> in) {
+        if (!be.isManualEdit()) return in;
+        var ct = be.getCustomText();
+        if (ct.isEmpty()) return in;
+
+        List<LargeSignPainter.Text> out = new ArrayList<>(in.size());
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (LargeSignPainter.Text t : in) {
+            used.add(t.slot);
+            String over = ct.get(t.slot);
+            out.add(over != null && !over.isEmpty()
+                    ? new LargeSignPainter.Text(t.slot, over, t.en)
+                    : t);
+        }
+        for (java.util.Map.Entry<String, String> e : ct.entrySet()) {
+            if (used.contains(e.getKey()) || e.getValue() == null || e.getValue().isEmpty()) continue;
+            out.add(new LargeSignPainter.Text(e.getKey(), e.getValue(), null));
+        }
+        return out;
     }
 
     /**

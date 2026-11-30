@@ -74,6 +74,12 @@ public final class PosterNet {
         CHANNEL.messageBuilder(ListMsg.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(ListMsg::encode).decoder(ListMsg::new)
                 .consumerMainThread(ListMsg::handle).add();
+        CHANNEL.messageBuilder(SetSignText.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SetSignText::encode).decoder(SetSignText::new)
+                .consumerMainThread(SetSignText::handle).add();
+        CHANNEL.messageBuilder(SetPoster.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SetPoster::encode).decoder(SetPoster::new)
+                .consumerMainThread(SetPoster::handle).add();
         CHANNEL.messageBuilder(Push.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(Push::encode).decoder(Push::new)
                 .consumerMainThread(Push::handle).add();
@@ -251,6 +257,98 @@ public final class PosterNet {
     }
 
     // ================================================================== 消息体
+
+    /**
+     * 客户端 → 服务端：改某个文字槽位的内容（路牌文字编辑界面用）。
+     * <p>
+     * {@code slot} 为空 = 关闭手动编辑并清空全部自定义文字；
+     * {@code manual=true} = 同时打开手动开关。
+     */
+    public static final class SetSignText {
+        final net.minecraft.core.BlockPos pos;
+        final String slot;
+        final String text;
+        final boolean manual;
+
+        public SetSignText(net.minecraft.core.BlockPos pos, String slot, String text, boolean manual) {
+            this.pos = pos;
+            this.slot = slot == null ? "" : slot;
+            this.text = text == null ? "" : text;
+            this.manual = manual;
+        }
+
+        static void encode(SetSignText m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeUtf(m.slot, 64);
+            buf.writeUtf(m.text, 256);
+            buf.writeBoolean(m.manual);
+        }
+
+        SetSignText(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.slot = buf.readUtf(64);
+            this.text = buf.readUtf(256);
+            this.manual = buf.readBoolean();
+        }
+
+        static void handle(SetSignText m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+                sbe.setManualEdit(m.manual);
+                if (m.slot.isEmpty()) {
+                    sbe.clearCustomText();
+                } else {
+                    sbe.setCustomText(m.slot, m.text);
+                }
+                sbe.setCacheKey("");
+                sbe.sync();
+            });
+            c.setPacketHandled(true);
+        }
+    }
+
+    /** 客户端 → 服务端：把某块海报牌换成指定图片（选图界面点完发这个） */
+    public static final class SetPoster {
+        final net.minecraft.core.BlockPos pos;
+        final String name;
+
+        public SetPoster(net.minecraft.core.BlockPos pos, String name) {
+            this.pos = pos;
+            this.name = name == null ? "" : name;
+        }
+
+        static void encode(SetPoster m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeUtf(m.name, MAX_NAME);
+        }
+
+        SetPoster(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.name = buf.readUtf(MAX_NAME);
+        }
+
+        static void handle(SetPoster m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                String name = sanitize(m.name);
+                if (name.isEmpty()) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+                sbe.setPosterName(name);
+                sbe.setPosterIndex(PosterLibrary.indexOfName(name));
+                sbe.setManualEdit(false);
+                sbe.setCacheKey("");
+                sbe.sync();
+            });
+            c.setPacketHandled(true);
+        }
+    }
 
     /** 客户端 → 服务端：一块图片数据 */
     public static final class Upload {

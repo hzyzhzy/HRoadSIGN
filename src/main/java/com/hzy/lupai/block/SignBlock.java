@@ -286,12 +286,30 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         SignBlockEntity sbe = (be instanceof SignBlockEntity s) ? s : null;
         ItemStack held = player.getItemInHand(hand);
 
-        // 0) 海报牌：手持工具右击 → 换下一张图（潜行 → 上一张）
+        // 0) 海报牌：手持工具右击 → 下一张图；潜行右击 → 打开选图界面
         //    图片选择逻辑照 image_map_builder：按文件名排序、全量不截断
         if (kind == Kind.POSTER && sbe != null
                 && (held.getItem() instanceof ISignTool || isMtrTool(held))) {
-            if (!level.isClientSide) {
-                cyclePoster(player, sbe, player.isShiftKeyDown() ? -1 : 1);
+            if (level.isClientSide) {
+                if (player.isShiftKeyDown()) {
+                    net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+                            net.minecraftforge.api.distmarker.Dist.CLIENT,
+                            () -> () -> com.hzy.lupai.client.ClientScreens.openPoster(pos));
+                }
+            } else if (!player.isShiftKeyDown()) {
+                cyclePoster(player, sbe, 1);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+
+        // 0.5) 普通路牌：潜行 + 工具 → 打开文字编辑界面（自动/手动、点字改字）
+        if (kind != Kind.POSTER && sbe != null
+                && (held.getItem() instanceof ISignTool || isMtrTool(held))
+                && player.isShiftKeyDown()) {
+            if (level.isClientSide) {
+                net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+                        net.minecraftforge.api.distmarker.Dist.CLIENT,
+                        () -> () -> com.hzy.lupai.client.ClientScreens.openSignEdit(pos));
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }

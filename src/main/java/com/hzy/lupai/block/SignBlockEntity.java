@@ -33,6 +33,10 @@ public class SignBlockEntity extends BlockEntity {
     private String posterName = "";     // 图片文件名 —— 真正用来取图，跨服/跨客户端更稳
     /** 大牌专用：完整版面参数（JSON） */
     private String layoutJson = "";
+    /** 手动编辑开关：开启后牌面文字以 {@link #customText} 为准，不再随路网自动更新 */
+    private boolean manualEdit = false;
+    /** 手动编辑的文字：槽位名 → 中文字（英文行沿用自动内容） */
+    private final java.util.Map<String, String> customText = new java.util.HashMap<>();
 
     public SignBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.SIGN_BE.get(), pos, state);
@@ -109,6 +113,25 @@ public class SignBlockEntity extends BlockEntity {
 
     public void setPosterName(String n) { this.posterName = n == null ? "" : n; setChanged(); }
 
+    public boolean isManualEdit() { return manualEdit; }
+
+    public void setManualEdit(boolean b) { this.manualEdit = b; setChanged(); }
+
+    /** 只读视图：槽位名 → 文字 */
+    public java.util.Map<String, String> getCustomText() { return customText; }
+
+    public void setCustomText(String slot, String text) {
+        if (slot == null || slot.isEmpty()) return;
+        if (text == null || text.isEmpty()) customText.remove(slot);
+        else customText.put(slot, text);
+        setChanged();
+    }
+
+    public void clearCustomText() {
+        customText.clear();
+        setChanged();
+    }
+
     public int getBuildVer() { return buildVer; }
 
     public void setBuildVer(int v) { this.buildVer = v; setChanged(); }
@@ -139,6 +162,14 @@ public class SignBlockEntity extends BlockEntity {
         tag.putInt("BuildVer", buildVer);
         tag.putInt("PosterIndex", posterIndex);
         tag.putString("PosterName", getPosterName());
+        tag.putBoolean("ManualEdit", manualEdit);
+        if (!customText.isEmpty()) {
+            CompoundTag ct = new CompoundTag();
+            for (java.util.Map.Entry<String, String> en : customText.entrySet()) {
+                ct.putString(en.getKey(), en.getValue());
+            }
+            tag.put("CustomText", ct);
+        }
         tag.putString("Layout", getLayoutJson());
     }
 
@@ -154,6 +185,14 @@ public class SignBlockEntity extends BlockEntity {
         buildVer = tag.getInt("BuildVer");
         posterIndex = tag.contains("PosterIndex") ? tag.getInt("PosterIndex") : -1;
         posterName = tag.contains("PosterName") ? tag.getString("PosterName") : "";
+        manualEdit = tag.contains("ManualEdit") && tag.getBoolean("ManualEdit");
+        customText.clear();
+        if (tag.contains("CustomText")) {
+            CompoundTag ct = tag.getCompound("CustomText");
+            for (String k : ct.getAllKeys()) {
+                customText.put(k, ct.getString(k));
+            }
+        }
         layoutJson = tag.getString("Layout");
     }
 

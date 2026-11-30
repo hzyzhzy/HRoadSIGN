@@ -185,6 +185,18 @@ public final class ObjModel {
                        float alpha, int light,
                        java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf,
                        boolean cullBackface) {
+        render(pose, buf, alpha, light, texOf, cullBackface, null);
+    }
+
+    /**
+     * @param zBias 按材质给的局部 z 偏移（model 局部坐标，正 = 往牌面前方）。
+     *              shadow 阶段把骨架往后推一点，避免它把自己的影子打到牌面上。
+     */
+    public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                       float alpha, int light,
+                       java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf,
+                       boolean cullBackface,
+                       java.util.function.ToDoubleFunction<String> zBias) {
         PoseStack.Pose p = pose.last();
         Matrix4f mat = p.pose();
         Matrix3f nmat = p.normal();
@@ -192,6 +204,14 @@ public final class ObjModel {
             if (g.faces.isEmpty()) continue;
             net.minecraft.resources.ResourceLocation tex = texOf.apply(g.material);
             if (tex == null) continue;
+            double dz = (zBias == null) ? 0.0 : zBias.applyAsDouble(g.material);
+            if (dz != 0.0) {
+                pose.pushPose();
+                pose.translate(0.0, 0.0, dz);
+                p = pose.last();
+                mat = p.pose();
+                nmat = p.normal();
+            }
             // entityCutoutNoCull：不做背面剔除（手工画的圆柱/梯形板绕序不完全一致，
             // 用 entitySolid 时会有几个面被剔掉看不见），alpha test 对全不透明贴图无影响。
             VertexConsumer vc = buf.getBuffer(cullBackface

@@ -1,0 +1,362 @@
+package com.hzy.lupai.client;
+
+import com.hzy.lupai.Lupai;
+import com.hzy.lupai.block.SignBlockEntity;
+import com.hzy.lupai.render.LargeSignPainter;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+
+import java.awt.image.BufferedImage;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 路牌文字编辑界面。
+ * <p>
+ * 中间是当前牌面的实时预览，每个文字槽位都能直接点；点中之后镜头会
+ * <b>非线性地放大 2 倍并聚焦到那个位置</b>（缓出三次曲线，约 0.2 秒），
+ * 然后在下面打字、回车生效，世界里的牌子立刻重画。
+ * <p>
+ * 顶部有「手动编辑」开关：
+ * <ul>
+ *   <li>关闭（默认）：内容跟着路网自动算，和以前一样；</li>
+ *   <li>打开：先按自动内容算一遍，之后不再自动更新，全按这里编辑的文字来。</li>
+ * </ul>
+ */
+public class SignEditScreen extends Screen {
+
+    private static final double CANVAS_W = 2268.0;
+    private static final double CANVAS_H = 1513.0;
+    /** 聚焦放大倍数 */
+    private static final float ZOOM_MAX = 2.0f;
+    /** 每帧推进的归一化时间（≈12 帧走完，60fps 下 0.2 秒） */
+    private static final float ANIM_STEP = 0.085f;
+
+    /** 槽位 → 中文名（顺序即预览上的叠放顺序） */
+    private static final Map<String, String> LABELS = new LinkedHashMap<>();
+
+    static {
+        LABELS.put("north", "方位（北 N）");
+        LABELS.put("top_name", "顶部主路名");
+        LABELS.put("top_dist", "顶部距离");
+        LABELS.put("left_name", "左侧路名");
+        LABELS.put("left_dist", "左侧距离");
+        LABELS.put("right_name", "右侧路名");
+        LABELS.put("right_dist", "右侧距离");
+        LABELS.put("cross", "中央交叉路");
+        LABELS.put("bottom", "底部白条");
+    }
+
+    private final BlockPos pos;
+    private String selected = null;
+
+    private EditBox input;
+    private Button modeButton;
+
+    private ResourceLocation previewTex;
+    private int previewW, previewH;
+    private int uploadedFor = Integer.MIN_VALUE;
+
+    // ---- 镜头（预览视口）：zoom + 聚焦中心（画布坐标）
+    private float zoom = 1f;
+    private float cx = (float) (CANVAS_W / 2), cy = (float) (CANVAS_H / 2);
+    private float zoomFrom = 1f, zoomTo = 1f;
+    private float cxFrom, cyFrom, cxTo, cyTo;
+    private float animT = 1f;
+
+    // ---- 3D 倾斜（跟随鼠标）
+    private float tiltX, tiltY;          // 当前角度
+    private float tiltXTo, tiltYTo;      // 目标角度
+    /** 最大倾斜角（度） */
+    private static final float TILT_MAX = 5.0f;
+
+    public SignEditScreen(BlockPos pos) {
+        super(Component.literal("编辑路牌文字"));
+        this.pos = pos;
+        this.cxFrom = this.cxTo = this.cx;
+        this.cyFrom = this.cyTo = this.cy;
+    }
+
+    private SignBlockEntity be() {
+        var level = Minecraft.getInstance().level;
+        return (level != null && level.getBlockEntity(pos) instanceof SignBlockEntity sbe) ? sbe : null;
+    }
+
+    // ------------------------------------------------------------ 布局
+
+    private int pvX() {
+        return (this.width - previewW) / 2;
+    }
+
+    private int pvY() {
+        return Math.max(28, (this.height - previewH) / 2 - 16);
+    }
+
+    @Override
+    protected void init() {
+        SignBlockEntity sbe = be();
+        int maxW = (int) (this.width * 0.72);
+        previewW = maxW;
+        previewH = (int) (maxW * CANVAS_H / CANVAS_W);
+        if (pvY() + previewH > this.height - 60) {
+            previewH = this.height - 60 - pvY();
+            previewW = (int) (previewH * CANVAS_W / CANVAS_H);
+        }
+
+        int barY = pvY() + previewH + 8;
+        modeButton = Button.builder(modeText(sbe), b -> {
+            SignBlockEntity s = be();
+            if (s == null) return;
+            send("", "", !s.isManualEdit());
+            uploadedFor = Integer.MIN_VALUE;
+            rebuildWidgets();
+        }).bounds(pvX(), barY, 120, 20).build();
+        addRenderableWidget(modeButton);
+
+        input = new EditBox(this.font, pvX() + 128, barY, Math.max(80, previewW - 128 - 84), 20,
+                Component.literal("文字"));
+        input.setMaxLength(120);
+        input.setHint(Component.literal("点牌面文字框 → 在这里输入 → 回车生效"));
+        addRenderableWidget(input);
+
+        addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
+                .bounds(pvX() + previewW - 80, barY, 80, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
+                .bounds(pvX() + previewW - 80, barY + 24, 80, 20).build());
+
+        uploadPreview(sbe);
+    }
+
+    private Component modeText(SignBlockEntity sbe) {
+        boolean manual = sbe != null && sbe.isManualEdit();
+        return Component.literal(manual ? "手动编辑：开" : "自动获取");
+    }
+
+    private void send(String slot, String text, boolean manual) {
+        com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                new com.hzy.lupai.net.PosterNet.SetSignText(pos, slot, text, manual));
+    }
+
+    private void applyInput() {
+        if (selected == null) return;
+        send(selected, input.getValue(), true);
+        uploadedFor = Integer.MIN_VALUE;
+    }
+
+    // ------------------------------------------------------------ 镜头动画
+
+    private void flyTo(double tx, double ty, float tz) {
+        zoomFrom = zoom;
+        cxFrom = cx;
+        cyFrom = cy;
+        zoomTo = tz;
+        cxTo = (float) clamp(tx, 0, CANVAS_W);
+        cyTo = (float) clamp(ty, 0, CANVAS_H);
+        animT = 0f;
+    }
+
+    private void release() {
+        selected = null;
+        flyTo(CANVAS_W / 2, CANVAS_H / 2, 1f);
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** 缓出三次：起步快、收尾慢，是明确的非线性曲线 */
+    private static float easeOutCubic(float t) {
+        float u = 1f - t;
+        return 1f - u * u * u;
+    }
+
+    private void stepAnim() {
+        if (animT >= 1f) return;
+        animT = Math.min(1f, animT + ANIM_STEP);
+        float e = easeOutCubic(animT);
+        zoom = zoomFrom + (zoomTo - zoomFrom) * e;
+        cx = cxFrom + (cxTo - cxFrom) * e;
+        cy = cyFrom + (cyTo - cyFrom) * e;
+    }
+
+    /** 当前可见的画布窗口：{左上 u0, 左上 v0, 可见宽, 可见高} */
+    private double[] viewport() {
+        double vw = CANVAS_W / zoom;
+        double vh = CANVAS_H / zoom;
+        double u0 = clamp(cx - vw / 2, 0, CANVAS_W - vw);
+        double v0 = clamp(cy - vh / 2, 0, CANVAS_H - vh);
+        return new double[]{u0, v0, vw, vh};
+    }
+
+    private int[] screenRect(LargeSignPainter.Slot s, double[] vp) {
+        double u0 = vp[0], v0 = vp[1], vw = vp[2], vh = vp[3];
+        int sx = pvX() + (int) Math.round((s.L - u0) / vw * previewW);
+        int sy = pvY() + (int) Math.round((s.T - v0) / vh * previewH);
+        int sw = Math.max(4, (int) Math.round(s.W / vw * previewW));
+        int sh = Math.max(4, (int) Math.round(s.H / vh * previewH));
+        return new int[]{sx, sy, sw, sh};
+    }
+
+    // ------------------------------------------------------------ 预览贴图
+
+    private void uploadPreview(SignBlockEntity sbe) {
+        if (sbe == null) return;
+        int hash = (sbe.isManualEdit() + "|" + sbe.getCustomText()).hashCode()
+                + sbe.getRoadName().hashCode() * 31 + sbe.getFacing() * 17;
+        if (hash == uploadedFor) return;
+        uploadedFor = hash;
+
+        BufferedImage img = SignDataProvider.bigTexture(sbe, sbe.getTheme());
+        if (img == null) return;
+        try {
+            int w = img.getWidth(), h = img.getHeight();
+            com.mojang.blaze3d.platform.NativeImage ni =
+                    new com.mojang.blaze3d.platform.NativeImage(
+                            com.mojang.blaze3d.platform.NativeImage.Format.RGBA, w, h, false);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int argb = img.getRGB(x, y);
+                    int a = (argb >>> 24) & 0xFF;
+                    int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+                    ni.setPixelRGBA(x, y, (a << 24) | (b << 16) | (g << 8) | r);
+                }
+            }
+            ResourceLocation loc = new ResourceLocation(Lupai.MOD_ID, "edit_preview_" + pos.asLong());
+            Minecraft.getInstance().getTextureManager().register(loc, new DynamicTexture(ni));
+            previewTex = loc;
+            com.hzy.lupai.cache.SignCache.releaseLast();
+        } catch (Exception e) {
+            Lupai.LOG.error("编辑预览上传失败", e);
+        }
+    }
+
+    // ------------------------------------------------------------ 渲染
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        renderBackground(g);
+
+        SignBlockEntity sbe = be();
+        uploadPreview(sbe);
+        stepAnim();
+
+        int x = pvX(), y = pvY();
+        double[] vp = viewport();
+
+        // 鼠标位置 → 目标倾斜角（牌子朝鼠标方向转一点）
+        tiltYTo = (float) ((mouseX - (x + previewW / 2.0)) / (previewW / 2.0)) * TILT_MAX;
+        tiltXTo = (float) (-(mouseY - (y + previewH / 2.0)) / (previewH / 2.0)) * TILT_MAX;
+        tiltXTo = Math.max(-TILT_MAX, Math.min(TILT_MAX, tiltXTo));
+        tiltYTo = Math.max(-TILT_MAX, Math.min(TILT_MAX, tiltYTo));
+        tiltX += (tiltXTo - tiltX) * 0.22f;
+        tiltY += (tiltYTo - tiltY) * 0.22f;
+
+        float rx = (float) Math.toRadians(tiltX);
+        float ry = (float) Math.toRadians(tiltY);
+        // 正交投影下的 3D 旋转（GUI 没有透视，用仿射矩阵近似出倾斜感）
+        org.joml.Matrix4f tilt = new org.joml.Matrix4f(
+                (float) Math.cos(ry), (float) (Math.sin(rx) * Math.sin(ry)), 0f, 0f,
+                0f, (float) Math.cos(rx), 0f, 0f,
+                (float) Math.sin(ry), (float) (-Math.sin(rx) * Math.cos(ry)), 1f, 0f,
+                0f, 0f, 0f, 1f);
+
+        var ps = g.pose();
+        ps.pushPose();
+        ps.translate(x + previewW / 2.0, y + previewH / 2.0, 0);
+        ps.mulPoseMatrix(tilt);
+        ps.translate(-previewW / 2.0, -previewH / 2.0, 0);
+
+        // 牌面衬底（做出一点厚度感）
+        g.fill(-5, -5, previewW + 5, previewH + 5, 0xFF141414);
+        if (previewTex != null) {
+            // 按视口裁 UV：放大 2 倍时只画画布的 1/4
+            g.blit(previewTex, 0, 0, previewW, previewH,
+                    (float) vp[0], (float) vp[1], (int) vp[2], (int) vp[3],
+                    (int) CANVAS_W, (int) CANVAS_H);
+        }
+
+        for (Map.Entry<String, String> en : LABELS.entrySet()) {
+            LargeSignPainter.Slot sl = LargeSignPainter.SLOTS.get(en.getKey());
+            if (sl == null) continue;
+            int[] r = screenRect(sl, vp);
+            int sx = r[0] - x, sy = r[1] - y, sw = r[2], sh = r[3];
+            if (sx + sw < 0 || sx > previewW || sy + sh < 0 || sy > previewH) continue;
+
+            boolean hover = mouseX >= r[0] && mouseX < r[0] + sw
+                    && mouseY >= r[1] && mouseY < r[1] + sh;
+            boolean sel = en.getKey().equals(selected);
+            int color = sel ? 0xFFFF8000 : (hover ? 0xFFFFFF00 : 0x40FFFFFF);
+            if (sel || hover) g.fill(sx, sy, sx + sw, sy + sh, 0x30FFFFFF);
+            g.fill(sx, sy, sx + sw, sy + 1, color);
+            g.fill(sx, sy + sh - 1, sx + sw, sy + sh, color);
+            g.fill(sx, sy, sx + 1, sy + sh, color);
+            g.fill(sx + sw - 1, sy, sx + sw, sy + sh, color);
+
+            if (hover) {
+                g.drawString(this.font, en.getValue(), r[0], Math.max(4, r[1] - 10), 0xFFFF80);
+            }
+        }
+        ps.popPose();
+
+        String tip = selected == null ? "点牌面上的文字框选中槽位"
+                : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
+        g.drawString(this.font, tip, x, y - 14, 0xFFFFFF);
+        if (sbe != null && sbe.isManualEdit()) {
+            g.drawString(this.font, "手动编辑中 —— 牌面不再随路网更新", x + 210, y - 14, 0xFFAA00);
+        }
+
+        super.render(g, mouseX, mouseY, partial);
+    }
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        double[] vp = viewport();
+        for (Map.Entry<String, String> en : LABELS.entrySet()) {
+            LargeSignPainter.Slot s = LargeSignPainter.SLOTS.get(en.getKey());
+            if (s == null) continue;
+            int[] r = screenRect(s, vp);
+            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
+                selected = en.getKey();
+                // 镜头非线性放大 2 倍并聚焦到槽位中心
+                flyTo(s.L + s.W / 2.0, s.T + s.H / 2.0, ZOOM_MAX);
+                SignBlockEntity sbe = be();
+                String cur = sbe != null ? sbe.getCustomText().get(selected) : null;
+                input.setValue(cur == null ? "" : cur);
+                setFocused(input);
+                return true;
+            }
+        }
+        // 点空白：取消选中并拉回全牌面
+        if (mx >= pvX() && mx < pvX() + previewW && my >= pvY() && my < pvY() + previewH) {
+            release();
+            setFocused(null);
+            return true;
+        }
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == 257 && input != null && input.isFocused()) {   // 回车 = 应用
+            applyInput();
+            return true;
+        }
+        if (keyCode == 256 && selected != null) {                     // ESC = 先退出聚焦
+            release();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}
