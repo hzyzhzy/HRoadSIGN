@@ -86,6 +86,12 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         if (level.isClientSide) return;
         BlockEntity be = level.getBlockEntity(pos);
         if (be instanceof SignBlockEntity sbe) {
+            // 只有「换成另一类方块」才算新牌子，清掉手动编辑回到自动内容；
+            // 同类型方块的状态变化（改朝向、活塞推动、隔壁更新）不能擦掉用户编辑。
+            if (oldState.getBlock() != state.getBlock()) {
+                sbe.setManualEdit(false);
+                sbe.clearCustomText();
+            }
             fillContent(level, pos, sbe, state);
         }
     }
@@ -103,10 +109,6 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
 
     /** 服务端算内容 → 写进 BE → 同步客户端 */
     public static void fillContent(Level level, BlockPos pos, SignBlockEntity sbe, BlockState state) {
-        // 刚放下的牌子一律回到自动内容：清掉手动编辑和自定义文字，
-        // 否则在同一个位置重放会继承上一块牌改过的内容。
-        sbe.setManualEdit(false);
-        sbe.clearCustomText();
 
         // 海报牌不跟路网走：只把「默认第一张图」补上，其余交给工具切换
         if (state.getBlock() instanceof SignBlock sb0 && sb0.kind() == Kind.POSTER) {

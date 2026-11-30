@@ -352,8 +352,9 @@ public class SignEditScreen extends Screen {
         if (model == null) return;
         java.awt.image.BufferedImage tex = SignDataProvider.smallTexture(sbe, sbe.getTheme());
         if (tex == null) return;
-        net.minecraft.resources.ResourceLocation panel =
-                SignRenderer.uploadPublic("gui_panel_" + pos.asLong(), tex);
+        // key 必须含内容快照，否则永远是第一次那张图
+        net.minecraft.resources.ResourceLocation panel = SignRenderer.uploadPublic(
+                "gui_panel_" + pos.asLong() + "_" + uploadedFor, tex);
         net.minecraft.resources.ResourceLocation metal = SignRenderer.metalTex();
 
         Minecraft mc = Minecraft.getInstance();

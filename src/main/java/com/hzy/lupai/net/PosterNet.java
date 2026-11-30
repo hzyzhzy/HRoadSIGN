@@ -300,7 +300,9 @@ public final class PosterNet {
                         instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
                 sbe.setManualEdit(m.manual);
                 if (m.slot.isEmpty()) {
-                    sbe.clearCustomText();
+                    // 只有在「关掉手动编辑」时才清空 —— 打开手动编辑这个动作本身
+                    // 不能把已经保存的文字擦掉（之前就是这么丢的）
+                    if (!m.manual) sbe.clearCustomText();
                 } else {
                     sbe.setCustomText(m.slot, m.text);
                 }

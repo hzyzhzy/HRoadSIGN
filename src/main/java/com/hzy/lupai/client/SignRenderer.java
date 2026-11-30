@@ -43,6 +43,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
     /** key -> 已注册的纹理位置 */
     private static final Map<String, ResourceLocation> TEX = new HashMap<>();
+    /** 动态纹理上限：超了就整体清空（旧图重画一次，好过无上限泄漏显存） */
+    private static final int TEX_CAP = 512;
     /** 方块位置 -> 内容签名 / 已上传纹理：每块牌只走一次生成+上传 */
     private static final Map<net.minecraft.core.BlockPos, String> SIG = new HashMap<>();
     private static final Map<net.minecraft.core.BlockPos, ResourceLocation> LOC = new HashMap<>();
@@ -75,6 +77,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     private static ResourceLocation upload(String key, BufferedImage img) {
         ResourceLocation cached = TEX.get(key);
         if (cached != null) return cached;
+        if (TEX.size() > TEX_CAP) TEX.clear();
         try {
             int w = img.getWidth(), h = img.getHeight();
             NativeImage ni = new NativeImage(NativeImage.Format.RGBA, w, h, false);
@@ -178,8 +181,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             BufferedImage tex = big ? SignDataProvider.bigTexture(be, theme)
                                     : SignDataProvider.smallTexture(be, theme);
             if (tex == null) return;
-            String texKey = (big ? "big" : "small") + "|" + theme + "|" + wx + "|" + wz + "|" + facing
-                    + "|p" + be.getPosterIndex() + "|" + be.getPosterName();
+            // ⚠ texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
+            // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
+            // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
+            String texKey = sig;
             loc = upload(texKey, tex);
             if (loc == null) return;
             SIG.put(bp, sig);
