@@ -189,10 +189,26 @@ public final class LargeSignPainter {
      * 横向压缩系数：放不下时**只压字宽，不缩字号**（用户要求：宁可字形变窄，不要字变小）。
      * 返回 1.0 表示不用压。
      */
+    /**
+     * 先压字宽、压到下限还放不下才缩字号。
+     * 返回 {最终字号, 横向压缩比}。
+     */
+    private double[] fit(String text, double sizePx, double maxW, double tracking) {
+        double sx = squash(text, sizePx, maxW, tracking);
+        if (sx > 0.36) return new double[]{sizePx, sx};
+        // 0.35 是下限，此时宽度 = inkWidth * 0.35；还超就按比例缩小字号
+        double w = inkWidth(text, sizePx, tracking) * 0.35;
+        if (w <= maxW) return new double[]{sizePx, 0.35};
+        double size = sizePx * (maxW / w);
+        return new double[]{Math.max(sizePx * 0.45, size), 0.35};
+    }
+
     private double squash(String text, double sizePx, double maxW, double tracking) {
         double w = inkWidth(text, sizePx, tracking);
         if (w <= maxW || w <= 0) return 1.0;
-        return maxW / w;
+        // ⚠ 必须留下限：输入一整句话时 maxW/w 可能是 0.02，
+        // 字被压成一根细线 —— 屏幕上看起来就是「这个槽位是空的」。
+        return Math.max(0.35, maxW / w);
     }
 
     /**
@@ -214,8 +230,10 @@ public final class LargeSignPainter {
     public Rectangle2D drawBlock(Graphics2D g, String cn, String en, Slot s, Color color,
                                  double trackingCn, double trackingEn, double maxW) {
         if (cn == null || cn.isEmpty()) return null;
-        double cs = s.cnPt * PT;                       // 字号固定
-        double sx = squash(cn, cs, maxW, trackingCn);   // 超宽就压窄字形
+        double cs = s.cnPt * PT;
+        double[] fitCn = fit(cn, cs, maxW, trackingCn);  // 先压宽，压不动才缩字号
+        cs = fitCn[0];
+        double sx = fitCn[1];
         double cH = inkHeight(cn, cs, trackingCn);
         String e = en == null ? "" : en;
         double es = 0, esx = 1.0, eH = 0, gap = 0;
@@ -324,11 +342,14 @@ public final class LargeSignPainter {
 
             // 名字本身在红框里横向居中；放不下只压字宽
             double centerX = ns.L + ns.W / 2.0;
-            double sx = squash(topCn, cnSize, ns.W * 0.98, 0.07);
-            double wName = wName0 * sx;
+            double[] fitCn = fit(topCn, cnSize, ns.W * 0.98, 0.07);
+            double drawCnSize = fitCn[0];
+            double sx = fitCn[1];
+            double wName = inkWidth(topCn, drawCnSize, 0.07) * sx;
+            if (wName > ns.W * 0.98) wName = ns.W * 0.98;
             double startX = centerX - wName / 2.0;
 
-            double cH = inkHeight(topCn, cnSize, 0.07);
+            double cH = inkHeight(topCn, drawCnSize, 0.07);
             double eSize = ns.enPt * PT;                          // 统一 76pt
             double esx = en.isEmpty() ? 1.0 : squash(en, eSize, Math.max(ns.W * 0.98, wName), 0.02);
             double eH = en.isEmpty() ? 0 : inkHeight(en, eSize, 0.02);
@@ -337,7 +358,7 @@ public final class LargeSignPainter {
             double y = ns.T + (ns.H - totalH) / 2.0;               // 中英文整块竖向居中
 
             // 名字左对齐到居中位置，英文居中对齐名字本身
-            drawLine(g, topCn, startX, y, cnSize, ns.color, 0.07, false, sx);
+            drawLine(g, topCn, startX, y, drawCnSize, ns.color, 0.07, false, sx);
             if (!en.isEmpty()) {
                 drawLine(g, en, startX + wName / 2.0, y + cH + gapEn,
                         eSize, ns.color, 0.02, true, esx);
