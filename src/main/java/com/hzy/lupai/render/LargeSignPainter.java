@@ -95,6 +95,26 @@ public final class LargeSignPainter {
         SLOTS.put("bottom", new Slot(290, 1250, 1920, 210, 0, 0, DIST_PT, BLUE, false));
     }
 
+    /** 加载系统 CJK 字体做缺字回退；都找不到就退回逻辑字体 */
+    private static Font loadCjkFallback(float size) {
+        String[] cands = {
+                "C:/Windows/Fonts/simhei.ttf",     // 黑体（单文件，最稳）
+                "C:/Windows/Fonts/msyh.ttc",       // 微软雅黑
+                "C:/Windows/Fonts/simsun.ttc",     // 宋体
+                "C:/Windows/Fonts/simkai.ttf"      // 楷体
+        };
+        for (String p : cands) {
+            try {
+                java.io.File f = new java.io.File(p);
+                if (f.isFile()) {
+                    return Font.createFont(Font.TRUETYPE_FONT, f).deriveFont(size);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new Font("Dialog", Font.PLAIN, (int) size);
+    }
+
     private final Font font;
     /** sign.ttf 缺字时的回退字体（Dialog 是逻辑字体，缺字会落到系统 CJK 字体上） */
     private final Font fallbackFont;
@@ -102,7 +122,7 @@ public final class LargeSignPainter {
 
     public LargeSignPainter(Font font) {
         this.font = font;
-        this.fallbackFont = new Font("Dialog", Font.PLAIN, 64);
+        this.fallbackFont = loadCjkFallback(64f);
     }
 
     // ---------------------------------------------------------------- 度量
@@ -123,7 +143,15 @@ public final class LargeSignPainter {
             // sign.ttf 覆盖不全（自定义路名里出现生僻字/常用字都可能缺），
             // 缺字时改用系统逻辑字体，别让它画成 ???? 看起来像没保存
             char ch = text.charAt(i);
-            Font uf = f.canDisplay(ch) ? f : fallbackFont.deriveFont((float) sizePx);
+            // 逐级挑字体：主字体 → 系统 CJK → 都画不了就退回主字体（至少能看到 notdef，不会整块空白）
+            Font uf;
+            if (f.canDisplay(ch)) {
+                uf = f;
+            } else if (fallbackFont.canDisplay(ch)) {
+                uf = fallbackFont.deriveFont((float) sizePx);
+            } else {
+                uf = f;
+            }
             GlyphVector one = uf.createGlyphVector(frc, new char[]{ch});
             Shape s = one.getGlyphOutline(0);
             AffineTransform at = AffineTransform.getTranslateInstance(cx, 0);

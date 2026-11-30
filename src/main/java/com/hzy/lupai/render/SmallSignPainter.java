@@ -44,6 +44,26 @@ public final class SmallSignPainter {
 
     /** 缺字回退（Dialog → 系统 CJK） */
     private final Font fallbackFont;
+    /** 加载系统 CJK 字体做缺字回退；都找不到就退回逻辑字体 */
+    private static java.awt.Font loadCjkFallback(float size) {
+        String[] cands = {
+                "C:/Windows/Fonts/simhei.ttf",     // 黑体（单文件，最稳）
+                "C:/Windows/Fonts/msyh.ttc",       // 微软雅黑
+                "C:/Windows/Fonts/simsun.ttc",     // 宋体
+                "C:/Windows/Fonts/simkai.ttf"      // 楷体
+        };
+        for (String p : cands) {
+            try {
+                java.io.File f = new java.io.File(p);
+                if (f.isFile()) {
+                    return java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, f).deriveFont(size);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new java.awt.Font("Dialog", java.awt.Font.PLAIN, (int) size);
+    }
+
     private final Font cnFont;
     private final Font enFont;
     private final FontRenderContext frc = new FontRenderContext(null, true, true);
@@ -51,14 +71,21 @@ public final class SmallSignPainter {
     public SmallSignPainter(Font cnFont, Font enFont) {
         this.cnFont = cnFont.deriveFont((float) CN_SIZE);
         this.enFont = enFont.deriveFont((float) EN_SIZE);
-        this.fallbackFont = new java.awt.Font("Dialog", java.awt.Font.PLAIN, CN_SIZE);
+        this.fallbackFont = loadCjkFallback(CN_SIZE);
     }
 
     // ------------------------------------------------------------ 字形工具
 
     /** 单字按 ink 高精确缩放的轮廓 */
     private Shape glyphShape(char ch, double inkH) {
-        Font f = cnFont.canDisplay(ch) ? cnFont : fallbackFont;
+        Font f;
+        if (cnFont.canDisplay(ch)) {
+            f = cnFont;
+        } else if (fallbackFont.canDisplay(ch)) {
+            f = fallbackFont;
+        } else {
+            f = cnFont;      // 都画不了也别返回空 shape，至少画 notdef
+        }
         GlyphVector gv = f.createGlyphVector(frc, String.valueOf(ch));
         Shape outline = gv.getOutline();
         Rectangle2D b = outline.getBounds2D();
