@@ -223,17 +223,23 @@ public final class SignDataProvider {
         java.util.Set<String> used = new java.util.HashSet<>();
         for (LargeSignPainter.Text t : in) {
             used.add(t.slot);
-            String overCn = ct.get(t.slot);
-            String overEn = ct.get(t.slot + "_en");
-            boolean hasCn = overCn != null && !overCn.isEmpty();
-            boolean hasEn = overEn != null && !overEn.isEmpty();
-            if (!hasCn && !hasEn) {
+            String over = ct.get(t.slot);
+            String overEn = ct.get(t.slot + "_en");    // 兼容旧数据
+            if ((over == null || over.isEmpty()) && (overEn == null || overEn.isEmpty())) {
                 out.add(t);
-            } else {
-                out.add(new LargeSignPainter.Text(t.slot,
-                        hasCn ? overCn : t.cn,
-                        hasEn ? overEn : t.en));
+                continue;
             }
+            // 输入框不限制语言：整串原样当中文行；
+            // 想单独指定英文行就写成「中文|English」（竖线分隔，两个都能随便写）。
+            String cn = (over == null || over.isEmpty()) ? t.cn : over;
+            String en = t.en;
+            int bar = cn.indexOf('|');
+            if (bar >= 0) {
+                en = cn.substring(bar + 1).trim();
+                cn = cn.substring(0, bar).trim();
+            }
+            if (overEn != null && !overEn.isEmpty()) en = overEn;
+            out.add(new LargeSignPainter.Text(t.slot, cn, en));
         }
         for (java.util.Map.Entry<String, String> e : ct.entrySet()) {
             if (used.contains(e.getKey()) || e.getValue() == null || e.getValue().isEmpty()) continue;

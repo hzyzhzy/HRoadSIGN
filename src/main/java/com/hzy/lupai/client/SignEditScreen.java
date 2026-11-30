@@ -44,14 +44,11 @@ public class SignEditScreen extends Screen {
 
     static {
         LABELS.put("north", "方位（北 N）");
-        LABELS.put("top_name", "顶部主路名（中文）");
-        LABELS.put("top_name_en", "顶部路名（英文）");
+        LABELS.put("top_name", "顶部主路名");
         LABELS.put("top_dist", "顶部距离");
-        LABELS.put("left_name", "左侧路名（中文）");
-        LABELS.put("left_name_en", "左侧路名（英文）");
+        LABELS.put("left_name", "左侧路名");
         LABELS.put("left_dist", "左侧距离");
-        LABELS.put("right_name", "右侧路名（中文）");
-        LABELS.put("right_name_en", "右侧路名（英文）");
+        LABELS.put("right_name", "右侧路名");
         LABELS.put("right_dist", "右侧距离");
         LABELS.put("cross", "中央交叉路");
         LABELS.put("bottom", "底部白条");
@@ -126,7 +123,7 @@ public class SignEditScreen extends Screen {
         input = new EditBox(this.font, pvX() + 128, barY, Math.max(80, previewW - 128 - 84), 20,
                 Component.literal("文字"));
         input.setMaxLength(120);
-        input.setHint(Component.literal("点牌面文字框 → 在这里输入 → 回车生效"));
+        input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车生效"));
         addRenderableWidget(input);
 
         addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
@@ -147,10 +144,23 @@ public class SignEditScreen extends Screen {
                 new com.hzy.lupai.net.PosterNet.SetSignText(pos, slot, text, manual));
     }
 
+    /** 提示文字（几秒后自动消失），用来解释"为什么没反应" */
+    private String flash = "";
+    private long flashUntil = 0;
+
+    private void say(String msg) {
+        flash = msg;
+        flashUntil = System.currentTimeMillis() + 2500;
+    }
+
     private void applyInput() {
-        if (selected == null) return;
+        if (selected == null) {
+            say("先点一下牌面上的文字框，再输入");
+            return;
+        }
         send(selected, input.getValue(), true);
         uploadedFor = Integer.MIN_VALUE;
+        say("已应用：" + LABELS.get(selected));
     }
 
     // ------------------------------------------------------------ 镜头动画
@@ -315,7 +325,12 @@ public class SignEditScreen extends Screen {
             g.fill(sx + sw - 1, sy, sx + sw, sy + sh, color);
 
             if (hover) {
-                g.drawString(this.font, en.getValue(), r[0], Math.max(4, r[1] - 10), 0xFFFF80);
+                // 画在框内左上角（带底条），别压在牌面文字上
+                String lb = en.getValue();
+                int lw = this.font.width(lb) + 8;
+                g.fill(sx, sy, sx + lw, sy + 13, 0xC0000000);
+                g.fill(sx, sy + 12, sx + lw, sy + 13, 0xFFFFD24B);
+                g.drawString(this.font, lb, sx + 4, sy + 3, 0xFFFFE08A);
             }
         }
         ps.popPose();
@@ -325,6 +340,30 @@ public class SignEditScreen extends Screen {
         g.fillGradient(x - 12, barTop, x + previewW + 12, barTop + 22, 0xCC000000, 0x33000000);
         g.fill(x - 12, barTop + 22, x + previewW + 12, barTop + 23, 0x66FFFFFF);
         g.drawString(this.font, "编辑路牌文字", x - 4, barTop + 7, 0xFFFFFF);
+        String right = selected != null ? LABELS.get(selected) : "";
+        if (right.isEmpty()) {
+            double[] vp2 = viewport();
+            for (Map.Entry<String, String> en2 : LABELS.entrySet()) {
+                LargeSignPainter.Slot sl2 = slotOf(en2.getKey());
+                if (sl2 == null) continue;
+                int[] r2 = screenRect(sl2, vp2);
+                if (mouseX >= r2[0] - 3 && mouseX < r2[0] + r2[2] + 3
+                        && mouseY >= r2[1] - 3 && mouseY < r2[1] + r2[3] + 3) {
+                    right = en2.getValue();
+                    break;
+                }
+            }
+        }
+        if (!right.isEmpty()) {
+            int rw = this.font.width(right);
+            g.drawString(this.font, right, x + previewW - rw + 4, barTop + 7, 0xBFC8D8FF);
+        }
+
+        if (flashUntil > System.currentTimeMillis() && !flash.isEmpty()) {
+            int w = this.font.width(flash);
+            g.fill(x - 12, barTop + 26, x + previewW + 12, barTop + 42, 0xB0102030);
+            g.drawString(this.font, flash, x + (previewW - w) / 2, barTop + 30, 0x9EFF9E);
+        }
 
         String tip = selected == null ? "点牌面上的文字框选中槽位"
                 : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
@@ -362,26 +401,31 @@ public class SignEditScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         double[] mapped = untransform(mx, my);
-        mx = mapped[0];
-        my = mapped[1];
-        double[] vp = viewport();
-        for (Map.Entry<String, String> en : LABELS.entrySet()) {
-            LargeSignPainter.Slot s = slotOf(en.getKey());
-            if (s == null) continue;
-            int[] r = screenRect(s, vp);
-            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
-                selected = en.getKey();
-                // 镜头非线性放大 2 倍并聚焦到槽位中心
-                flyTo(s.L + s.W / 2.0, s.T + s.H / 2.0, ZOOM_MAX);
-                SignBlockEntity sbe = be();
-                String cur = sbe != null ? sbe.getCustomText().get(selected) : null;
-                input.setValue(cur == null ? "" : cur);
-                setFocused(input);
-                return true;
+        double ux = mapped[0], uy = mapped[1];
+
+        // ⚠ 只有落在预览区里才去判槽位 —— 否则放大后槽位的屏幕矩形会伸到
+        // 下面的按钮条上，点「应用 / 关闭」会被槽位先吃掉（实测就是这么误触的）。
+        boolean inPreview = ux >= pvX() && ux < pvX() + previewW
+                && uy >= pvY() && uy < pvY() + previewH;
+        if (inPreview) {
+            double[] vp = viewport();
+            for (Map.Entry<String, String> en : LABELS.entrySet()) {
+                LargeSignPainter.Slot s = slotOf(en.getKey());
+                if (s == null) continue;
+                int[] r = screenRect(s, vp);
+                // 外扩 3px 容错，免得差一点点就选不中
+                if (ux >= r[0] - 3 && ux < r[0] + r[2] + 3
+                        && uy >= r[1] - 3 && uy < r[1] + r[3] + 3) {
+                    selected = en.getKey();
+                    flyTo(s.L + s.W / 2.0, s.T + s.H / 2.0, ZOOM_MAX);
+                    SignBlockEntity sbe = be();
+                    String cur = sbe != null ? sbe.getCustomText().get(selected) : null;
+                    input.setValue(cur == null ? "" : cur);
+                    setFocused(input);
+                    return true;
+                }
             }
-        }
-        // 点空白：取消选中并拉回全牌面
-        if (mx >= pvX() && mx < pvX() + previewW && my >= pvY() && my < pvY() + previewH) {
+            // 预览区里的空白：取消选中并拉回全牌面
             release();
             setFocused(null);
             return true;
