@@ -408,7 +408,9 @@ public final class LargeSignPainter {
                 drawBlock(g, t.cn, t.en, s, s.color, 0.07, 0.02);
             } else {
                 // 单行（距离 / 中央标签）—— 超宽压窄字形，左对齐的不动左边界
-                double size = s.sizePt * PT;
+                // ⚠ sizePt 为 0 的双行槽位（*_name）在 en 为空时会掉到这里，字号不能取 0，
+                //    否则画出来是空白（用户看到的就是"这个槽位什么都显示不出来"）。
+                double size = (s.sizePt > 0 ? s.sizePt : s.cnPt) * PT;
                 double sx = squash(t.cn, size, s.W * 0.96, 0.02);
                 double cx = s.centerX ? (s.L + s.W / 2.0) : s.L;
                 double y = s.T + (s.H - inkHeight(t.cn, size, 0.02)) / 2.0;

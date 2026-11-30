@@ -303,7 +303,13 @@ public final class SignDataProvider {
         }
         for (java.util.Map.Entry<String, String> e : ct.entrySet()) {
             if (used.contains(e.getKey()) || e.getValue() == null || e.getValue().isEmpty()) continue;
-            out.add(new LargeSignPainter.Text(e.getKey(), e.getValue(), null));
+            // ⚠ name 类槽位的排版字号在 cnPt 上（sizePt 是 0），必须给它一个非 null 的 en
+            //    才会走 drawBlock；否则会掉进 paint() 的单行分支、用 0 号字画成空白。
+            String key = e.getKey();
+            String val = e.getValue();
+            boolean nameSlot = key.endsWith("_name");
+            String en = nameSlot ? com.hzy.lupai.data.SignContent.en(val) : null;
+            out.add(new LargeSignPainter.Text(key, val, en));
         }
         return out;
     }
