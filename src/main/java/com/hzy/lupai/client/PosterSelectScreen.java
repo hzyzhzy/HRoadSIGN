@@ -88,7 +88,11 @@ public class PosterSelectScreen extends Screen {
         super.render(g, mouseX, mouseY, partial);
 
         int l = left(), t = top();
-        g.fill(l - 4, t - 22, l + gridW() + 4, t + gridH() + 34, 0xC0101010);
+        // 面板：外发光 + 渐变底 + 细边
+        g.fillGradient(l - 10, t - 28, l + gridW() + 10, t + gridH() + 42, 0x33FFFFFF, 0x0AFFFFFF);
+        g.fillGradient(l - 6, t - 24, l + gridW() + 6, t + gridH() + 38, 0xE0101014, 0xE01A1D22);
+        g.fill(l - 6, t - 24, l + gridW() + 6, t - 23, 0x66FFFFFF);
+        g.fill(l - 6, t + gridH() + 37, l + gridW() + 6, t + gridH() + 38, 0x33FFFFFF);
 
         List<PosterLibrary.Entry> all = PosterLibrary.all();
         int totalPages = Math.max(1, (all.size() + PER_PAGE - 1) / PER_PAGE);

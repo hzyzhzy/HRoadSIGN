@@ -44,11 +44,14 @@ public class SignEditScreen extends Screen {
 
     static {
         LABELS.put("north", "方位（北 N）");
-        LABELS.put("top_name", "顶部主路名");
+        LABELS.put("top_name", "顶部主路名（中文）");
+        LABELS.put("top_name_en", "顶部路名（英文）");
         LABELS.put("top_dist", "顶部距离");
-        LABELS.put("left_name", "左侧路名");
+        LABELS.put("left_name", "左侧路名（中文）");
+        LABELS.put("left_name_en", "左侧路名（英文）");
         LABELS.put("left_dist", "左侧距离");
-        LABELS.put("right_name", "右侧路名");
+        LABELS.put("right_name", "右侧路名（中文）");
+        LABELS.put("right_name_en", "右侧路名（英文）");
         LABELS.put("right_dist", "右侧距离");
         LABELS.put("cross", "中央交叉路");
         LABELS.put("bottom", "底部白条");
@@ -75,7 +78,7 @@ public class SignEditScreen extends Screen {
     private float tiltX, tiltY;          // 当前角度
     private float tiltXTo, tiltYTo;      // 目标角度
     /** 最大倾斜角（度） */
-    private static final float TILT_MAX = 5.0f;
+    private static final float TILT_MAX = 10.0f;
 
     public SignEditScreen(BlockPos pos) {
         super(Component.literal("编辑路牌文字"));
@@ -195,6 +198,12 @@ public class SignEditScreen extends Screen {
         return new double[]{u0, v0, vw, vh};
     }
 
+    /** 英文槽位（xxx_en）复用中文槽位的矩形 */
+    private static LargeSignPainter.Slot slotOf(String key) {
+        String base = key.endsWith("_en") ? key.substring(0, key.length() - 3) : key;
+        return LargeSignPainter.SLOTS.get(base);
+    }
+
     private int[] screenRect(LargeSignPainter.Slot s, double[] vp) {
         double u0 = vp[0], v0 = vp[1], vw = vp[2], vh = vp[3];
         int sx = pvX() + (int) Math.round((s.L - u0) / vw * previewW);
@@ -241,6 +250,7 @@ public class SignEditScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        // 毛玻璃背景：把游戏画面模糊掉当底，再压一层很淡的暗色
         renderBackground(g);
 
         SignBlockEntity sbe = be();
@@ -268,13 +278,18 @@ public class SignEditScreen extends Screen {
                 0f, 0f, 0f, 1f);
 
         var ps = g.pose();
+        // 牌面外的一圈「卡座」：外发光 + 逐层加深，做出一点厚度/悬浮感
+        g.fillGradient(x - 12, y - 12, x + previewW + 12, y + previewH + 12,
+                0x33FFFFFF, 0x11FFFFFF);
+        g.fill(x - 8, y - 8, x + previewW + 8, y + previewH + 8, 0xAA0A0A0A);
+
         ps.pushPose();
         ps.translate(x + previewW / 2.0, y + previewH / 2.0, 0);
         ps.mulPoseMatrix(tilt);
         ps.translate(-previewW / 2.0, -previewH / 2.0, 0);
 
         // 牌面衬底（做出一点厚度感）
-        g.fill(-5, -5, previewW + 5, previewH + 5, 0xFF141414);
+        g.fill(-5, -5, previewW + 5, previewH + 5, 0xFF1A1D22);
         if (previewTex != null) {
             // 按视口裁 UV：放大 2 倍时只画画布的 1/4
             g.blit(previewTex, 0, 0, previewW, previewH,
@@ -283,7 +298,7 @@ public class SignEditScreen extends Screen {
         }
 
         for (Map.Entry<String, String> en : LABELS.entrySet()) {
-            LargeSignPainter.Slot sl = LargeSignPainter.SLOTS.get(en.getKey());
+            LargeSignPainter.Slot sl = slotOf(en.getKey());
             if (sl == null) continue;
             int[] r = screenRect(sl, vp);
             int sx = r[0] - x, sy = r[1] - y, sw = r[2], sh = r[3];
@@ -305,12 +320,23 @@ public class SignEditScreen extends Screen {
         }
         ps.popPose();
 
+        // 标题栏
+        int barTop = y - 34;
+        g.fillGradient(x - 12, barTop, x + previewW + 12, barTop + 22, 0xCC000000, 0x33000000);
+        g.fill(x - 12, barTop + 22, x + previewW + 12, barTop + 23, 0x66FFFFFF);
+        g.drawString(this.font, "编辑路牌文字", x - 4, barTop + 7, 0xFFFFFF);
+
         String tip = selected == null ? "点牌面上的文字框选中槽位"
                 : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
-        g.drawString(this.font, tip, x, y - 14, 0xFFFFFF);
+        g.drawString(this.font, tip, x - 4, y - 10, 0xBFD7FF);
         if (sbe != null && sbe.isManualEdit()) {
-            g.drawString(this.font, "手动编辑中 —— 牌面不再随路网更新", x + 210, y - 14, 0xFFAA00);
+            g.drawString(this.font, "· 手动编辑中，牌面不再随路网更新",
+                    x + 200, y - 10, 0xFFC24B);
         }
+
+        // 底部操作条衬底
+        int barY = y + previewH + 8;
+        g.fillGradient(x - 12, barY - 6, x + previewW + 12, barY + 52, 0x22000000, 0xAA000000);
 
         super.render(g, mouseX, mouseY, partial);
     }
@@ -340,7 +366,7 @@ public class SignEditScreen extends Screen {
         my = mapped[1];
         double[] vp = viewport();
         for (Map.Entry<String, String> en : LABELS.entrySet()) {
-            LargeSignPainter.Slot s = LargeSignPainter.SLOTS.get(en.getKey());
+            LargeSignPainter.Slot s = slotOf(en.getKey());
             if (s == null) continue;
             int[] r = screenRect(s, vp);
             if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {

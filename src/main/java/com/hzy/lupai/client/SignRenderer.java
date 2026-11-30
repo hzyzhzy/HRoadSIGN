@@ -145,7 +145,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 所以图片序号/文件名必须进签名，否则换了图也不会重画。
         String sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
                 + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
-                + "|p" + be.getPosterIndex() + "|" + be.getPosterName();
+                + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
         net.minecraft.core.BlockPos bp = be.getBlockPos();
         ResourceLocation loc = null;
         if (sig.equals(SIG.get(bp))) {
