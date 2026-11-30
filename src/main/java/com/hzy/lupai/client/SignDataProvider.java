@@ -227,6 +227,14 @@ public final class SignDataProvider {
         return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
     }
 
+    private static boolean hasChinese(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) >= 0x4E00 && s.charAt(i) <= 0x9FFF) return true;
+        }
+        return false;
+    }
+
     /** 把「中文|English」拆成 {中文, 英文}；没有竖线就只换中文，英文沿用 fallback */
     private static String[] splitCnEn(String raw, String fallbackCn, String fallbackEn) {
         if (raw == null || raw.isEmpty()) return new String[]{fallbackCn, fallbackEn};
@@ -258,8 +266,13 @@ public final class SignDataProvider {
             String en = t.en;
             int bar = cn.indexOf('|');
             if (bar >= 0) {
+                // 有竖线：后面那截就是英文行
                 en = cn.substring(bar + 1).trim();
                 cn = cn.substring(0, bar).trim();
+            } else if (hasChinese(cn)) {
+                // 没有竖线但输入了中文：英文行要按新的中文重新转写，
+                // 否则中文变了英文还是旧路名，看起来就像「只改了一半」。
+                en = com.hzy.lupai.data.SignContent.en(cn);
             }
             if (overEn != null && !overEn.isEmpty()) en = overEn;
             out.add(new LargeSignPainter.Text(t.slot, cn, en));
