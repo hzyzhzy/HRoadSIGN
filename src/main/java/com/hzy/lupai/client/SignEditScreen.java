@@ -65,6 +65,9 @@ public class SignEditScreen extends Screen {
     private Button modeButton;
     /** 小牌当前编辑哪一面：0 = 正面（朝 facing），1 = 背面 */
     private int smallSide = 0;
+    /** 小牌的「编辑：正面 / 背面」切换按钮（要改文字，所以留个引用） */
+    private Button sideButton;
+
     /** 小牌 3D 预览：推近程度、模型绕 Y 轴的角度（切面时转 180°） */
     private float smallZoom = 1f, smallZoomTo = 1f;
     private float smallYaw, smallYawTo;
@@ -129,48 +132,67 @@ public class SignEditScreen extends Screen {
         SignBlockEntity sbe = be();
         int maxW = (int) (this.width * 0.72);
         previewW = maxW;
-        previewH = (int) (maxW * canvasH() / canvasW());
-        if (pvY() + previewH > this.height - 60) {
-            previewH = this.height - 60 - pvY();
-            previewW = (int) (previewH * canvasW() / canvasH());
+        if (isSmall()) {
+            // 小牌是竖的（2.7 高 × 1.8 宽），预览区也给竖版，别用正方形浪费屏幕
+            previewH = (int) (maxW * 1.35);
+        } else {
+            previewH = (int) (maxW * canvasH() / canvasW());
+        }
+        // 底部要放 [自动获取][输入框][切面][应用][关闭]，留 64px
+        if (pvY() + previewH > this.height - 104) {
+            previewH = this.height - 104 - pvY();
+            previewW = isSmall()
+                    ? (int) (previewH / 1.35)
+                    : (int) (previewH * canvasW() / canvasH());
         }
 
-        int barY = pvY() + previewH + 8;
+        // 操作区两行：
+        //   第一行 [自动获取] [编辑：正面/背面]
+        //   第二行 [输入框 ............] [应用]
+        // 关闭挪到标题栏右侧。一行塞四个一定挤爆（previewW 只有 330 左右）。
+        int barY = pvY() + previewH + 6;
+
         modeButton = Button.builder(modeText(sbe), b -> {
-            SignBlockEntity s = be();
-            if (s == null) return;
-            send("", "", !s.isManualEdit());
+            SignBlockEntity s0 = be();
+            if (s0 == null) return;
+            send("", "", !s0.isManualEdit());
             uploadedFor = Integer.MIN_VALUE;
-            rebuildWidgets();
-        }).bounds(pvX(), barY, 120, 20).build();
+            modeButton.setMessage(modeText(be()));
+        }).bounds(pvX(), barY, 112, 18).build();
         addRenderableWidget(modeButton);
 
-        input = new EditBox(this.font, pvX() + 128, barY, Math.max(80, previewW - 128 - 84), 20,
-                Component.literal("文字"));
-        input.setMaxLength(120);
-        input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车生效"));
-        addRenderableWidget(input);
-
         if (isSmall()) {
-            addRenderableWidget(Button.builder(
+            sideButton = Button.builder(
                             Component.literal(smallSide == 0 ? "编辑：正面" : "编辑：背面"),
                             b -> {
                                 smallSide = 1 - smallSide;
-                                // 真正把模型转过去：正面 0°、背面 180°
-                                smallZoomTo = 1.3f;
+                                smallZoomTo = 1.25f;
                                 smallYawTo = smallSide == 0 ? 0f : 180f;
+                                if (sideButton != null) {
+                                    sideButton.setMessage(Component.literal(
+                                            smallSide == 0 ? "编辑：正面" : "编辑：背面"));
+                                }
                                 SignBlockEntity s2 = be();
-                                String cur = s2 == null ? null
-                                        : s2.getCustomText().get(smallSide == 0 ? "small_front" : "small_back");
+                                String cur = s2 == null ? null : s2.getCustomText()
+                                        .get(smallSide == 0 ? "small_front" : "small_back");
                                 if (input != null) input.setValue(cur == null ? "" : cur);
-                                rebuildWidgets();
                             })
-                    .bounds(pvX() + previewW - 170, barY, 86, 20).build());
+                    .bounds(pvX() + 118, barY, 104, 18).build();
+            addRenderableWidget(sideButton);
         }
+
+        input = new EditBox(this.font, pvX(), barY + 22,
+                Math.max(80, previewW - 78), 18, Component.literal("文字"));
+        input.setMaxLength(120);
+        input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车"));
+        addRenderableWidget(input);
+
         addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
-                .bounds(pvX() + previewW - 80, barY, 80, 20).build());
+                .bounds(pvX() + previewW - 74, barY + 22, 74, 18).build());
+
+        // 关闭放标题栏右边，不再跟操作区抢位置
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
-                .bounds(pvX() + previewW - 80, barY + 24, 80, 20).build());
+                .bounds(pvX() + previewW - 52, pvY() - 30, 52, 16).build());
 
         uploadPreview(sbe);
     }
@@ -334,10 +356,11 @@ public class SignEditScreen extends Screen {
         net.minecraft.resources.ResourceLocation metal = SignRenderer.metalTex();
 
         Minecraft mc = Minecraft.getInstance();
-        float scale = (float) (previewH / 13.0) * smallZoom;
+        // 小牌模型包围盒：宽 1.8、高 3.2（含底座）、深 0.4 —— 按高度铺满 85% 的预览区
+        float scale = (float) (previewH * 0.85 / 3.2) * smallZoom;
 
         var pose = new com.mojang.blaze3d.vertex.PoseStack();
-        pose.translate(x + previewW / 2.0, y + previewH * 0.58, 200.0);
+        pose.translate(x + previewW / 2.0, y + previewH / 2.0, 200.0);
         pose.scale(scale, -scale, scale);
 
         var rot = new org.joml.Quaternionf();
@@ -345,8 +368,8 @@ public class SignEditScreen extends Screen {
         var rotX = new org.joml.Quaternionf().rotationX((float) Math.toRadians(tiltX));
         rot.mul(rotX);
         pose.mulPose(rot);
-        // 模型原点在方块中心：把「牌面 + 立柱」的视觉中心挪到原点
-        pose.translate(3.2f, -5.4f, 0f);
+        // 小牌模型原点在底部中心：把包围盒中心 (0, 1.1, 0) 挪到原点
+        pose.translate(0f, -1.1f, 0f);
 
         try {
             var buf = mc.renderBuffers().bufferSource();

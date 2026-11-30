@@ -59,7 +59,10 @@ public final class SmallSignPainter {
         Shape outline = gv.getOutline();
         Rectangle2D b = outline.getBounds2D();
         if (b.getHeight() <= 0) return null;
-        double sc = inkH / b.getHeight();
+        // ⚠ 不能按每个字自己的 ink 高度缩放：那样「一」「二」这类扁字会被放大成
+        // 一条粗横杠，同一行里字就不一样大了。统一按字体的 em 尺寸算缩放，
+        // 0.94 是「路」这种满格的字形相对 em 的 ink 比例（和原来的观感一致）。
+        double sc = inkH / (cnFont.getSize2D() * 0.94);
         AffineTransform at = AffineTransform.getTranslateInstance(-b.getX() * sc, -b.getY() * sc);
         at.scale(sc, sc);
         return at.createTransformedShape(outline);
