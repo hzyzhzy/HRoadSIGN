@@ -127,10 +127,12 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         double cy = (be.getBlockPos().getY() + 5.5) - camPos.y;
         double cz = wz - camPos.z;
         double dist = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        if (dist > 32.0) {
+        // 只在「明确在正后方」时才跳过：门槛放到 64 格、角度放到 -0.9（约 154°）。
+        // 原来 32 格 + -0.5（120°）太激进，稍一偏头远处的牌就整块不画了。
+        if (dist > 64.0) {
             org.joml.Vector3f look = cam.getLookVector();
             double dot = (cx * look.x() + cy * look.y() + cz * look.z()) / dist;
-            if (dot < -0.5) return;             // 明确在相机后方，直接跳过
+            if (dot < -0.9) return;
         }
 
         // 朝向
