@@ -151,7 +151,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 高模 = 玩家自己设的视距；低模 = 视距的 2 倍（再远不画）。
         // 开镜 / 缩小 FOV 时两者都 ×4，远处的牌子立刻切回完整模型。
         double highDist = zoom ? base * 4.0 : base;
-        double lowDist = zoom ? base * 8.0 : base * 2.0;
+        // 低模上限：至少视距×2，装了 voxy / DH 就跟它们的 LOD 半径走
+        double lod = lodDistanceBlocks();
+        double lowDist = Math.max(base * 2.0, lod > 0 ? lod * 0.95 : 0.0);
+        if (zoom) lowDist *= 2.0;
         if (dist > lowDist) return;
         if (dist > highDist) {
             pose.pushPose();
@@ -219,7 +222,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
      */
     private static void renderLowDetail(boolean big, PoseStack pose, MultiBufferSource buf) {
         org.joml.Matrix4f m = pose.last().pose();
-        var src = (net.minecraft.client.renderer.MultiBufferSource.BufferSource) buf;
+        // ⚠ 不能强转：acceleratedrendering + Iris 会传 IrisEntityAcceleratableBufferSource，
+        //    它不是 BufferSource 的子类，强转必崩（视距设小以后牌子很快进低模，就必现）。
+        if (!(buf instanceof net.minecraft.client.renderer.MultiBufferSource.BufferSource src)) {
+            return;   // 不是 BufferSource 就不画低模，总比崩掉好
+        }
         var vc = src.getBuffer(net.minecraft.client.renderer.RenderType.debugFilledBox());
 
         if (big) {
@@ -259,6 +266,41 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 模型远超 1 格，不能靠方块包围盒剔除；但完全关掉剔除又会让背后的牌也提交顶点。
         // 这里返回 true（保留渲染）+ render() 里自己做背面剔除，两头都要。
         return true;
+    }
+
+    /**
+     * 远景模组（voxy / Distant Horizons）自己的 LOD 半径（格）。
+     * 低模最多画到这个距离，再远就交给它们的 LOD 地形。
+     * 都没装就返回 0。
+     */
+    private static double lodDistanceBlocks() {
+        try {
+            // voxy：config/voxy-config.json 里的 section_render_distance（单位是 voxy 的 section ≈ 32 格）
+            java.nio.file.Path voxy = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
+                    .resolve("config").resolve("voxy-config.json");
+            if (java.nio.file.Files.isRegularFile(voxy)) {
+                String txt = new String(java.nio.file.Files.readAllBytes(voxy),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"section_render_distance\"\\s*:\\s*([0-9.]+)").matcher(txt);
+                if (m.find()) {
+                    double secs = Double.parseDouble(m.group(1));
+                    return secs * 32.0;
+                }
+            }
+            // Distant Horizons：config/DistantHorizons.toml 里的 lodChunkRadius（区块）
+            java.nio.file.Path dh = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
+                    .resolve("config").resolve("DistantHorizons.toml");
+            if (java.nio.file.Files.isRegularFile(dh)) {
+                String txt = new String(java.nio.file.Files.readAllBytes(dh),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("lodChunkRadius\\s*=\\s*(\\d+)").matcher(txt);
+                if (m.find()) return Integer.parseInt(m.group(1)) * 16.0;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0.0;
     }
 
     /** 直接取玩家的「有效视距」（区块数 × 16 格），高模不自己另定一套范围 */

@@ -45,7 +45,21 @@ public final class SignLodRenderer {
         // 近处（视距以内）已经由 SignRenderer 正常画了，这里只补视距外的
         double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
         double from = vd * 1.05;
-        double to = vd * 6.0;          // 再远不画，交给 voxy / DH 的地形
+        // 上限跟随 voxy / DH 的 LOD 半径（没装就是视距×6）
+        double lod = 0.0;
+        try {
+            java.nio.file.Path v = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
+                    .resolve("config").resolve("voxy-config.json");
+            if (java.nio.file.Files.isRegularFile(v)) {
+                String txt = new String(java.nio.file.Files.readAllBytes(v),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"section_render_distance\"\\s*:\\s*([0-9.]+)").matcher(txt);
+                if (m.find()) lod = Double.parseDouble(m.group(1)) * 32.0;
+            }
+        } catch (Throwable ignored) {
+        }
+        double to = Math.max(vd * 6.0, lod * 0.95);
 
         if (to <= from) return;
 
