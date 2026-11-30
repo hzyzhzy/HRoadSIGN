@@ -104,6 +104,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     public void render(SignBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
         ensureModels();
+        // 记进远景索引：区块卸载后 afterEntities 那边还要靠它画低模
+        SignLodIndex.remember(be);
         BlockState state = be.getBlockState();
         boolean big = state.getBlock() instanceof SignBlock sb
                 && (sb.kind() == SignBlock.Kind.BIG || sb.kind() == SignBlock.Kind.POSTER);
@@ -140,8 +142,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
         // ---- 远景 LOD：远处只画极简几何；开镜/放大后阈值放宽，恢复高模
         boolean zoom = zoomedIn();
-        double highDist = zoom ? HIGH_DIST * 4.0 : HIGH_DIST;
-        double lowDist = zoom ? LOW_DIST * 4.0 : LOW_DIST;
+        double base = viewDistanceBlocks();
+        // 高模 = 玩家自己设的视距；低模 = 视距的 2 倍（再远不画）。
+        // 开镜 / 缩小 FOV 时两者都 ×4，远处的牌子立刻切回完整模型。
+        double highDist = zoom ? base * 4.0 : base;
+        double lowDist = zoom ? base * 8.0 : base * 2.0;
         if (dist > lowDist) return;
         if (dist > highDist) {
             pose.pushPose();
@@ -246,16 +251,22 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         return true;
     }
 
-    /** 高模距离：这个距离内画完整 OBJ 模型（2480 面 + 完整牌面贴图） */
-    private static final int HIGH_DIST = 96;
-    /** 低模距离：再远就只剩两个方块，超出就不画了 */
-    private static final int LOW_DIST = 512;
+    /** 直接取玩家的「有效视距」（区块数 × 16 格），高模不自己另定一套范围 */
+    private static double viewDistanceBlocks() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            int chunks = Math.max(2, mc.options.getEffectiveRenderDistance());
+            return chunks * 16.0;
+        } catch (Throwable t) {
+            return 192.0;
+        }
+    }
 
     @Override
     public int getViewDistance() {
-        // 方块实体默认只画 64~256 格。这里放到 LOW_DIST，
+        // 方块实体默认只画 64~256 格。这里放到视距的 2 倍（至少 512），
         // 视距外（区块还在的情况下）也能看到简化版的牌子；再远交给 voxy / DH 的地形 LOD。
-        return LOW_DIST;
+        return (int) Math.max(512.0, viewDistanceBlocks() * 2.0);
     }
 
     /**
