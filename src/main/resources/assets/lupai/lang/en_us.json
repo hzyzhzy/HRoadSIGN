@@ -1,0 +1,14 @@
+{
+  "itemGroup.lupai": "HZY Road Signs",
+  "block.lupai.sign_small": "Road Name Sign (Small)",
+  "block.lupai.sign_big": "Junction Guide Sign (Large)",
+  "item.lupai.sign_small": "Road Name Sign (Small)",
+  "item.lupai.sign_big": "Junction Guide Sign (Large)",
+  "item.lupai.sign_wrench": "Sign Wrench",
+  "tooltip.lupai.sign_wrench.use": "Right-click a sign: cycle theme",
+  "tooltip.lupai.sign_wrench.shift": "Sneak + right-click: reset and clear cache",
+  "block.lupai.sign_poster": "Custom Poster Sign",
+  "item.lupai.sign_poster": "Custom Poster Sign",
+  "tooltip.lupai.sign_poster.use": "Poster sign: right-click for next image / sneak-click for previous",
+  "tooltip.lupai.sign_poster.path": "Put images in config/lupai/posters/"
+}

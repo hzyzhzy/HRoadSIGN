@@ -1,0 +1,14 @@
+{
+  "itemGroup.lupai": "HZY 路名牌",
+  "block.lupai.sign_small": "路名牌（小）",
+  "block.lupai.sign_big": "路口指路牌（大）",
+  "item.lupai.sign_small": "路名牌（小）",
+  "item.lupai.sign_big": "路口指路牌（大）",
+  "item.lupai.sign_wrench": "路牌扳手",
+  "tooltip.lupai.sign_wrench.use": "右击路牌：切换主题",
+  "tooltip.lupai.sign_wrench.shift": "潜行右击：重置并清除缓存",
+  "block.lupai.sign_poster": "自定义图片牌（大）",
+  "item.lupai.sign_poster": "自定义图片牌（大）",
+  "tooltip.lupai.sign_poster.use": "海报牌：右击下一张 / 潜行右击上一张",
+  "tooltip.lupai.sign_poster.path": "图片放在 config/lupai/posters/"
+}

@@ -1,0 +1,9 @@
+# 大路牌材质
+newmtl m_panel
+map_Kd lupai_big.png
+map_Ks lupai_big_s.png
+
+newmtl m_metal
+map_Kd lupai_big.png
+map_Ks lupai_big_s.png
+
