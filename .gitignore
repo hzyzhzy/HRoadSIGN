@@ -10,3 +10,4 @@ _test_dir_*.png
 TestDir.java
 PreviewBig.java
 PreviewSlot.java
+libs/*.jar
