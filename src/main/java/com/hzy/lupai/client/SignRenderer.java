@@ -138,6 +138,20 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             default -> 0;
         };
 
+        // ---- 远景 LOD：远处只画极简几何；开镜/放大后阈值放宽，恢复高模
+        boolean zoom = zoomedIn();
+        double highDist = zoom ? HIGH_DIST * 4.0 : HIGH_DIST;
+        double lowDist = zoom ? LOW_DIST * 4.0 : LOW_DIST;
+        if (dist > lowDist) return;
+        if (dist > highDist) {
+            pose.pushPose();
+            pose.translate(0.5, 0.0, 0.5);
+            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180f - facing * 90f));
+            renderLowDetail(big, pose, buf);
+            pose.popPose();
+            return;
+        }
+
         String theme = be.getTheme();
         // 内容优先用服务端算好的（BE 里），BE 为空时由 Provider 回退到本地推算
         // 每块牌只生成/上传一次：之后直接复用 ResourceLocation，不再走 bigTexture
@@ -184,6 +198,47 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         pose.popPose();
     }
 
+    /**
+     * 远景低模：一块牌面薄板 + 一根立柱，2 个 box（12 个面），顶点色、不加载牌面贴图。
+     * 几百块牌的远景开销可以忽略。
+     */
+    private static void renderLowDetail(boolean big, PoseStack pose, MultiBufferSource buf) {
+        org.joml.Matrix4f m = pose.last().pose();
+        var src = (net.minecraft.client.renderer.MultiBufferSource.BufferSource) buf;
+        var vc = src.getBuffer(net.minecraft.client.renderer.RenderType.debugFilledBox());
+
+        if (big) {
+            // 牌面：x -6.75~-0.75, y 7~11, z 0.12~0.20；立柱 x/z ±0.22
+            box(m, vc, -6.75f, 7.0f, 0.12f, -0.75f, 11.0f, 0.20f, 27, 78, 169, 255);
+            box(m, vc, -0.22f, -0.5f, -0.22f, 0.22f, 8.0f, 0.22f, 150, 152, 158, 255);
+        } else {
+            box(m, vc, -0.9f, 0.0f, 0.0f, 0.9f, 2.7f, 0.12f, 27, 78, 169, 255);
+            box(m, vc, -0.09f, -0.5f, -0.09f, 0.09f, 2.7f, 0.09f, 150, 152, 158, 255);
+        }
+        src.endBatch();
+    }
+
+    private static void box(org.joml.Matrix4f m, com.mojang.blaze3d.vertex.VertexConsumer vc,
+                            float x0, float y0, float z0, float x1, float y1, float z1,
+                            int r, int g, int b, int a) {
+        quad(m, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a);
+        quad(m, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a);
+        quad(m, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a);
+        quad(m, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a);
+        quad(m, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a);
+        quad(m, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a);
+    }
+
+    private static void quad(org.joml.Matrix4f m, com.mojang.blaze3d.vertex.VertexConsumer vc,
+                             float ax, float ay, float az, float bx, float by, float bz,
+                             float cx, float cy, float cz, float dx, float dy, float dz,
+                             int r, int g, int b, int a) {
+        vc.vertex(m, ax, ay, az).color(r, g, b, a).endVertex();
+        vc.vertex(m, bx, by, bz).color(r, g, b, a).endVertex();
+        vc.vertex(m, cx, cy, cz).color(r, g, b, a).endVertex();
+        vc.vertex(m, dx, dy, dz).color(r, g, b, a).endVertex();
+    }
+
     @Override
     public boolean shouldRenderOffScreen(SignBlockEntity be) {
         // 模型远超 1 格，不能靠方块包围盒剔除；但完全关掉剔除又会让背后的牌也提交顶点。
@@ -191,8 +246,34 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         return true;
     }
 
+    /** 高模距离：这个距离内画完整 OBJ 模型（2480 面 + 完整牌面贴图） */
+    private static final int HIGH_DIST = 96;
+    /** 低模距离：再远就只剩两个方块，超出就不画了 */
+    private static final int LOW_DIST = 512;
+
     @Override
     public int getViewDistance() {
-        return 256;
+        // 方块实体默认只画 64~256 格。这里放到 LOW_DIST，
+        // 视距外（区块还在的情况下）也能看到简化版的牌子；再远交给 voxy / DH 的地形 LOD。
+        return LOW_DIST;
+    }
+
+    /**
+     * 玩家是否在「远程放大观看」。
+     * <p>
+     * 用 {@code Camera#getFov()}（voxy 里 getGameFoV 读的也是这个）——
+     * 它是<b>实际生效</b>的 FOV，望远镜、缩放键、药水效果全算进去了；
+     * 读 {@code options.fov()} 只是设置值，开镜时不会变。
+     */
+    private static boolean zoomedIn() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null && mc.player.isScoping()) return true;
+            // 1.20.1 的 Camera 没有 getFov()，这里读 FOV 设置值；
+            // 开镜（望远镜）另外用 isScoping() 兜住，两种放大方式都能识别。
+            return mc.options.fov().get() <= 45;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 }
