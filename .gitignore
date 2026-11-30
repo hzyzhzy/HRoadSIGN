@@ -6,6 +6,7 @@ _*.py
 *.bak
 *.bak-*
 _preview*.png
+_test_dir_*.png
 TestDir.java
 PreviewBig.java
 PreviewSlot.java
