@@ -60,7 +60,7 @@ public final class SignContent {
     }
 
     /** 内容构建逻辑版本：改了朝向/槽位/取数规则就 +1，旧牌会自动重算 */
-    public static final int BUILD_VER = 22;
+    public static final int BUILD_VER = 23;
 
     public static final String[] DIR_CN = {"北", "东", "南", "西"};
     public static final String[] DIR_EN = {"N", "E", "S", "W"};
@@ -75,7 +75,9 @@ public final class SignContent {
 
     public static String en(String cn) {
         if (cn == null) return "";
+        // 1) 人工表最优先（译得最讲究），2) 内置/自定义拼音表兜底，3) 实在没有才原样返回
         String s = EN.get(cn);
+        if (s == null || s.isEmpty()) s = RoadNames.lookup(cn);
         return fixAbbr(s != null ? s : cn);
     }
 

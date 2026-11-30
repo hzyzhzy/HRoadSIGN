@@ -112,6 +112,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
         // 自己做一次粗剔除：shouldRenderOffScreen=true 关掉了视锥剔除，
         // 背对着牌（甚至隔着几十格）也照样提交一千多个面 —— 实测这是卡顿的主因。
+        // ⚠ 门槛必须留够余量：站在牌子底下抬头看牌面时，方块本体在视野外、牌还在视野里，
+        //   卡太紧就会「一抬头牌子就没了」。所以距离门槛放到 32、点积放到 -0.5。
         double wx = be.getBlockPos().getX() + 0.5;
         double wz = be.getBlockPos().getZ() + 0.5;
         var cam = Minecraft.getInstance().gameRenderer.getMainCamera();
@@ -120,10 +122,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         double cy = (be.getBlockPos().getY() + 5.5) - camPos.y;
         double cz = wz - camPos.z;
         double dist = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        if (dist > 24.0) {
+        if (dist > 32.0) {
             org.joml.Vector3f look = cam.getLookVector();
             double dot = (cx * look.x() + cy * look.y() + cz * look.z()) / dist;
-            if (dot < -0.15) return;            // 在相机后方，直接跳过
+            if (dot < -0.5) return;             // 明确在相机后方，直接跳过
         }
 
         // 朝向
@@ -171,10 +173,30 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // m_metal 用金属灰贴图（大小牌都一样，小牌的柱/抱箍/底座已拆成 m_metal）；
         // m_panel 用动态绘制的牌面。
         // light 用真实世界光照（不要 FULL_BRIGHT，否则阴天/夜里也发亮）
+        // 光影的阴影贴图里跳过牌面：6×4 格的大平面在 shadow map 里会和自己打架
+        // （shadow acne），表现就是走近了牌面上罩一层怪影子、走远（超出阴影范围）就没了。
+        // 铁骨架照旧投影，地面的牌子影子还在。
+        final boolean shadowPass = inShadowPass();
         model.render(pose, buf, 1.0f, light,
-                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX : panelLoc);
+                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX
+                        : (shadowPass ? null : panelLoc));
 
         pose.popPose();
+    }
+
+    /** 当前是否在光影的阴影渲染阶段（没装光影时恒 false） */
+    private static java.lang.reflect.Method SHADOW_CHECK;
+
+    private static boolean inShadowPass() {
+        try {
+            if (SHADOW_CHECK == null) {
+                Class<?> c = Class.forName("net.irisshaders.iris.shadows.ShadowRenderingState");
+                SHADOW_CHECK = c.getMethod("areShadowsCurrentlyBeingRendered");
+            }
+            return (Boolean) SHADOW_CHECK.invoke(null);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @Override

@@ -122,16 +122,18 @@ public final class JunctionFinder {
                     }
                 }
             }
-            // 选下一条延续段：同名或无名，且方向延续（dot > 0）
+            // 选下一条往前走的路：同名/无名优先，其次最直。
+            // ⚠ 以前只允许同名/无名段，走到路名变化处就停 -> 底部白条只能凑出 1 个
+            // 「下下一个路口」。现在允许跨路名继续（dot > 0.3 视为往前），
+            // 这样能一直收到下下下个路口，底部白条才是两条。
             RoadNet.Seg best = null;
-            double bestDot = -2;
+            double bestScore = -2;
             RoadNet.Node cn = net.node(node);
             if (cn == null) break;
             double vn = Math.hypot(vx, vz);
             if (vn < 1e-9) break;
             for (RoadNet.Seg s2 : nodeSegs.getOrDefault(node, List.of())) {
                 if (visited.contains(s2.id)) continue;
-                if (!s2.name.isEmpty() && !s2.name.equals(cur)) continue;
                 int far = s2.other(node);
                 RoadNet.Node fn = net.node(far);
                 if (fn == null) continue;
@@ -139,12 +141,16 @@ public final class JunctionFinder {
                 double dn = Math.hypot(dx, dz);
                 if (dn < 1e-9) continue;
                 double dot = (dx * vx + dz * vz) / (dn * vn);
-                if (dot > bestDot) {
-                    bestDot = dot;
+                if (dot <= 0.3) continue;
+                boolean contin = s2.name.isEmpty() || s2.name.equals(cur);
+                double score = dot + (contin ? 1.0 : 0.0);
+                if (score > bestScore) {
+                    bestScore = score;
                     best = s2;
                 }
             }
-            if (best == null || bestDot < 0) break;
+            if (best == null) break;
+            if (!best.name.isEmpty()) cur = best.name;
             visited.add(best.id);
             int far = best.other(node);
             RoadNet.Node fn = net.node(far);
@@ -154,7 +160,7 @@ public final class JunctionFinder {
             cum += Math.hypot(vx, vz);
             node = far;
         }
-        return hits.size() > 4 ? hits.subList(0, 4) : hits;
+        return hits.size() > 6 ? hits.subList(0, 6) : hits;
     }
 
     /** 单个路口组的出口列表 */
@@ -186,7 +192,7 @@ public final class JunctionFinder {
                 e.seg = s;
                 e.deg = degBetween(n.x, n.z, fn.x, fn.z);
                 e.road = s.name;
-                e.hits = drive(nid, s, 60);
+                e.hits = drive(nid, s, 120);
                 out.add(e);
             }
         }

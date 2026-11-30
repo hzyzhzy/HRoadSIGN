@@ -118,7 +118,7 @@ public final class SignDataProvider {
 
         final String fCn = cn;
         final String fEn = en;
-        String key = "small|L4|" + theme + "\u0001" + fCn + "\u0001" + eastWest;
+        String key = "small|L5|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + eastWest;
         return SignCache.getOrCreate(key, () -> smallPainter.generate(tpl, fCn, fEn, fCn, fEn));
     }
 
@@ -193,7 +193,7 @@ public final class SignDataProvider {
         StringBuilder sb = new StringBuilder();
         for (int i = 1; i <= 2 && i < panel.ahead.size(); i++) {
             JunctionFinder.Hit h = panel.ahead.get(i);
-            if (sb.length() > 0) sb.append("    ");
+            if (sb.length() > 0) sb.append(' ');
             sb.append(h.name).append(' ').append(fmtDist(h.dist)).append('m');
         }
         if (sb.length() > 0) {
@@ -201,7 +201,7 @@ public final class SignDataProvider {
         }
 
         // LAYOUT 版本号进 key：改了版面/槽位必须换代，否则会命中旧缓存图，看到的永远是老布局
-        String key = "big|L20|" + theme + "|" + panel.current + "|" + panel.cross
+        String key = "big|L21|" + theme + "|" + panel.current + "|" + panel.cross
                 + "|" + panel.heading + "|" + fmtDist(panel.junctionDist)
                 + "|" + describe(panel.ahead)
                 + "|" + describe(panel.left) + "|" + describe(panel.right);

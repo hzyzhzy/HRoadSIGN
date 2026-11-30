@@ -38,6 +38,20 @@ public class SignBlockEntity extends BlockEntity {
         super(ModBlocks.SIGN_BE.get(), pos, state);
     }
 
+    /**
+     * 渲染包围盒 = 整个模型（宽 15 / 高 12 / 深 15）。
+     * <p>
+     * 默认只有方块自己那 1×1×1。抬头看牌面时方块本体已经出了视锥，
+     * 整块牌就跟着不画了 —— 这就是「抬头牌子消失」的原因。
+     */
+    @Override
+    public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        BlockPos p = getBlockPos();
+        return new net.minecraft.world.phys.AABB(
+                p.getX() - 7.0, p.getY() - 1.0, p.getZ() - 7.0,
+                p.getX() + 8.0, p.getY() + 12.0, p.getZ() + 8.0);
+    }
+
     // ------------------------------------------------------------ 访问器
 
     public int getSignType() { return signType; }

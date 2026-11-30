@@ -170,7 +170,12 @@ public final class PosterLibrary {
         return null;
     }
 
-    /** 把图片画到牌面画布上（保持比例居中，留白填牌面底色） */
+    /**
+     * 把图片铺到牌面画布上。
+     * <p>
+     * 按「裁切铺满」（cover）取比例：短边铺满、长边居中裁掉，牌面不留蓝边。
+     * 想改回留白居中版就把 max 换回 min。
+     */
     public static BufferedImage fitToCanvas(int index, int canvasW, int canvasH) {
         BufferedImage src = full(index);
         if (src == null) return null;
@@ -179,7 +184,7 @@ public final class PosterLibrary {
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
         g.setColor(new java.awt.Color(27, 78, 169));
         g.fillRect(0, 0, canvasW, canvasH);
-        double scale = Math.min((double) canvasW / src.getWidth(), (double) canvasH / src.getHeight());
+        double scale = Math.max((double) canvasW / src.getWidth(), (double) canvasH / src.getHeight());
         int w = Math.max(1, (int) Math.round(src.getWidth() * scale));
         int h = Math.max(1, (int) Math.round(src.getHeight() * scale));
         g.drawImage(src, (canvasW - w) / 2, (canvasH - h) / 2, w, h, null);

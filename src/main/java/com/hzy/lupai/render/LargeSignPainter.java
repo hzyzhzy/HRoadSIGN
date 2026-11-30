@@ -83,8 +83,10 @@ public final class LargeSignPainter {
         // 中文+英文这一整块在这个框里横竖都居中，距离紧挨着路名右边。
         SLOTS.put("top_name", new Slot(419, 43, 1426, 489, NAME_CN_PT, NAME_EN_PT, 0, WHITE, true));
         SLOTS.put("top_dist", new Slot(1720, 235, 480, 180, 0, 0, DIST_PT, WHITE, true));
-        SLOTS.put("left_name", new Slot(22, 500, 700, 360, NAME_CN_PT, NAME_EN_PT, 0, WHITE, true));
-        SLOTS.put("left_dist", new Slot(40, 880, 640, 180, 0, 0, DIST_PT, WHITE, true));
+        // 左侧直接取右侧的镜像：right_name 右边距 2268-1350-850=68，
+        // 镜像后左边距同样是 68，两侧完全对称，也不会贴边。
+        SLOTS.put("left_name", new Slot(68, 500, 850, 360, NAME_CN_PT, NAME_EN_PT, 0, WHITE, true));
+        SLOTS.put("left_dist", new Slot(68, 880, 700, 180, 0, 0, DIST_PT, WHITE, true));
         // 右侧路名区：加宽到 850 放得下 5 个字（125pt 不压缩），整体往右靠避免压到中央箭头
         SLOTS.put("right_name", new Slot(1350, 500, 850, 360, NAME_CN_PT, NAME_EN_PT, 0, WHITE, true));
         SLOTS.put("right_dist", new Slot(1500, 880, 700, 180, 0, 0, DIST_PT, WHITE, true));
