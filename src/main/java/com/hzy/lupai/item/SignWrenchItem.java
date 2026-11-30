@@ -101,7 +101,7 @@ public class SignWrenchItem extends Item implements ISignTool {
                                                                      net.minecraft.world.InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (!level.isClientSide) {
-            SignBlockEntity sbe = SignBlock.findNearbyPoster(level, player, 24, 0.97);
+            SignBlockEntity sbe = SignBlock.findNearbyPoster(level, player, 24);
             if (sbe != null) {
                 SignBlock.cyclePoster(player, sbe, player.isShiftKeyDown() ? -1 : 1);
                 return net.minecraft.world.InteractionResultHolder.success(stack);
