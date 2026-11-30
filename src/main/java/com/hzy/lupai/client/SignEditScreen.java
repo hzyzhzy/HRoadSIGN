@@ -347,14 +347,7 @@ public class SignEditScreen extends Screen {
             g.fill(sx, sy, sx + 1, sy + sh, color);
             g.fill(sx + sw - 1, sy, sx + sw, sy + sh, color);
 
-            if (hover) {
-                // 只画这一个标签：框内左上角 + 底条，不与牌面文字抢位置
-                String lb = en.getValue();
-                int lw = this.font.width(lb) + 8;
-                g.fill(sx, sy, sx + lw, sy + 13, 0xC0000000);
-                g.fill(sx, sy + 12, sx + lw, sy + 13, 0xFFFFD24B);
-                g.drawString(this.font, lb, sx + 4, sy + 3, 0xFFFFE08A);
-            }
+            // 牌面上一个字都不画：槽位名统一走标题栏右侧，避免和牌面里的中英文互相压
         }
         ps.popPose();
 
