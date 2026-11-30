@@ -290,15 +290,16 @@ public final class SignDataProvider {
             String en = t.en;
             int bar = cn.indexOf('|');
             if (bar >= 0) {
-                // 有竖线：后面那截就是英文行
+                // 有竖线：后面那截就是英文行（用户显式写的，优先级最高）
                 en = cn.substring(bar + 1).trim();
                 cn = cn.substring(0, bar).trim();
             } else if (hasChinese(cn)) {
-                // 没有竖线但输入了中文：英文行要按新的中文重新转写，
-                // 否则中文变了英文还是旧路名，看起来就像「只改了一半」。
+                // 没有竖线但输入了中文：英文行按新中文重新转写
                 en = com.hzy.lupai.data.SignContent.en(cn);
+                // ⚠ 只有「没写竖线」时旧的 xxx_en 才允许兜底；
+                //    否则用户写了 中文|English 会被旧值盖回去，显示成原文。
+                if (overEn != null && !overEn.isEmpty()) en = overEn;
             }
-            if (overEn != null && !overEn.isEmpty()) en = overEn;
             out.add(new LargeSignPainter.Text(t.slot, cn, en));
         }
         for (java.util.Map.Entry<String, String> e : ct.entrySet()) {

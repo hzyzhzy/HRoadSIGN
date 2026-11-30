@@ -72,7 +72,8 @@ public class SignEditScreen extends Screen {
 
     /** 小牌 3D 预览：推近程度、模型绕 Y 轴的角度（切面时转 180°） */
     private float smallZoom = 1f, smallZoomTo = 1f;
-    private float smallYaw, smallYawTo;
+    /** 180° = 看正面（渲染时是 180 + smallYaw，所以这个值要反过来配） */
+    private float smallYaw = 180f, smallYawTo = 180f;
 
     private ResourceLocation previewTex;
     private int previewW, previewH;
@@ -169,7 +170,9 @@ public class SignEditScreen extends Screen {
                             b -> {
                                 smallSide = 1 - smallSide;
                                 smallZoomTo = 1.25f;
-                                smallYawTo = smallSide == 0 ? 0f : 180f;
+                                // 渲染时角度是 180 + smallYaw：正面要 180（合起来 360=0），
+                                // 背面要 0（合起来 180）。原来写反了，正反面正好颠倒。
+                                smallYawTo = smallSide == 0 ? 180f : 0f;
                                 if (sideButton != null) {
                                     sideButton.setMessage(Component.literal(
                                             smallSide == 0 ? "编辑：正面" : "编辑：背面"));
