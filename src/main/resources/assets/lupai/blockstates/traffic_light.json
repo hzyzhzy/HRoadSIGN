@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"lupai:block/traffic_light"},"facing=east":{"model":"lupai:block/traffic_light","y":90},"facing=south":{"model":"lupai:block/traffic_light","y":180},"facing=west":{"model":"lupai:block/traffic_light","y":270}}}

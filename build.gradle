@@ -23,13 +23,18 @@ minecraft {
             property 'forge.enabledGameTestNamespaces', mod_id
             // 开发期直接用已有存档进世界（探针在主菜单里点不动按钮）
             args '--quickPlaySingleplayer', '新的世界'
-            // 让 Mixin 把第三方生产 mod（Oculus / Embeddium）的 refmap 从 SRG 名
-            // 重映射到 dev 环境的官方名，否则 @Shadow f_xxxxx_ 找不到目标字段直接崩。
+            // 让 Mixin 把第三方生产 mod（Oculus / Embeddium / TrafficPulse）的 refmap
+            // 从 SRG 名重映射到 dev 环境的官方名，否则 @Shadow f_xxxxx_ / @Inject 找不到目标直接崩。
+            // ⚠ 不要写成 `if (srg.exists())` —— 配置阶段 build 目录可能还没生成 srg，
+            //   条件为 false 就等于静默不加参数，表现为「明明配了却还崩」。
+            //   refMapRemappingFile 指向不存在的文件时 Mixin 只会告警，不会崩，所以无条件加更稳。
             def srg = file('build/createSrgToMcp/output.srg')
-            if (srg.exists()) {
-                jvmArgs "-Dmixin.env.remapRefMap=true",
-                        "-Dmixin.env.refMapRemappingFile=${srg.absolutePath}"
-            }
+            jvmArgs "-Dmixin.env.remapRefMap=true",
+                    "-Dmixin.env.refMapRemappingFile=${srg.absolutePath}",
+                    // dev 环境跑的是 build/resources/main 目录，读不到 jar 的 MANIFEST，
+                    // Forge 的 MixinConfigs 属性因此失效 ⇒ 显式用 Mixin 自己的系统属性注册。
+                    "-Dmixin.config=${mod_id}.mixins.json"
+            logger.lifecycle("[lupai] runClient mixin refmap remap -> ${srg.absolutePath} (exists=${srg.exists()})")
         }
         server { property 'forge.enabledGameTestNamespaces', mod_id; args '--nogui' }
         gameTestServer { property 'forge.enabledGameTestNamespaces', mod_id }
@@ -41,6 +46,25 @@ minecraft {
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+// ============================================================================
+//  远景车流（TrafficPulse）适配源码
+//  ----------------------------------------------------------------
+//  这些类必须住在远景车流自己的 jar 里：它那几个类型
+//  （TrafficNetwork、TrafficNetwork$Vehicles、WorldVehicleRenderer）都是包私有的，
+//  跨 mod 引用会被 JPMS 直接拒掉：
+//      Modules heishan_traffic and lupai export package heishan.traffic
+//  所以单独一个 sourceSet —— 只编译、只供注入，绝不进 lupai 自己的 jar，
+//  也绝不进 runClient 的 classpath（否则 dev 一样会撞上 split package）。
+// ============================================================================
+sourceSets {
+    trafficExt {
+        java.srcDirs = ['src/trafficExt/java']
+        resources.srcDirs = ['src/trafficExt/resources']
+        compileClasspath = sourceSets.main.compileClasspath
+        runtimeClasspath = sourceSets.main.runtimeClasspath
+    }
+}
 
 // Non-ASCII comments and strings are normal in a Chinese-language project, but javac defaults to
 // the platform charset (GBK on a zh-CN Windows box) and then refuses to compile. Pin UTF-8 so the
@@ -62,6 +86,17 @@ repositories {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
+    // Mixin 注解处理器：生成 lupai.refmap.json，没有它 @Shadow / 目标方法定位会全部失效
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+
+    // TrafficPulse（黑山车流）：我们要 mixin 它的 TrafficNetwork.vehicles。
+    // ⚠ 必须走 fg.deobf 而不是 compileOnly files(...)：
+    //   它的 mixin 用的是 SRG 名（GameRenderer.m_109089_ 那种），在 dev 环境（official 映射）
+    //   里直接加载会 @Inject could not find any targets 然后整个游戏崩掉。
+    //   fg.deobf 会把类和 refmap 一起转到 dev 映射，产出 <name>-deobf.jar，
+    //   那个才能丢进 run/mods（和 Oculus / Embeddium 同一套处理）。
+    compileOnly fg.deobf('local:trafficpulse:0.5.6')
+
     // 光影验证环境（只在开发客户端用，不进 jar）。
     // 生产 jar 的类名和 mixin refmap 都是 SRG 名，直接丢进 run/mods 会
     // "@Shadow f_xxxxx_ was not located" 崩溃；fg.deobf 会把类和 refmap
@@ -71,6 +106,12 @@ dependencies {
         implementation fg.deobf('local:embeddium-prod:1.0')
     }
 }
+
+// 注：ForgeGradle 6 没有 `mixin { }` 扩展（那是 org.spongepowered.mixin 插件的）。
+// 1.20.1 的标准做法就是三件事：
+//   ① annotationProcessor 生成 refmap（见上面 dependencies）
+//   ② jar manifest 里声明 MixinConfigs（见下面 jar 任务）
+//   ③ resources 里放 lupai.mixins.json（其中的 refmap 字段指向生成的文件）
 
 tasks.named('processResources', ProcessResources).configure {
     var replaceProperties = [
@@ -95,6 +136,8 @@ tasks.named('jar', Jar).configure {
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
                 'Implementation-Vendor'   : mod_authors,
+                // 必须声明，否则 Forge 根本不会去加载这份 mixin
+                'MixinConfigs'            : "${mod_id}.mixins.json",
         ])
     }
     finalizedBy 'reobfJar'

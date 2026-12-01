@@ -11,3 +11,5 @@ TestDir.java
 PreviewBig.java
 PreviewSlot.java
 libs/*.jar
+
+backup-deploy/

@@ -2,6 +2,7 @@ package com.hzy.lupai.net;
 
 import com.hzy.lupai.Lupai;
 import com.hzy.lupai.poster.PosterLibrary;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -147,6 +148,42 @@ public final class PosterNet {
 
     private static final Map<UUID, Session> UPLOADS = new ConcurrentHashMap<>();
 
+    /**
+     * 「用这张图」先到了、但图片字节还在上传路上的牌子。
+     * <p>
+     * 玩家能从文件浏览器里随便挑一张本地新图，那条链路是：
+     * 复制进 posters/ → {@link ClientSync#uploadAll} 按 512 字节分块发 → 服务端收齐落盘。
+     * 一张 1MB 的图就是两千多个包，落盘明显晚于选图动作，所以不能一发 {@link SetPoster}
+     * 就套用（那时 {@code PosterLibrary.indexOfName} 还是 -1，牌子会白掉）。
+     * 这里记下来，等 {@link #handleUpload} 写完这个文件再补上 —— 不靠延时猜，大图慢也不会漏。
+     */
+    private static final Map<UUID, Map<String, List<BlockPos>>> PENDING_SET = new ConcurrentHashMap<>();
+
+    private static void queuePending(UUID pid, String name, BlockPos pos) {
+        PENDING_SET.computeIfAbsent(pid, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                .add(pos);
+        Lupai.LOG.info("图片 {} 还没到服务端，先记下牌子 {} 等上传完成", name, pos);
+    }
+
+    private static List<BlockPos> takePending(UUID pid, String name) {
+        Map<String, List<BlockPos>> m = PENDING_SET.get(pid);
+        if (m == null) return List.of();
+        List<BlockPos> got = m.remove(name);
+        if (m.isEmpty()) PENDING_SET.remove(pid);
+        return got != null ? got : List.of();
+    }
+
+    /** 真正把牌面套到方块实体上（原 SetPoster.handle 的主体，抽出来给待办复用） */
+    private static void applyPoster(ServerPlayer sp, BlockPos pos, String name) {
+        if (!(sp.level().getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+        sbe.setPosterName(name);
+        sbe.setPosterIndex(PosterLibrary.indexOfName(name));
+        sbe.setManualEdit(false);
+        sbe.setCacheKey("");
+        sbe.sync();
+    }
+
     private static final class Session {
         final UUID id;
         final String name;
@@ -196,6 +233,10 @@ public final class PosterNet {
             // 通知所有人：清单变了（其他人按需拉取）
             for (ServerPlayer other : player.server.getPlayerList().getPlayers()) {
                 sendList(other);
+            }
+            // 有人先点了「用这张图」但当时字节还没到 → 现在落盘了，补上
+            for (BlockPos waiting : takePending(pid, name)) {
+                applyPoster(player, waiting, name);
             }
         } catch (IOException e) {
             Lupai.LOG.error("保存图片牌面失败 {}", target, e);
@@ -347,12 +388,14 @@ public final class PosterNet {
                 String name = sanitize(m.name);
                 if (name.isEmpty()) return;
                 if (!(sp.level().getBlockEntity(m.pos)
-                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
-                sbe.setPosterName(name);
-                sbe.setPosterIndex(PosterLibrary.indexOfName(name));
-                sbe.setManualEdit(false);
-                sbe.setCacheKey("");
-                sbe.sync();
+                        instanceof com.hzy.lupai.block.SignBlockEntity)) return;
+                if (PosterLibrary.indexOfName(name) < 0) {
+                    // 刚在文件浏览器里挑中的本地新图，字节还在上传路上
+                    // → 先记下，等 handleUpload 落盘后补上
+                    queuePending(sp.getUUID(), name, m.pos);
+                    return;
+                }
+                applyPoster(sp, m.pos, name);
             });
             c.setPacketHandled(true);
         }

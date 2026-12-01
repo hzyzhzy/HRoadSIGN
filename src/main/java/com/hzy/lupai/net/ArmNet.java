@@ -1,0 +1,109 @@
+package com.hzy.lupai.net;
+
+import com.hzy.lupai.Lupai;
+import com.hzy.lupai.block.TrafficLightBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.simple.SimpleChannel;
+
+import java.util.function.Supplier;
+
+/**
+ * 交通信号杆的网络包。
+ * <p>
+ * <b>只发一条：退出编辑界面时整份状态一起提交。</b>
+ * <p>
+ * 以前是「点一次 + 发一个长度包、点一次格子发一个槽位包」，结果出现
+ * 「退出再进槽位还在（那是客户端内存里的），一点增长横杆就被服务端数据覆盖回空」
+ * —— 逐个操作发包在任何一条丢失时都会写下半截状态。现在改成：界面上所有操作只改本地，
+ * 退出时把「长度 + 全部槽位 + 镜头位姿」一次性交给服务端，写进去再统一同步回来。
+ */
+public final class ArmNet {
+
+    private static final String PROTOCOL = "1";
+
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            new ResourceLocation(Lupai.MOD_ID, "arm"),
+            () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
+
+    private ArmNet() {
+    }
+
+    public static void register() {
+        CHANNEL.messageBuilder(SaveAll.class, 0, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SaveAll::encode).decoder(SaveAll::new)
+                .consumerMainThread(SaveAll::handle).add();
+    }
+
+    /** 客户端 → 服务端：横杆长度 + 每格挂件 + 预览镜头位姿，一次写全 */
+    public static final class SaveAll {
+        final BlockPos pos;
+        final int length;
+        final int[] slots;
+        final float camX, camY, camZ, camYaw, camPitch;
+
+        public SaveAll(BlockPos pos, int length, int[] slots,
+                       double camX, double camY, double camZ, float camYaw, float camPitch) {
+            this.pos = pos;
+            this.length = length;
+            this.slots = slots == null ? new int[0] : slots;
+            this.camX = (float) camX;
+            this.camY = (float) camY;
+            this.camZ = (float) camZ;
+            this.camYaw = camYaw;
+            this.camPitch = camPitch;
+        }
+
+        static void encode(SaveAll m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeVarInt(m.length);
+            buf.writeVarInt(m.slots.length);
+            for (int s : m.slots) buf.writeVarInt(s);
+            buf.writeFloat(m.camX);
+            buf.writeFloat(m.camY);
+            buf.writeFloat(m.camZ);
+            buf.writeFloat(m.camYaw);
+            buf.writeFloat(m.camPitch);
+        }
+
+        SaveAll(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.length = buf.readVarInt();
+            int n = buf.readVarInt();
+            this.slots = new int[n];
+            for (int i = 0; i < n; i++) slots[i] = buf.readVarInt();
+            this.camX = buf.readFloat();
+            this.camY = buf.readFloat();
+            this.camZ = buf.readFloat();
+            this.camYaw = buf.readFloat();
+            this.camPitch = buf.readFloat();
+        }
+
+        static void handle(SaveAll m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof TrafficLightBlockEntity tbe)) {
+                    Lupai.LOG.warn("[lupai] SaveAll 找不到方块实体 pos={}", m.pos);
+                    return;
+                }
+                tbe.setArmLength(m.length);
+                for (int i = 0; i < m.slots.length; i++) {
+                    tbe.setSlot(i, m.slots[i]);
+                }
+                tbe.setPreviewCam(m.camX, m.camY, m.camZ, m.camYaw, m.camPitch);
+                tbe.sync();
+                Lupai.LOG.info("[lupai] 已保存信号杆 pos={} 长度={} 挂件={}",
+                        m.pos, tbe.getArmLength(), java.util.Arrays.toString(m.slots));
+            });
+            c.setPacketHandled(true);
+        }
+    }
+}

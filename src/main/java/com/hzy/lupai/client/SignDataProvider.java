@@ -164,12 +164,14 @@ public final class SignDataProvider {
         JunctionFinder.Panel p = be.getBuildVer() >= SignContent.BUILD_VER
                 ? SignContent.decode(be.getLayoutJson()) : null;
         if (p == null) {
-            if (!ensureLoaded()) return null;
+            // 没有路网数据 / 这块牌的位置不在任何路口 —— 用空模板（底图 + 方向字）画，
+            // 不能用占位图，也不能返回 null：牌得是「能进去写字的那张底牌」。
+            if (!ensureLoaded()) return emptyBigTexture(be, theme);
             double x = be.getBlockPos().getX() + 0.5;
             double z = be.getBlockPos().getZ() + 0.5;
             // 牌面朝哪个方向 = 来车在往反方向行驶，所以取「来车行驶方向」那一面
             p = SignContent.bigAt(x, z, Math.floorMod(be.getFacing() + 2, 4));
-            if (p == null) return null;
+            if (p == null) return emptyBigTexture(be, theme);
         }
 
         final JunctionFinder.Panel panel = p;
@@ -229,6 +231,29 @@ public final class SignDataProvider {
                 + "|" + panel.heading + "|" + fmtDist(panel.junctionDist)
                 + "|" + describe(panel.ahead)
                 + "|" + describe(panel.left) + "|" + describe(panel.right)
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
+        return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
+    }
+
+    /**
+     * 没有路网数据时的<b>空模板</b>：用同一张 {@code bigBase} 底图，只写方向字，
+     * 路名留空；手动编辑过的内容照常覆盖上去。
+     * <p>
+     * 这样牌面本身就是「可以进去写字的那张底牌」，而不是一张画死的占位图 ——
+     * 右键进去填字、或者以后补上路网数据，牌面都会跟着变。
+     */
+    private static BufferedImage emptyBigTexture(SignBlockEntity be, String theme) {
+        ensureAssets();
+        if (bigPainter == null || bigBase == null) return null;
+
+        int facing = be.getFacing();
+        int dirIdx = Math.floorMod(facing + 2, 4);
+        List<LargeSignPainter.Text> texts = new ArrayList<>();
+        texts.add(new LargeSignPainter.Text("north",
+                SignContent.DIR_CN[dirIdx] + " " + SignContent.DIR_EN[dirIdx], null));
+
+        final List<LargeSignPainter.Text> finalTexts = applyCustomText(be, texts);
+        String key = "big|EMPTY|" + theme + "|" + facing
                 + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
         return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
     }

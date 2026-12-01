@@ -16,4 +16,9 @@ public final class ClientScreens {
     public static void openSignEdit(BlockPos pos) {
         Minecraft.getInstance().setScreen(new SignEditScreen(pos));
     }
+
+    /** 交通信号杆的横杆编辑（手持扳手、非潜行右击） */
+    public static void openArmEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new ArmEditScreen(pos));
+    }
 }

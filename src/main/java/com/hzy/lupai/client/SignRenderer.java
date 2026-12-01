@@ -126,12 +126,15 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         double cx = wx - camPos.x;
         double cy = (be.getBlockPos().getY() + 5.5) - camPos.y;
         double cz = wz - camPos.z;
-        double dist = Math.sqrt(cx * cx + cy * cy + cz * cz);
+        // ⚠ 距离只算水平（XZ）。之前用 3D 距离，站得高的时候垂直差随手就是十几格，
+        //   水平还差 28 格时 dist 已经超过视距门槛 —— 表现就是「站越高牌子越早消失」。
+        double dist = Math.sqrt(cx * cx + cz * cz);
+        double dist3d = Math.sqrt(cx * cx + cy * cy + cz * cz);
         // 只在「明确在正后方」时才跳过：门槛放到 64 格、角度放到 -0.9（约 154°）。
         // 原来 32 格 + -0.5（120°）太激进，稍一偏头远处的牌就整块不画了。
-        if (dist > 64.0) {
+        if (dist3d > 64.0) {
             org.joml.Vector3f look = cam.getLookVector();
-            double dot = (cx * look.x() + cy * look.y() + cz * look.z()) / dist;
+            double dot = (cx * look.x() + cy * look.y() + cz * look.z()) / dist3d;
             if (dot < -0.9) return;
         }
 
@@ -149,19 +152,26 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         boolean zoom = zoomedIn();
         double base = viewDistanceBlocks();
         // 高模 = 玩家自己设的视距；低模 = 视距的 2 倍（再远不画）。
-        // 开镜 / 缩小 FOV 时两者都 ×4，远处的牌子立刻切回完整模型。
+        // ⚠ 不要再把高模门槛压到 96 之类的小值 —— 那等于主动缩短牌子的可见距离，
+        //   和「实体可见距离只有区块一半」这个 bug 混在一起就再也分不清谁是谁。
         double highDist = zoom ? base * 4.0 : base;
         // 低模上限：至少视距×2，装了 voxy / DH 就跟它们的 LOD 半径走
         double lod = lodDistanceBlocks();
         double lowDist = Math.max(base * 2.0, lod > 0 ? lod * 0.95 : 0.0);
         if (zoom) lowDist *= 2.0;
+        // 诊断：render() 到底被调用到多远。距离变化超过 10 格才打一行，不会刷屏。
+        if (Math.abs(dist - lastLoggedDist) > 10.0) {
+            lastLoggedDist = dist;
+            Lupai.LOG.info("[lupai] 牌被渲染 dist={} high={} low={} base={}",
+                    (int) dist, (int) highDist, (int) lowDist, (int) base);
+        }
         if (dist > lowDist) return;
         if (dist > highDist) {
-            pose.pushPose();
-            pose.translate(0.5, 0.0, 0.5);
-            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180f - facing * 90f));
-            renderLowDetail(big, pose, buf);
-            pose.popPose();
+            // 视距外一律交给 SignLodRenderer 的粗模。
+            // 原来这里调 renderLowDetail()，但它要求 buf 是 BufferSource ——
+            // 装了 acceleratedrendering 之后 Iris 传的是 IrisEntityAcceleratableBufferSource，
+            // 那个 instanceof 直接失败 → 什么也不画，表现就是「稍微远一点牌子就没了」。
+            // SignLodRenderer 走 afterEntities + 自己的 buffer，不看这个类型，所以统一交给它。
             return;
         }
 
@@ -185,16 +195,23 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         if (loc == null) {
             BufferedImage tex = big ? SignDataProvider.bigTexture(be, theme)
                                     : SignDataProvider.smallTexture(be, theme);
-            if (tex == null) return;
-            // ⚠ texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
-            // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
-            // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
-            String texKey = sig;
-            loc = upload(texKey, tex);
-            if (loc == null) return;
-            SIG.put(bp, sig);
-            LOC.put(bp, loc);
-            SignCache.releaseLast();   // 已上传 GPU，丢掉 13MB 的 CPU 副本
+            if (tex == null) {
+                // 没内容（howtogo 路网里找不到这个路口、或者牌还没配内容）：
+                // ⚠ 不能直接 return —— 粗模是无条件画的，那样就成了「远处有牌子、走近整块消失」。
+                // 给一张占位牌面，至少让人看见这一格上确实有块牌。
+                loc = placeholderFace();
+                if (loc == null) return;
+            } else {
+                // ⚠ texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
+                // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
+                // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
+                String texKey = sig;
+                loc = upload(texKey, tex);
+                if (loc == null) return;
+                SIG.put(bp, sig);
+                LOC.put(bp, loc);
+                SignCache.releaseLast();   // 已上传 GPU，丢掉 13MB 的 CPU 副本
+            }
         }
 
         final ResourceLocation panelLoc = loc;
@@ -214,6 +231,33 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 mat -> (mat != null && mat.contains("metal")) ? METAL_TEX : panelLoc);
 
         pose.popPose();
+    }
+
+    /** 诊断用：上一次打印的渲染距离，避免每帧刷屏 */
+    private static double lastLoggedDist = -1.0;
+
+    /**
+     * 没内容时的占位牌面：一块深蓝底 + 浅色边框的牌子。
+     * <p>
+     * 比「什么都不画」强 —— 空牌在远处有粗模、走近却整块消失，看起来像幽灵。
+     * 内容补上之后（路网加载 / 手填文字）签名变了，会自动换成真牌面。
+     */
+    private static ResourceLocation placeholderFace() {
+        return upload("__lupai_placeholder_face", makePlaceholderFace());
+    }
+
+    private static BufferedImage makePlaceholderFace() {
+        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(0x1B3350));
+        g.fillRect(0, 0, 64, 64);
+        g.setColor(new java.awt.Color(0x5C7FA8));
+        g.drawRect(2, 2, 59, 59);
+        g.setColor(new java.awt.Color(0x3A5A80));
+        g.fillRect(8, 26, 48, 4);
+        g.fillRect(8, 36, 36, 4);
+        g.dispose();
+        return img;
     }
 
     /**
@@ -273,7 +317,13 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
      * 低模最多画到这个距离，再远就交给它们的 LOD 地形。
      * 都没装就返回 0。
      */
-    private static double lodDistanceBlocks() {
+    public static double lodDistanceBlocks() {
+        // ⚠ 必须缓存：这个方法每帧会被 LOD 渲染器调用，而它要读 config 文件 + 跑正则。
+        //   不缓存等于每帧读一次磁盘，实测直接把帧率从 165 打到 10。
+        long now = System.currentTimeMillis();
+        if (lodCacheAt != 0L && now - lodCacheAt < 5000L) return lodCached;
+        lodCacheAt = now;
+        double result = 0.0;
         try {
             // voxy：config/voxy-config.json 里的 section_render_distance（单位是 voxy 的 section ≈ 32 格）
             java.nio.file.Path voxy = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
@@ -285,26 +335,33 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                         .compile("\"section_render_distance\"\\s*:\\s*([0-9.]+)").matcher(txt);
                 if (m.find()) {
                     double secs = Double.parseDouble(m.group(1));
-                    return secs * 32.0;
+                    result = secs * 32.0;
                 }
             }
-            // Distant Horizons：config/DistantHorizons.toml 里的 lodChunkRadius（区块）
-            java.nio.file.Path dh = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
-                    .resolve("config").resolve("DistantHorizons.toml");
-            if (java.nio.file.Files.isRegularFile(dh)) {
-                String txt = new String(java.nio.file.Files.readAllBytes(dh),
-                        java.nio.charset.StandardCharsets.UTF_8);
-                java.util.regex.Matcher m = java.util.regex.Pattern
-                        .compile("lodChunkRadius\\s*=\\s*(\\d+)").matcher(txt);
-                if (m.find()) return Integer.parseInt(m.group(1)) * 16.0;
+            if (result == 0.0) {
+                // Distant Horizons：config/DistantHorizons.toml 里的 lodChunkRadius（区块）
+                java.nio.file.Path dh = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
+                        .resolve("config").resolve("DistantHorizons.toml");
+                if (java.nio.file.Files.isRegularFile(dh)) {
+                    String txt = new String(java.nio.file.Files.readAllBytes(dh),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("lodChunkRadius\\s*=\\s*(\\d+)").matcher(txt);
+                    if (m.find()) result = Integer.parseInt(m.group(1)) * 16.0;
+                }
             }
         } catch (Throwable ignored) {
         }
-        return 0.0;
+        lodCached = result;
+        return result;
     }
 
+    /** lodDistanceBlocks() 的缓存值与时间戳（5 秒刷新一次就够） */
+    private static double lodCached = 0.0;
+    private static long lodCacheAt = 0L;
+
     /** 直接取玩家的「有效视距」（区块数 × 16 格），高模不自己另定一套范围 */
-    private static double viewDistanceBlocks() {
+    public static double viewDistanceBlocks() {
         try {
             Minecraft mc = Minecraft.getInstance();
             // ⚠ 用玩家设置值 renderDistance()，不要用 getEffectiveRenderDistance()：
@@ -346,7 +403,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
      * 它是<b>实际生效</b>的 FOV，望远镜、缩放键、药水效果全算进去了；
      * 读 {@code options.fov()} 只是设置值，开镜时不会变。
      */
-    private static boolean zoomedIn() {
+    public static boolean zoomedIn() {
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player != null && mc.player.isScoping()) return true;

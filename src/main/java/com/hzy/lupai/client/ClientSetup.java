@@ -19,6 +19,10 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlocks.SIGN_BE.get(), SignRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.TRAFFIC_LIGHT_BE.get(), TrafficLightRenderer::new);
         Lupai.LOG.info("路牌渲染器已注册");
+        // IVR 会给所有方块实体做一次按 8 格估算的剔除，路牌模型远大于这个尺寸，
+        // 不注册真实包围盒就会被它误判成视野外直接 cancel。
+        IvrCompat.install();
     }
 }

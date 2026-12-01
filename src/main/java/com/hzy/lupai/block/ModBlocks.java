@@ -78,6 +78,27 @@ public final class ModBlocks {
                     () -> BlockEntityType.Builder.of(SignBlockEntity::new,
                             SMALL_SIGN.get(), BIG_SIGN.get(), POSTER_SIGN.get()).build(null));
 
+    /**
+     * 交通信号杆（红绿灯）。
+     * <p>
+     * 主杆和横杆都由 {@code com.hzy.lupai.client.TrafficLightRenderer} 自绘，方块只占放下那一格。
+     * 横杆长度可编辑（扳手右击 → 界面），长度存在 BE 里、由服务端下发，所有客户端看到的一致。
+     */
+    public static final RegistryObject<Block> TRAFFIC_LIGHT = BLOCKS.register("traffic_light",
+            () -> new TrafficLightBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(2.0f)
+                    .noOcclusion()
+                    .dynamicShape()));
+
+    public static final RegistryObject<Item> TRAFFIC_LIGHT_ITEM = ITEMS.register("traffic_light",
+            () -> new BlockItem(TRAFFIC_LIGHT.get(), new Item.Properties()));
+
+    public static final RegistryObject<BlockEntityType<TrafficLightBlockEntity>> TRAFFIC_LIGHT_BE =
+            BLOCK_ENTITIES.register("traffic_light",
+                    () -> BlockEntityType.Builder.of(TrafficLightBlockEntity::new,
+                            TRAFFIC_LIGHT.get()).build(null));
+
     /** 创造模式标签 */
     public static final RegistryObject<CreativeModeTab> TAB = TABS.register("main",
             () -> CreativeModeTab.builder()
@@ -87,6 +108,7 @@ public final class ModBlocks {
                         output.accept(SMALL_SIGN_ITEM.get());
                         output.accept(BIG_SIGN_ITEM.get());
                         output.accept(POSTER_SIGN_ITEM.get());
+                        output.accept(TRAFFIC_LIGHT_ITEM.get());
                         output.accept(SIGN_WRENCH.get());
                     })
                     .build());

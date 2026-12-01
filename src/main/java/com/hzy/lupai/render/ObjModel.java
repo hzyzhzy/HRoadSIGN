@@ -161,6 +161,89 @@ public final class ObjModel {
     // ------------------------------------------------------------------ 渲染
 
     /**
+     * 按材质给纯色渲染 —— 给「物体本身没有贴图、只有材质色」的模型用
+     * （红绿灯就是这种：MTR 的 eyecandy 只写 Kd 颜色，没有 png）。
+     * <p>
+     * 做法是拿一张纯白贴图乘顶点色，等于直接用顶点色上色；
+     * 光照由 {@code lightOf} 决定，自发光的面（灯面）传 FULL_BRIGHT 即可。
+     *
+     * @param rgbOf   材质名 → {r,g,b}（0~255）；返回 null 表示这一组不画
+     * @param lightOf 材质名 → 打包光照；传 null = 全亮
+     */
+    public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                             float alpha,
+                             java.util.function.Function<String, int[]> rgbOf,
+                             java.util.function.Function<String, Integer> lightOf,
+                             net.minecraft.resources.ResourceLocation whiteTex) {
+        renderTinted(pose, buf, alpha, rgbOf, lightOf, whiteTex, false);
+    }
+
+    /**
+     * @param normalizeUV true = 把 UV 归一化到整个模型包围盒（0~1），
+     *                    这样一张贴图正好铺满这个模型 —— 灯面的点阵图就要这样贴；
+     *                    false = 用局部坐标平铺（金属/拉丝这种可重复的纹理用）。
+     */
+    public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                             float alpha,
+                             java.util.function.Function<String, int[]> rgbOf,
+                             java.util.function.Function<String, Integer> lightOf,
+                             net.minecraft.resources.ResourceLocation whiteTex,
+                             boolean normalizeUV) {
+        renderTinted(pose, buf, alpha, rgbOf, lightOf, whiteTex, normalizeUV,
+                net.minecraft.client.renderer.RenderType.entityCutoutNoCull(whiteTex));
+    }
+
+    /**
+     * @param layering 用哪个 RenderType 提交。灯面要传 {@code RenderType.eyes(tex)} ——
+     *                 那套 shader 不受光照/光影调暗，才是「灯自己会亮」的样子；
+     *                 用 entityCutout 会被环境光压成暗红。
+     */
+    public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                             float alpha,
+                             java.util.function.Function<String, int[]> rgbOf,
+                             java.util.function.Function<String, Integer> lightOf,
+                             net.minecraft.resources.ResourceLocation whiteTex,
+                             boolean normalizeUV,
+                             net.minecraft.client.renderer.RenderType layering) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        VertexConsumer vc = buf.getBuffer(layering);
+        float spanX = Math.max(1e-4f, maxX - minX);
+        float spanY = Math.max(1e-4f, maxY - minY);
+        for (Group g : groups) {
+            if (g.faces.isEmpty()) continue;
+            int[] rgb = rgbOf.apply(g.material);
+            if (rgb == null) continue;
+            int light = (lightOf == null) ? LightTexture.FULL_BRIGHT : lightOf.apply(g.material);
+            float r = rgb[0] / 255f, gg = rgb[1] / 255f, b = rgb[2] / 255f;
+            for (Face f : g.faces) {
+                for (int[] v : f.verts) {
+                    float x = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3] : 0;
+                    float y = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 1] : 0;
+                    float z = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 2] : 0;
+                    float nx = 0, ny = 1, nz = 0;
+                    if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) {
+                        nx = nrm[v[2] * 3];
+                        ny = nrm[v[2] * 3 + 1];
+                        nz = nrm[v[2] * 3 + 2];
+                    }
+                    // 模型没有 UV（MTR 的 eyecandy 只给 Kd 颜色），用局部坐标现算
+                    float u = normalizeUV ? (x - minX) / spanX : x * 2.0f;
+                    float vv = normalizeUV ? (y - minY) / spanY : (y + z) * 2.0f;
+                    vc.vertex(mat, x, y, z)
+                            .color(r, gg, b, alpha)
+                            .uv(u, vv)
+                            .overlayCoords(OverlayTexture.NO_OVERLAY)
+                            .uv2(light)
+                            .normal(nmat, nx, ny, nz)
+                            .endVertex();
+                }
+            }
+        }
+    }
+
+    /**
      * 把模型提交到顶点缓冲（按材质分组，每个材质用各自的贴图）。
      *
      * @param pose  当前变换

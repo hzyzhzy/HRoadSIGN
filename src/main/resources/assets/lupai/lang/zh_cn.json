@@ -10,5 +10,9 @@
   "block.lupai.sign_poster": "自定义图片牌（大）",
   "item.lupai.sign_poster": "自定义图片牌（大）",
   "tooltip.lupai.sign_poster.use": "海报牌：右击下一张 / 潜行右击上一张",
-  "tooltip.lupai.sign_poster.path": "图片放在 config/lupai/posters/"
+  "tooltip.lupai.sign_poster.path": "图片放在 config/lupai/posters/",
+  "block.lupai.traffic_light": "交通信号杆（红绿灯）",
+  "item.lupai.traffic_light": "交通信号杆（红绿灯）",
+  "tooltip.lupai.traffic_light.use": "手持扳手右击：编辑横杆长度",
+  "tooltip.lupai.traffic_light.shift": "潜行右击：重置"
 }
