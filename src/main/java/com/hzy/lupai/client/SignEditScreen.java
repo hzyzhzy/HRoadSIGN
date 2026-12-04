@@ -65,6 +65,8 @@ public class SignEditScreen extends Screen {
 
     private EditBox input;
     private Button modeButton;
+    /** 标题栏上的字体按钮（显示当前字体名，点开系统字体选择器） */
+    private Button fontButton;
     /** 小牌当前编辑哪一面：0 = 正面（朝 facing），1 = 背面 */
     private int smallSide = 0;
     /** 小牌的「编辑：正面 / 背面」切换按钮（要改文字，所以留个引用） */
@@ -222,7 +224,39 @@ public class SignEditScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
                 .bounds(pvX() + previewW - 52, pvY() - 30, 52, 16).build());
 
+        // 字体：放在标题栏，不跟下面两行操作区抢位置。
+        // 默认是「内置」——就是模组自带的那套交通字（sign.ttf），不选就不会变。
+        FontLibrary.warmUp();
+        fontButton = Button.builder(fontText(sbe), b -> openFontPicker())
+                .bounds(pvX() + previewW - 160, pvY() - 30, 104, 16).build();
+        addRenderableWidget(fontButton);
+
         uploadPreview(sbe);
+    }
+
+    /** 字体按钮上显示的字：内置就写「内置」，否则截断显示字体名 */
+    private Component fontText(SignBlockEntity sbe) {
+        String f = sbe == null ? "" : sbe.getFontFamily();
+        if (FontLibrary.isBuiltin(f)) return Component.literal("字体：内置");
+        String shortName = f.length() > 5 ? f.substring(0, 5) + "…" : f;
+        return Component.literal((FontLibrary.exists(f) ? "字体：" : "§c字体：") + shortName);
+    }
+
+    /** 打开系统字体选择器；选完立刻写进方块实体并发包同步给所有人 */
+    private void openFontPicker() {
+        SignBlockEntity sbe = be();
+        String cur = sbe == null ? "" : sbe.getFontFamily();
+        Minecraft.getInstance().setScreen(new FontPickScreen(this, cur, family -> {
+            SignBlockEntity t = be();
+            if (t != null) {
+                t.setFontFamily(family);
+                // 立刻重画预览：uploadPreview 的签名已经含字体，这一下就会真的重绘
+                uploadPreview(t);
+            }
+            com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                    new com.hzy.lupai.net.PosterNet.SetFont(pos, family));
+            if (fontButton != null) fontButton.setMessage(fontText(be()));
+        }));
     }
 
     private Component modeText(SignBlockEntity sbe) {
@@ -382,8 +416,14 @@ public class SignEditScreen extends Screen {
 
     private void uploadPreview(SignBlockEntity sbe) {
         if (sbe == null) return;
-        int hash = (sbe.isManualEdit() + "|" + sbe.getCustomText()).hashCode()
-                + sbe.getRoadName().hashCode() * 31 + sbe.getFacing() * 17;
+        // ⚠ 签名必须覆盖所有会影响贴图的字段。
+        //    之前只算了 manualEdit / customText / roadName / facing，漏掉字体（还有主题、海报）——
+        //    于是改字体时 hash 不变，函数当场 return，预览一直停在旧字体上，
+        //    非得像用户说的那样"再改一个字"才因为 customText 变了而重画。
+        int hash = (sbe.isManualEdit() + "|" + sbe.getCustomText() + "|" + sbe.getFontFamily()
+                + "|" + sbe.getTheme() + "|" + sbe.getPosterName() + "|" + sbe.getCacheKey()
+                + "|" + sbe.getRoadName() + "|" + sbe.getRoadEn()).hashCode()
+                + sbe.getFacing() * 17 + sbe.getPosterIndex() * 13;
         if (hash == uploadedFor) return;
         uploadedFor = hash;
 

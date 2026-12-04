@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "lupai:item/traffic_light_copier"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "lupai:loaded": 1.0
+      },
+      "model": "lupai:item/traffic_light_copier_loaded"
+    }
+  ]
+}

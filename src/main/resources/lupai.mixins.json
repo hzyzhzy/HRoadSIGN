@@ -4,9 +4,7 @@
   "package": "com.hzy.lupai.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [],
-  "client": [
-    "TrafficClientInitMixin"
-  ],
+  "client": [],
   "injectors": {
     "defaultRequire": 1
   }

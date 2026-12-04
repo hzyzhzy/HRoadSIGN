@@ -1,0 +1,5 @@
+{
+    "attribute": [ "Position", "Color", "UV0", "UV2", "Normal" ],
+    "vertex": "lupai:lupai_lamp",
+    "fragment": "lupai:lupai_lamp"
+}

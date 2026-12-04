@@ -90,28 +90,59 @@ public final class SignCache {
         String fp = fingerprint(dataFile);
         if (fp.equals(dataHash)) return false;
         dataHash = fp;
-        memo.clear();
+        // ⚠ 这里不能整批删缓存。
+        //    每块牌的缓存 key 里已经带了完整的内容签名：
+        //    theme / 当前路名 / 交叉路名 / 朝向 / 路口距离 / 三个方向的路名距离 /
+        //    是否手动编辑 / 手动文字的哈希。
+        //    路网改动之后，没被影响到的牌算出来的 key 一模一样，重新渲染时直接命中旧 PNG；
+        //    只有内容真的变了的牌才会算出新 key、生成新图。
+        //    唯一必须清掉的是内存里解码好的 BufferedImage —— panel 是现算的，
+        //    旧图的 CPU 副本没有意义（视频内存里那张在重启后本来也要重传）。
         IMG.clear();
+        LAST_KEY = null;
         Path d = dir();
         try {
-            if (Files.isDirectory(d)) {
-                try (var s = Files.list(d)) {
-                    s.filter(p -> p.getFileName().toString().endsWith(".png")).forEach(p -> {
-                        try {
-                            Files.deleteIfExists(p);
-                        } catch (IOException ignored) {
-                        }
-                    });
-                }
-            }
             try (Writer w = Files.newBufferedWriter(d.resolve(INDEX), StandardCharsets.UTF_8)) {
                 w.write("{\"source\":\"" + fp + "\"}");
             }
-            Lupai.LOG.info("howtogo 数据已变化（{}），牌面缓存已清空", fp);
+            Lupai.LOG.info("howtogo 数据已变化（{}）：按内容签名逐块复用，不清空已有牌面", fp);
+            pruneOld();
         } catch (IOException e) {
-            Lupai.LOG.error("清理缓存失败", e);
+            Lupai.LOG.error("更新缓存索引失败", e);
         }
         return true;
+    }
+
+    /** 缓存文件上限；超了删最旧的，避免路网反复调整时无限堆积 */
+    private static final int MAX_FILES = 600;
+
+    private static void pruneOld() {
+        Path d = dir();
+        try {
+            if (!Files.isDirectory(d)) return;
+            java.util.List<Path> pngs;
+            try (var s = Files.list(d)) {
+                pngs = s.filter(p -> p.getFileName().toString().endsWith(".png"))
+                        .collect(java.util.stream.Collectors.toList());
+            }
+            if (pngs.size() <= MAX_FILES) return;
+            pngs.sort(java.util.Comparator.comparingLong(p -> {
+                try {
+                    return Files.getLastModifiedTime(p).toMillis();
+                } catch (IOException e) {
+                    return 0L;
+                }
+            }));
+            int remove = pngs.size() - MAX_FILES;
+            for (int i = 0; i < remove; i++) {
+                try {
+                    Files.deleteIfExists(pngs.get(i));
+                } catch (IOException ignored) {
+                }
+            }
+            Lupai.LOG.info("牌面缓存超过 {} 张，清掉最旧的 {} 张", MAX_FILES, remove);
+        } catch (IOException ignored) {
+        }
     }
 
     private static String safeName(String key) {
@@ -147,14 +178,56 @@ public final class SignCache {
         return p;
     }
 
+    /** 位置的稳定标识，用作文件名前缀（负号换成 m，避免和分隔符冲突） */
+    private static String ownerPrefix(net.minecraft.core.BlockPos pos) {
+        if (pos == null) return "global";
+        return Integer.toString(pos.getX()).replace('-', 'm')
+                + "_" + Integer.toString(pos.getZ()).replace('-', 'm')
+                + "_" + Integer.toString(pos.getY()).replace('-', 'm');
+    }
+
+    /**
+     * 同一块牌只保留最新一张图。
+     * <p>
+     * 文件名是「位置前缀 + 内容哈希」，所以内容一变就会生成新文件；
+     * 不清理的话，反复调路网会把同一块牌的每个历史版本都留下来
+     * （实测一块牌堆过 7 个）。
+     */
+    private static void deleteOtherVersions(String prefix, Path keep) {
+        Path d = dir();
+        try (var s = Files.list(d)) {
+            s.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith(prefix + "_") && n.endsWith(".png") && !p.equals(keep);
+            }).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
+        }
+    }
+
     /**
      * 取贴图：内存命中直接返回；否则读缓存 PNG，没有才调用 painter 画一次并存盘。
+     * <p>
+     * {@code owner} 是这块牌的位置，用来保证「同一块牌只留最新一版」；
+     * 传 null 表示不参与去重（全局图除外）。
      */
-    public static BufferedImage getOrCreate(String key, Supplier<BufferedImage> painter) {
+    public static BufferedImage getOrCreate(net.minecraft.core.BlockPos owner, String key,
+                                            Supplier<BufferedImage> painter) {
         BufferedImage hit = IMG.get(key);
         if (hit != null) return hit;
 
-        Path p = pathFor(key);
+        // 文件名 = 位置前缀 + 内容哈希：同一块牌内容变了只会换文件名的后半段，
+        // 写完新图就把这个位置下的其它版本删掉，不会越调越多。
+        String prefix = ownerPrefix(owner);
+        Path p = memo.get(key);
+        if (p == null || !p.getFileName().toString().startsWith(prefix + "_")) {
+            p = dir().resolve(prefix + "_" + shortHash(key) + ".png");
+            memo.put(key, p);
+        }
         BufferedImage img = null;
         if (Files.exists(p)) {
             try {
@@ -169,6 +242,7 @@ public final class SignCache {
             try {
                 ImageIO.write(img, "png", p.toFile());
                 Lupai.LOG.info("牌面已绘制并缓存: {}", p.getFileName());
+                deleteOtherVersions(prefix, p);
             } catch (IOException e) {
                 Lupai.LOG.error("写入缓存失败: {}", p, e);
             }

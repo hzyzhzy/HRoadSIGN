@@ -206,7 +206,7 @@ def _block_at(root, x, y, z):
 
 
 # 沥青路面：悠夏模组的 yuushya:asphalt + 各种标线
-ROAD_PREFIX = ("yuushya:asphalt", "yuushya:road_marking", "yuushya:road_")
+ROAD_PREFIX = ("yuushya:asphalt", "yuushya:road_marking")
 
 
 def _roadish(name):
@@ -220,8 +220,10 @@ def _surface(x, z):
     return h[(z & 15) * 16 + (x & 15)]
 
 
-# 中央隔离带最多允许跳过几格（绿化带 / 隔离栏 / 中央分隔带）
-CENTER_SKIP = 6
+# 中央隔离带最多允许跳过几格（绿化带 / 隔离栏 / 中央分隔带）。
+# 城市主干道中间那条绿化带 + 护栏实测能到 8~12 格，6 格不够 ——
+# 会从中心一口气量到对面，把中央带也当成路面算进宽度。
+CENTER_SKIP = 4
 
 
 def measure_width(x, z, nx, nz, span=30):
@@ -268,7 +270,7 @@ def measure_width(x, z, nx, nz, span=30):
                 last, gap = k, 0
             else:
                 gap += 1
-                if gap > 1:      # 只容忍 1 格标线；绿化带就停
+                if gap > 0:      # 标线已在 _roadish 内，真正的非路面一格就停
                     break
         return start, last
 

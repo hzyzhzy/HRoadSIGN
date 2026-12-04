@@ -148,22 +148,26 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             default -> 0;
         };
 
-        // ---- 远景 LOD：远处只画极简几何；开镜/放大后阈值放宽，恢复高模
-        boolean zoom = zoomedIn();
+        // ---- 完整模型严格止于游戏视距；放大只改变屏幕取样，不延长模型绘制距离。
+        // 游戏视距外交给 SignLodRenderer，进入 voxy 区域后只剩低模，避免完整 OBJ
+        // 在远景继续提交上千面、和 LOD 粗模重叠或造成帧率下降。
         double base = viewDistanceBlocks();
-        // 高模 = 玩家自己设的视距；低模 = 视距的 2 倍（再远不画）。
-        // ⚠ 不要再把高模门槛压到 96 之类的小值 —— 那等于主动缩短牌子的可见距离，
-        //   和「实体可见距离只有区块一半」这个 bug 混在一起就再也分不清谁是谁。
-        double highDist = zoom ? base * 4.0 : base;
+        double highDist = base;
         // 低模上限：至少视距×2，装了 voxy / DH 就跟它们的 LOD 半径走
         double lod = lodDistanceBlocks();
         double lowDist = Math.max(base * 2.0, lod > 0 ? lod * 0.95 : 0.0);
-        if (zoom) lowDist *= 2.0;
-        // 诊断：render() 到底被调用到多远。距离变化超过 10 格才打一行，不会刷屏。
-        if (Math.abs(dist - lastLoggedDist) > 10.0) {
-            lastLoggedDist = dist;
-            Lupai.LOG.info("[lupai] 牌被渲染 dist={} high={} low={} base={}",
-                    (int) dist, (int) highDist, (int) lowDist, (int) base);
+        // 诊断限频：每块牌独立比较距离，且全局 5 秒最多打一组；
+        // 不能用一个 lastLoggedDist 给所有 BE 共用，否则每块牌距离不同会每帧互相覆盖、刷日志。
+        if (LOG_RENDER_DISTANCE) {
+            long now = System.currentTimeMillis();
+            int roundedDist = (int) dist;
+            int previousDist = LAST_LOGGED_DIST.getOrDefault(be.getBlockPos(), Integer.MIN_VALUE);
+            if (now - lastDistanceLogAt >= 5000L && Math.abs(roundedDist - previousDist) > 10) {
+                lastDistanceLogAt = now;
+                LAST_LOGGED_DIST.put(be.getBlockPos().immutable(), roundedDist);
+                Lupai.LOG.info("[lupai] 牌被渲染 dist={} high={} low={} base={}",
+                        roundedDist, (int) highDist, (int) lowDist, (int) base);
+            }
         }
         if (dist > lowDist) return;
         if (dist > highDist) {
@@ -184,6 +188,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
                 + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
                 + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
+                // 字体也必须进签名：换字体后要重新画贴图、重新上传，否则牌面还是旧字体
+                + "|f" + be.getFontFamily()
                 // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
                 // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
                 + "|i" + System.identityHashCode(be);
@@ -233,8 +239,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         pose.popPose();
     }
 
-    /** 诊断用：上一次打印的渲染距离，避免每帧刷屏 */
-    private static double lastLoggedDist = -1.0;
+    /** 距离诊断默认关闭；逐牌日志在大场景会造成明显 I/O 和格式化开销。 */
+    private static final boolean LOG_RENDER_DISTANCE = false;
+    /** 手动开启诊断时，也按位置限频。 */
+    private static final Map<net.minecraft.core.BlockPos, Integer> LAST_LOGGED_DIST = new HashMap<>();
+    private static long lastDistanceLogAt;
 
     /**
      * 没内容时的占位牌面：一块深蓝底 + 浅色边框的牌子。

@@ -34,6 +34,44 @@ public final class SignDataProvider {
 
     private static SmallSignPainter smallPainter;
     private static LargeSignPainter bigPainter;
+
+    /** 内置 sign.ttf 的 base font —— 默认就用它，用户没选字体或选了本机没有的字体都回退到这里 */
+    private static Font builtinFont;
+
+    /**
+     * 按字体族名缓存的 painter。
+     * <p>
+     * 以前 painter 是全局单例、字体写死 sign.ttf；现在每个牌子可以各用各的字体，
+     * 所以按字体名缓存 —— 同一字体的所有牌子仍共用一份 painter，不会每个方块实体都新建。
+     */
+    private static final java.util.Map<String, LargeSignPainter> BIG_BY_FONT = new java.util.HashMap<>();
+    private static final java.util.Map<String, SmallSignPainter> SMALL_BY_FONT = new java.util.HashMap<>();
+
+    /**
+     * 字体族名 → 实际 Font；本机没有这个字体就回退内置交通字体。
+     * <p>
+     * public 是因为灯杆路名牌也要用同一套字体（保证同一世界里牌子和路名牌字形一致）。
+     */
+    public static Font fontFor(String family) {
+        ensureAssets();
+        Font f = FontLibrary.get(family);
+        return f != null ? f : builtinFont;
+    }
+
+    /** 取这个字体对应的大牌 painter（内置字体统一用 "" 作 key） */
+    private static LargeSignPainter bigFor(String family) {
+        ensureAssets();
+        if (builtinFont == null) return null;
+        String k = FontLibrary.get(family) == null ? "" : family;
+        return BIG_BY_FONT.computeIfAbsent(k, x -> new LargeSignPainter(fontFor(x)));
+    }
+
+    private static SmallSignPainter smallFor(String family) {
+        ensureAssets();
+        if (builtinFont == null) return null;
+        String k = FontLibrary.get(family) == null ? "" : family;
+        return SMALL_BY_FONT.computeIfAbsent(k, x -> new SmallSignPainter(fontFor(x), fontFor(x)));
+    }
     private static BufferedImage smallTplEw, smallTplNs, bigBase;
 
     private SignDataProvider() {
@@ -68,6 +106,7 @@ public final class SignDataProvider {
             Lupai.LOG.error("加载字体失败，回退系统字体", e);
             font = new Font("SansSerif", Font.PLAIN, 64);
         }
+        builtinFont = font;
         smallPainter = new SmallSignPainter(font, font);
         bigPainter = new LargeSignPainter(font);
         smallTplEw = readRes("/assets/lupai/textures/sign/small_ew.png");
@@ -138,9 +177,11 @@ public final class SignDataProvider {
         final String fEn = en;
         final String bCn = backCn;
         final String bEn = backEn;
-        String key = "small|L6|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + bCn
-                + "\u0001" + bEn + "\u0001" + eastWest;
-        return SignCache.getOrCreate(key, () -> smallPainter.generate(tpl, fCn, fEn, bCn, bEn));
+        final SmallSignPainter sp = smallFor(be.getFontFamily());
+        if (sp == null) return null;
+        String key = "small|L7|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + bCn
+                + "\u0001" + bEn + "\u0001" + eastWest + "\u0001f" + be.getFontFamily();
+        return SignCache.getOrCreate(be.getBlockPos(), key, () -> sp.generate(tpl, fCn, fEn, bCn, bEn));
     }
 
     /** 大牌贴图：内容优先取 BE（服务端 encode 的字符串），为空再本地算 */
@@ -193,8 +234,10 @@ public final class SignDataProvider {
             texts.add(new LargeSignPainter.Text("top_name", panel.cross, SignContent.en(panel.cross)));
         }
 
-        // 中间菱形：**当前路口**交叉的路名
-        texts.add(new LargeSignPainter.Text("cross", panel.cross, null));
+        // 中间菱形：当前路口交汇（横穿）的那条路。JunctionFinder 第 347 行已用 sameRoad
+        // 把「同一物理路被拆段」的情况清成空，这里直接取，不再重复过滤。
+        texts.add(new LargeSignPainter.Text("cross",
+                panel.cross == null ? "" : panel.cross, null));
 
         // 左侧：左转之后第一个交叉的路名
         if (!panel.left.isEmpty()) {
@@ -226,13 +269,17 @@ public final class SignDataProvider {
         // 手动编辑过就用自定义文字覆盖（没有对应槽位的再补一个）
         final List<LargeSignPainter.Text> finalTexts = applyCustomText(be, texts);
 
+        final LargeSignPainter bp = bigFor(be.getFontFamily());
+        if (bp == null) return null;
         // LAYOUT 版本号进 key：改了版面/槽位必须换代，否则会命中旧缓存图，看到的永远是老布局
-        String key = "big|L22|" + theme + "|" + panel.current + "|" + panel.cross
+        // 字体也进 key：换字体同样必须换代，不然牌子纹理会一直是旧字体的
+        String key = "big|L24|" + theme + "|" + panel.current + "|" + panel.cross
                 + "|" + panel.heading + "|" + fmtDist(panel.junctionDist)
                 + "|" + describe(panel.ahead)
                 + "|" + describe(panel.left) + "|" + describe(panel.right)
-                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
-        return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
+                + "|f" + be.getFontFamily();
+        return SignCache.getOrCreate(be.getBlockPos(), key, () -> bp.paint(bigBase, finalTexts));
     }
 
     /**
@@ -244,7 +291,8 @@ public final class SignDataProvider {
      */
     private static BufferedImage emptyBigTexture(SignBlockEntity be, String theme) {
         ensureAssets();
-        if (bigPainter == null || bigBase == null) return null;
+        final LargeSignPainter bp = bigFor(be.getFontFamily());
+        if (bp == null || bigBase == null) return null;
 
         int facing = be.getFacing();
         int dirIdx = Math.floorMod(facing + 2, 4);
@@ -253,9 +301,10 @@ public final class SignDataProvider {
                 SignContent.DIR_CN[dirIdx] + " " + SignContent.DIR_EN[dirIdx], null));
 
         final List<LargeSignPainter.Text> finalTexts = applyCustomText(be, texts);
-        String key = "big|EMPTY|" + theme + "|" + facing
-                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode();
-        return SignCache.getOrCreate(key, () -> bigPainter.paint(bigBase, finalTexts));
+        String key = "big|EMPTY2|" + theme + "|" + facing
+                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
+                + "|f" + be.getFontFamily();
+        return SignCache.getOrCreate(be.getBlockPos(), key, () -> bp.paint(bigBase, finalTexts));
     }
 
     /** 把「中文|English」拆成 {中文, 英文}；没有竖线就返回 {原文, fallbackEn} */
@@ -278,12 +327,13 @@ public final class SignDataProvider {
      * 小牌的显示规则：不写「辅道 / 辅路」这种附属道路后缀，英文对应去掉 Aux. / Auxiliary。
      * 大牌不套这条规则（大牌版面本来就区分主路和辅路）。
      */
-    private static String stripAux(String s) {
+    /** 小牌/路名牌共用的规则：一律不写「辅道 / 辅路」 */
+    public static String stripAux(String s) {
         if (s == null) return "";
         return s.replace("辅道", "").replace("辅路", "").trim();
     }
 
-    private static String stripAuxEn(String s) {
+    public static String stripAuxEn(String s) {
         if (s == null) return "";
         String out = s.replaceAll("(?i)\\s*\\bAuxiliary\\b\\.?", " ")
                 .replaceAll("(?i)\\s*\\bAux\\b\\.?", " ")
@@ -354,19 +404,21 @@ public final class SignDataProvider {
         int cw = (bigBase != null) ? bigBase.getWidth() : 2268;
         int ch = (bigBase != null) ? bigBase.getHeight() : 1513;
 
+        // ⚠ 不要回落到 at(0)：那会让「没选过图」的牌也显示库里第一张 ——
+        //   表现出来就是「每放一块新海报牌都是之前的图片」。
+        //   只有明确指定了名字或序号才取图，否则走占位牌面。
         PosterLibrary.Entry e = PosterLibrary.byName(be.getPosterName());
-        if (e == null) e = PosterLibrary.at(be.getPosterIndex());
-        if (e == null) e = PosterLibrary.at(0);
+        if (e == null && be.getPosterIndex() >= 0) e = PosterLibrary.at(be.getPosterIndex());
         if (e == null) {
             // 图片库是空的：给一张占位牌面，别让整块牌子（连铁架）都不渲染
             String emptyKey = "poster|empty|" + cw + "x" + ch;
             final int fw = cw, fh = ch;
-            return SignCache.getOrCreate(emptyKey, () -> emptyPoster(fw, fh));
+            return SignCache.getOrCreate(be.getBlockPos(), emptyKey, () -> emptyPoster(fw, fh));
         }
 
         final PosterLibrary.Entry entry = e;
         String key = "poster|L1|" + entry.fileName + "|" + cw + "x" + ch;
-        return SignCache.getOrCreate(key, () -> PosterLibrary.fitToCanvas(entry.index, cw, ch));
+        return SignCache.getOrCreate(be.getBlockPos(), key, () -> PosterLibrary.fitToCanvas(entry.index, cw, ch));
     }
 
     /** 空图库占位牌面：牌面蓝底 + 一行提示 */

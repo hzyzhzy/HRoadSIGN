@@ -80,6 +80,10 @@ public final class RoadNet {
         }
     }
 
+    /** 给离线测试用：直接拿节点/路段表造一个路网（不经过 JSON） */
+    static RoadNet of(List<Node> nodes, List<Seg> segs) {
+        return new RoadNet(nodes, segs);
+    }
     public Node node(int id) {
         return byId.get(id);
     }
@@ -130,12 +134,28 @@ public final class RoadNet {
      * 用点到线段距离，O(段数)；段数约 1000，够用。
      */
     public Seg nearestNamedSeg(double x, double z, double maxDist, RoadNet net) {
+        return nearestNamedSeg(x, z, maxDist, net, 0);
+    }
+
+    /**
+     * 取最近的有名路段，可按走向过滤。
+     *
+     * @param wantAxis 0 = 不限；1 = 只要<b>南北向</b>；2 = 只要<b>东西向</b>
+     *                 <p>
+     *                 给路名牌用的：南北向的牌子只该写南北向那条路的名字，
+     *                 否则在丁字路口容易把横穿那条路的名字抓上来。
+     */
+    public Seg nearestNamedSeg(double x, double z, double maxDist, RoadNet net, int wantAxis) {
         Seg best = null;
         double bestD = maxDist;
         for (Seg s : segs) {
             if (s.name.isEmpty()) continue;
             Node a = node(s.from), b = node(s.to);
             if (a == null || b == null) continue;
+            if (wantAxis != 0) {
+                boolean ns = Math.abs(b.z - a.z) >= Math.abs(b.x - a.x);
+                if ((wantAxis == 1) != ns) continue;
+            }
             double d = distToSeg(x, z, a.x, a.z, b.x, b.z);
             if (d < bestD) {
                 bestD = d;

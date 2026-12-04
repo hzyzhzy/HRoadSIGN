@@ -70,10 +70,31 @@ public class PosterSelectScreen extends Screen {
     private static final Set<Path> FAILED = ConcurrentHashMap.newKeySet();
     private static int texSeq;
 
+    /** 非 null 时只「选」不「设」：把文件名回调给调用方（灯杆路名牌的方向图走这条） */
+    private final java.util.function.Consumer<String> onPick;
+    /** 选完要返回的上一屏；null = 直接关掉回游戏 */
+    private final net.minecraft.client.gui.screens.Screen parent;
+
     public PosterSelectScreen(BlockPos pos) {
-        super(Component.literal("选择牌面图片"));
+        this(pos, null, null);
+    }
+
+    public PosterSelectScreen(BlockPos pos, net.minecraft.client.gui.screens.Screen parent,
+                              java.util.function.Consumer<String> onPick) {
+        super(Component.literal("选择图片"));
         this.pos = pos;
+        this.parent = parent;
+        this.onPick = onPick;
         this.currentDirectory = PosterLibrary.dir();
+    }
+
+    @Override
+    public void onClose() {
+        if (parent != null) {
+            Minecraft.getInstance().setScreen(parent);
+            return;
+        }
+        super.onClose();
     }
 
     // ------------------------------------------------------------------ 布局
@@ -195,6 +216,13 @@ public class PosterSelectScreen extends Screen {
             //   选图链路只用到文件名：uploadAll 直接按路径读字节，SetPoster 由服务端去查索引，
             //   所以本地库稍后由 rescanIfChanged 自己追上来就行。
             com.hzy.lupai.net.PosterNet.ClientSync.uploadAll(List.of(name));
+            if (onPick != null) {
+                // 「只选不设」模式：把文件名交给调用方（灯杆路名牌的方向图）
+                Lupai.LOG.info("[lupai] 选中图片 {} → 回调给 {}", name, this);
+                onPick.accept(name);
+                onClose();
+                return;
+            }
             com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
                     new com.hzy.lupai.net.PosterNet.SetPoster(pos, name));
             Lupai.LOG.info("[lupai] 选中牌面 {} → 牌子 {}", name, pos);

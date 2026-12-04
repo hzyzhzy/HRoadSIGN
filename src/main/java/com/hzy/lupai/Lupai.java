@@ -19,29 +19,28 @@ public class Lupai {
     public static final Logger LOG = LogUtils.getLogger();
 
     public Lupai() {
+        // ⚠ 必须在任何 ImageIO 读写之前关掉磁盘缓存。
+        //   默认 useCache=true 时，ImageIO.write(img, "png", file) 会先在系统临时目录
+        //   建一个 FileCacheImageOutputStream，也就是 C:\Temp\+~JF*.tmp 那堆文件。
+        //   一块大牌牌面 2268×1512，一个就是 27 MB；牌多了、尤其是崩溃退出（JVM 来不及清），
+        //   实测在 C:\Temp 里堆到过 45 GB。
+        try {
+            javax.imageio.ImageIO.setUseCache(false);
+        } catch (Throwable t) {
+            LOG.warn("[{}] 关闭 ImageIO 磁盘缓存失败: {}", MOD_ID, t.toString());
+        }
+
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ModBlocks.register(bus);
         com.hzy.lupai.net.PosterNet.register();
         com.hzy.lupai.net.ArmNet.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
                 com.hzy.lupai.command.PosterCommand::register);
-        probeTrafficPulse();
-        LOG.info("[{}] HZY Road Signs loaded", MOD_ID);
-    }
-
-    /**
-     * 报告有没有装 TrafficPulse（黑山远景车流）。
-     * <p>
-     * 装了 → mixin 会接管它的车辆回调，红灯时把车压回停止线；
-     * 没装 → mixin 配置是 {@code required:false} + {@code @Pseudo}，会安静跳过，不影响红绿灯本体。
-     * 这条日志就是事后判断"到底走没走 mixin"的第一手证据。
-     */
-    private static void probeTrafficPulse() {
-        try {
-            Class.forName("heishan.traffic.TrafficNetwork", false, Lupai.class.getClassLoader());
-            LOG.info("[lupai] 检测到 TrafficPulse（远景车流）：红绿灯会接管它的车流");
-        } catch (Throwable t) {
-            LOG.info("[lupai] 未检测到 TrafficPulse（远景车流）：红绿灯照常可用，车流不做拦截");
+        // 性能基准场景（只有 -Dlupai.bench=true 时才会启动，见 BenchHarness）
+        if (com.hzy.lupai.debug.BenchHarness.ENABLED || com.hzy.lupai.debug.BenchHarness.CLEAN_ONLY) {
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                    com.hzy.lupai.debug.BenchHarness::onServerTick);
         }
+        LOG.info("[{}] HZY Road Signs loaded", MOD_ID);
     }
 }

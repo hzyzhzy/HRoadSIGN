@@ -11,8 +11,9 @@
   "item.lupai.sign_poster": "Custom Poster Sign",
   "tooltip.lupai.sign_poster.use": "Poster sign: right-click for next image / sneak-click for previous",
   "tooltip.lupai.sign_poster.path": "Put images in config/lupai/posters/",
-  "block.lupai.traffic_light": "Traffic Signal Pole",
-  "item.lupai.traffic_light": "Traffic Signal Pole",
+  "block.lupai.traffic_light": "Light Pole",
+  "item.lupai.traffic_light": "Light Pole",
   "tooltip.lupai.traffic_light.use": "Right-click with the wrench: edit arm length",
-  "tooltip.lupai.traffic_light.shift": "Sneak + right-click with the wrench: reset"
+  "tooltip.lupai.traffic_light.shift": "Sneak + right-click with the wrench: reset",
+  "item.lupai.traffic_light_copier": "Traffic Light Copier"
 }

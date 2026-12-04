@@ -54,6 +54,8 @@ public final class PosterNet {
     /** 单张图上限（超过就不传了，牌面也扛不住） */
     public static final long MAX_FILE_BYTES = 16L * 1024 * 1024;
     private static final int MAX_NAME = 200;
+    /** 字体族名上限（系统字体名都很短，128 足够，主要是防止恶意超长包） */
+    private static final int MAX_FONT_NAME = 128;
     private static final int MAX_LIST = 4096;
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
@@ -81,6 +83,9 @@ public final class PosterNet {
         CHANNEL.messageBuilder(SetPoster.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(SetPoster::encode).decoder(SetPoster::new)
                 .consumerMainThread(SetPoster::handle).add();
+        CHANNEL.messageBuilder(SetFont.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SetFont::encode).decoder(SetFont::new)
+                .consumerMainThread(SetFont::handle).add();
         CHANNEL.messageBuilder(Push.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(Push::encode).decoder(Push::new)
                 .consumerMainThread(Push::handle).add();
@@ -396,6 +401,45 @@ public final class PosterNet {
                     return;
                 }
                 applyPoster(sp, m.pos, name);
+            });
+            c.setPacketHandled(true);
+        }
+    }
+
+    /** 客户端 → 服务端：改这块牌面文字用的字体（系统字体族名，空串 = 模组自带 sign.ttf） */
+    public static final class SetFont {
+        final BlockPos pos;
+        final String family;
+
+        public SetFont(BlockPos pos, String family) {
+            this.pos = pos;
+            this.family = family == null ? "" : family;
+        }
+
+        static void encode(SetFont m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeUtf(m.family, MAX_FONT_NAME);
+        }
+
+        SetFont(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.family = buf.readUtf(MAX_FONT_NAME);
+        }
+
+        static void handle(SetFont m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+                sbe.setFontFamily(m.family);
+                // sync 会把方块实体数据广播给所有客户端 —— 字体是写进 NBT 的，
+                // 所以其他玩家那边也会切到同一个字体（前提是他们装了这个字体）
+                sbe.sync();
+                Lupai.LOG.info("牌面字体已设为「{}」 pos={} by {}",
+                        m.family.isEmpty() ? "内置 sign.ttf" : m.family, m.pos,
+                        sp.getGameProfile().getName());
             });
             c.setPacketHandled(true);
         }

@@ -119,6 +119,8 @@ public final class LargeSignPainter {
     /** sign.ttf 缺字时的回退字体（Dialog 是逻辑字体，缺字会落到系统 CJK 字体上） */
     private final Font fallbackFont;
     private final FontRenderContext frc = new FontRenderContext(null, true, true);
+    /** 临时诊断节流（bottom 槽位日志），定位完删掉 */
+    private static long LAST_DIAG = 0L;
 
     public LargeSignPainter(Font font) {
         this.font = font;
@@ -315,6 +317,24 @@ public final class LargeSignPainter {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.drawImage(base, 0, 0, null);
+
+        // ---- 临时诊断：底部白条有文字却画不出来时看这行日志（定位完就删）----
+        if (System.currentTimeMillis() - LAST_DIAG > 3000L) {
+            for (Text t : texts) {
+                if (!"bottom".equals(t.slot)) continue;
+                LAST_DIAG = System.currentTimeMillis();
+                Slot s = SLOTS.get("bottom");
+                double sz = (s.sizePt > 0 ? s.sizePt : s.cnPt) * PT;
+                Shape dbg = shape(t.cn, sz, 0.02);
+                com.hzy.lupai.Lupai.LOG.info(
+                        "[lupai] bottom诊断: cn='{}' en={} shape={} inkH={} inkW={} T={} H={} size={} sx={}",
+                        t.cn, t.en, dbg == null ? "null" : "ok",
+                        dbg == null ? -1 : (int) dbg.getBounds2D().getHeight(),
+                        dbg == null ? -1 : (int) dbg.getBounds2D().getWidth(),
+                        s.T, s.H, (int) sz, String.format("%.2f", squash(t.cn, sz, s.W * 0.96, 0.02)));
+                break;
+            }
+        }
 
         // ---- 顶部区域整体排版：主路名 + 距离当成一组，把可用宽度撑满 ----
         String topCn = null, topEn = null, topDist = null;

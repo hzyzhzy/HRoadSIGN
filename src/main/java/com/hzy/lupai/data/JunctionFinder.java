@@ -74,6 +74,68 @@ public final class JunctionFinder {
         return false;
     }
 
+    /**
+     * 是不是同一条物理路的不同段。
+     * <p>
+     * 路网里一条路常被拆成「人民东路」「人民西路」若干段，名字不同但其实是同一条路。
+     * 判断「左侧第一个路口」时如果只按字面去重，就会把本路的下一段当成交叉路 ——
+     * 牌面上就出现了「左边第一个路口 = 当前道路名」这种明显错误。
+     */
+    public static boolean sameRoad(String a, String b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        String ba = roadBase(a), bb = roadBase(b);
+        return !ba.isEmpty() && ba.equals(bb);
+    }
+
+    /** 去掉方位词与道路后缀，得到「主体名」用于判断同一条路 */
+    private static String roadBase(String n) {
+        String s = n.replace("东", "").replace("西", "").replace("南", "").replace("北", "")
+                .replace("中", "").replace("辅路", "").replace("辅道", "");
+        for (String suf : new String[]{"大道", "大街", "公路", "道路", "路", "街", "道", "桥", "巷", "胡同"}) {
+            if (s.endsWith(suf)) {
+                s = s.substring(0, s.length() - suf.length());
+                break;
+            }
+        }
+        return s.trim();
+    }
+
+    /** 从命中列表里去掉与当前道路同名/同主体的条目 */
+    /**
+     * 左 / 右那两栏要显示什么。
+     * <p>
+     * 优先用「拐过去之后沿线的第一个交叉口」（exit.hits）；
+     * 如果那条路沿线没有交叉口（很常见：一条支路直通到底），
+     * 就退回<b>这条路自己的名字</b> —— 现实里的指路牌也是这么写的，
+     * 写「左转 学院街」而不是留空。
+     * <p>
+     * 两种情况下都不用本路名（同一条路被拆成多段时，绕回来会变成「左转 人民西路」）。
+     */
+    private static List<Hit> exitList(Exit e, String road) {
+        List<Hit> h = removeRoad(e.hits, road);
+        // ⚠ 和「前方」用同一套阈值：距离 < MIN_AHEAD_DIST 的是本路口的内部短段/本路分段，
+        //   不能算成「左转/右转后的第一个路口」。之前只过滤了前方，左右两栏会把
+        //   10 米外那条同名短段印上去。
+        List<Hit> near = new ArrayList<>(h.size());
+        for (Hit hit : h) {
+            if (hit.dist < MIN_AHEAD_DIST) continue;
+            near.add(hit);
+        }
+        if (!near.isEmpty()) return near;
+        if (e.road == null || e.road.isEmpty() || sameRoad(e.road, road)) return new ArrayList<>();
+        List<Hit> one = new ArrayList<>();
+        one.add(new Hit(e.road, 0));
+        return one;
+    }
+    private static List<Hit> removeRoad(List<Hit> hits, String road) {
+        if (hits == null) return new ArrayList<>();
+        List<Hit> out = new ArrayList<>(hits.size());
+        for (Hit h : hits) {
+            if (!sameRoad(h.name, road)) out.add(h);
+        }
+        return out;
+    }
     private static String dirName(double deg) {
         return DIRS[(int) (((deg + 45) % 360) / 90)];
     }
@@ -84,7 +146,7 @@ public final class JunctionFinder {
     }
 
     /** 沿 seg 从 startNode 一直往前开，收集遇到的交叉路名（最多 4 个，去重） */
-    private List<Hit> drive(int startNode, RoadNet.Seg seg, int limit) {
+    private List<Hit> drive(int startNode, RoadNet.Seg seg, int limit, String exclude) {
         String cur = seg.name;
         List<Hit> hits = new ArrayList<>();
         Set<Integer> visited = new HashSet<>();
@@ -102,7 +164,7 @@ public final class JunctionFinder {
             for (RoadNet.Seg s2 : nodeSegs.getOrDefault(node, List.of())) {
                 if (visited.contains(s2.id)) continue;
                 String n2 = s2.name;
-                if (!n2.isEmpty() && !n2.equals(cur) && !isNoise(n2)) {
+                if (!n2.isEmpty() && !n2.equals(cur) && !sameRoad(n2, exclude) && !isNoise(n2)) {
                     boolean dup = false;
                     for (Hit h : hits) if (h.name.equals(n2)) { dup = true; break; }
                     if (!dup) hits.add(new Hit(n2, (int) Math.round(cum)));
@@ -183,16 +245,33 @@ public final class JunctionFinder {
                 if (done.contains(s.id)) continue;
                 int far = s.other(nid);
                 if (idSet.contains(far)) continue;      // 路口内部短段
-                if (isNoise(s.name)) continue;
-                done.add(s.id);
                 RoadNet.Node fn = net.node(far);
                 if (fn == null) continue;
+                RoadNet.Seg use = s;
+                RoadNet.Node farNode = fn;
+                if (isNoise(s.name)) {
+                    // 无名连接段（路口内部拿空名字接出去的那种）：穿透到对端，
+                    // 用对端那条有名段代表这个出口。以前这里直接 continue，
+                    // 整条腿就被吞掉了 —— 表现是「这个路口一块牌都不出」。
+                    RoadNet.Seg hop = null;
+                    for (RoadNet.Seg s3 : nodeSegs.getOrDefault(far, List.of())) {
+                        if (s3.id == s.id) continue;
+                        if (idSet.contains(s3.other(far))) continue;
+                        if (!isNoise(s3.name)) { hop = s3; break; }
+                    }
+                    if (hop == null) continue;
+                    use = hop;
+                    farNode = net.node(hop.other(far));
+                    if (farNode == null) continue;
+                }
+                done.add(s.id);
                 Exit e = new Exit();
                 e.node = nid;
-                e.seg = s;
-                e.deg = degBetween(n.x, n.z, fn.x, fn.z);
-                e.road = s.name;
-                e.hits = drive(nid, s, 120);
+                e.seg = use;
+                // 方向：路口中心 → 这条路（穿透后）的远端
+                e.deg = degBetween(n.x, n.z, farNode.x, farNode.z);
+                e.road = use.name;
+                e.hits = drive(nid, use, 120, use.name);
                 out.add(e);
             }
         }
@@ -264,10 +343,11 @@ public final class JunctionFinder {
             p.heading = dirName(e.deg);
             p.deg = (int) Math.round(e.deg);
             p.current = e.road;
-            p.cross = x.road;
-            p.ahead = filterAhead(e.hits);
-            p.left = left != null ? left.hits : new ArrayList<>();
-            p.right = right != null ? right.hits : new ArrayList<>();
+            // 横穿路也不能是本路（同一物理路绕回来）
+            p.cross = sameRoad(x.road, e.road) ? "" : x.road;
+            p.ahead = filterAhead(removeRoad(e.hits, e.road));
+            p.left = left != null ? exitList(left, e.road) : new ArrayList<>();
+            p.right = right != null ? exitList(right, e.road) : new ArrayList<>();
             panels.add(p);
         }
         return panels;
@@ -282,7 +362,14 @@ public final class JunctionFinder {
         for (Map.Entry<Integer, List<RoadNet.Seg>> en : nodeSegs.entrySet()) {
             Set<String> names = new HashSet<>();
             for (RoadNet.Seg s : en.getValue()) {
-                if (!isNoise(s.name)) names.add(s.name);
+                if (!isNoise(s.name)) { names.add(s.name); continue; }
+                // 无名连接段：看它对端连着哪条有名路，把那条也算进来。
+                // 不穿透的话，「主路 + 一条无名短段接出去的路」这种丁字口会被判成
+                // 「只有一条有名路」，整个路口一块牌都不出。
+                int far = s.other(en.getKey());
+                for (RoadNet.Seg s3 : nodeSegs.getOrDefault(far, List.of())) {
+                    if (s3.id != s.id && !isNoise(s3.name)) names.add(s3.name);
+                }
             }
             if (names.size() >= 2) inter.add(en.getKey());
         }

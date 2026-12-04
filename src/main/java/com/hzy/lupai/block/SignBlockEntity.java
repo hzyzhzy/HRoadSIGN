@@ -31,6 +31,14 @@ public class SignBlockEntity extends BlockEntity {
     /** -1 = 普通路牌（按路网绘制）；>=0 = 自定义图片库里的序号 */
     private int posterIndex = -1;      // 图片在库里的序号（切换时的游标 / 兜底）
     private String posterName = "";     // 图片文件名 —— 真正用来取图，跨服/跨客户端更稳
+    /**
+     * 牌面文字用的字体族名（系统字体名，见 {@code FontLibrary}）。
+     * <p>
+     * 空串 = 用模组自带的 {@code sign.ttf}。存在方块实体里而不是只存在客户端内存里，
+     * 是为了让<b>所有玩家</b>看到的字体一致：编辑的人选完，名字随方块实体同步给服务端、
+     * 再由服务端广播给其他客户端，各自去自己系统里找同名字体。
+     */
+    private String fontFamily = "";
     /** 大牌专用：完整版面参数（JSON） */
     private String layoutJson = "";
     /** 手动编辑开关：开启后牌面文字以 {@link #customText} 为准，不再随路网自动更新 */
@@ -113,6 +121,11 @@ public class SignBlockEntity extends BlockEntity {
 
     public void setPosterName(String n) { this.posterName = n == null ? "" : n; setChanged(); }
 
+    /** 牌面字体族名；空串 = 模组自带的 sign.ttf */
+    public String getFontFamily() { return fontFamily == null ? "" : fontFamily; }
+
+    public void setFontFamily(String f) { this.fontFamily = f == null ? "" : f; setChanged(); }
+
     public boolean isManualEdit() { return manualEdit; }
 
     public void setManualEdit(boolean b) { this.manualEdit = b; setChanged(); }
@@ -162,6 +175,7 @@ public class SignBlockEntity extends BlockEntity {
         tag.putInt("BuildVer", buildVer);
         tag.putInt("PosterIndex", posterIndex);
         tag.putString("PosterName", getPosterName());
+        tag.putString("FontFamily", getFontFamily());
         tag.putBoolean("ManualEdit", manualEdit);
         if (!customText.isEmpty()) {
             CompoundTag ct = new CompoundTag();
@@ -185,6 +199,7 @@ public class SignBlockEntity extends BlockEntity {
         buildVer = tag.getInt("BuildVer");
         posterIndex = tag.contains("PosterIndex") ? tag.getInt("PosterIndex") : -1;
         posterName = tag.contains("PosterName") ? tag.getString("PosterName") : "";
+        fontFamily = tag.contains("FontFamily") ? tag.getString("FontFamily") : "";
         manualEdit = tag.contains("ManualEdit") && tag.getBoolean("ManualEdit");
         customText.clear();
         if (tag.contains("CustomText")) {

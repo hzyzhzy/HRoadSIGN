@@ -70,6 +70,13 @@ public class TrafficLightBlockEntity extends BlockEntity {
     public static final int SLOT_LIGHT_RIGHT = 4;
     /** 交通标志（后续接标志模型库） */
     public static final int SLOT_SIGN = 10;
+    /**
+     * 灯杆路名牌（宽 2.7 / 高 1 格）。
+     * <p>
+     * 版面照高速公路指示牌：左侧一个白色方向块（箭头上/下/左/右），右侧两行白字路名（中文 + 拼音英文）。
+     * 路名默认自动从路口数据取，也能手动覆盖；方向块可以直接换成海报库里的图片。
+     */
+    public static final int SLOT_ROADNAME = 11;
 
     /** 红绿灯灯箱的高度（MTR eyecandy 原模型实测：Y 0 ~ 0.98） */
     public static final float LAMP_HEIGHT = 0.98f;
@@ -91,6 +98,27 @@ public class TrafficLightBlockEntity extends BlockEntity {
     private int facing = 0;
     /** 每个挂载位的类型，长度 = armLength（0 空 / 1 红绿灯 / 2 标志） */
     private int[] slots = new int[0];
+
+    // ---- 灯杆路名牌（SLOT_ROADNAME）的内容
+    /** 中文路名；空 = 自动从路口数据取 */
+    private String roadCn = "";
+    /** 拼音/英文路名；空 = 自动取 */
+    private String roadEn = "";
+    /**
+     * 方向块用的图片文件名（海报库 {@code config/lupai/posters/} 里的文件名）。
+     * <p>
+     * 空 = 自动画箭头（上/下/左/右，按本杆朝向）。换图机制完全沿用海报牌那套：
+     * 同一个文件库、同一个选择器、同一份服务端上传与广播，这里只存名字。
+     */
+    private String dirImage = "";
+    /**
+     * 路名是<b>手动填的</b>还是<b>自动注入的</b>。
+     * <p>
+     * 复制工具靠它决定哪个字段要搬：手动数据（玩家自己写的路名）复制到新灯杆，
+     * 自动数据（按位置算出来的）不复制，到新位置重新算 —— 否则把 A 路口的路名
+     * 原样搬到 B 路口，牌子就写错了。
+     */
+    private boolean roadManual = false;
 
     // ---- 编辑界面上次的镜头位姿：下次打开同一个信号杆时直接回到这里
     private boolean camSaved = false;
@@ -145,6 +173,26 @@ public class TrafficLightBlockEntity extends BlockEntity {
         ensureSlots();
         setChanged();
     }
+
+    // ---- 灯杆路名牌的内容（空串都表示「自动」）
+
+    public String getRoadCn() { return roadCn == null ? "" : roadCn; }
+
+    public void setRoadCn(String s) { this.roadCn = s == null ? "" : s; setChanged(); }
+
+    public String getRoadEn() { return roadEn == null ? "" : roadEn; }
+
+    public void setRoadEn(String s) { this.roadEn = s == null ? "" : s; setChanged(); }
+
+    /** 路名是不是玩家手动填的（复制工具据此决定搬不搬） */
+    public boolean isRoadManual() { return roadManual; }
+
+    public void setRoadManual(boolean b) { this.roadManual = b; setChanged(); }
+
+    /** 方向块的自定义图片文件名；空 = 自动画箭头 */
+    public String getDirImage() { return dirImage == null ? "" : dirImage; }
+
+    public void setDirImage(String s) { this.dirImage = s == null ? "" : s; setChanged(); }
 
     /** 朝向以方块状态为准（和路牌一样，/setblock 放的也正确） */
     public int getFacing() {
@@ -333,6 +381,10 @@ public class TrafficLightBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putInt("ArmLength", getArmLength());
+        tag.putString("RoadCn", getRoadCn());
+        tag.putString("RoadEn", getRoadEn());
+        tag.putBoolean("RoadManual", roadManual);
+        tag.putString("DirImage", getDirImage());
         tag.putInt("Facing", facing);
         tag.putBoolean("CamSaved", camSaved);
         if (camSaved) {
@@ -343,8 +395,15 @@ public class TrafficLightBlockEntity extends BlockEntity {
             tag.putFloat("CamPitch", camPitch);
         }
         ListTag list = new ListTag();
-        ensureSlots();
-        for (int s : slots) list.add(IntTag.valueOf(s));
+        // ⚠ 这里绝对不能调 ensureSlots()：它会<b>就地改写 slots 字段</b>。
+        //   而 saveAdditional 会被 getUpdateTag() 调用（每次 sync 广播都走一遍），
+        //   一旦 armLength 和 slots.length 不同步，就会把槽位截断或补 0，
+        //   然后这个被改坏的值既广播给客户端、又存进磁盘 —— 数据永久丢失。
+        //   序列化必须是只读的：按 armLength 读，缺的位置补“空”就行。
+        int n = getArmLength();
+        for (int i = 0; i < n; i++) {
+            list.add(IntTag.valueOf(i < slots.length ? slots[i] : SLOT_EMPTY));
+        }
         tag.put("Slots", list);
     }
 
@@ -352,6 +411,10 @@ public class TrafficLightBlockEntity extends BlockEntity {
     public void load(CompoundTag tag) {
         super.load(tag);
         armLength = tag.contains("ArmLength") ? tag.getInt("ArmLength") : DEFAULT_ARM;
+        roadCn = tag.contains("RoadCn") ? tag.getString("RoadCn") : "";
+        roadEn = tag.contains("RoadEn") ? tag.getString("RoadEn") : "";
+        roadManual = tag.contains("RoadManual") && tag.getBoolean("RoadManual");
+        dirImage = tag.contains("DirImage") ? tag.getString("DirImage") : "";
         facing = tag.getInt("Facing");
         camSaved = tag.contains("CamSaved") && tag.getBoolean("CamSaved");
         if (camSaved) {

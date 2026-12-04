@@ -4,7 +4,9 @@ import com.hzy.lupai.Lupai;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
@@ -14,7 +16,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,6 +26,12 @@ import java.util.Map;
  * 只支持本模组用到的子集：v / vt / vn / f（三角或四边形）/ usemtl。
  * OBJ 约定 Y 轴向上、单位 = 1 格；Minecraft 的方块实体系用同一套坐标，直接把顶点喂给
  * {@link VertexConsumer} 即可。
+ * <p>
+ * <b>渲染方式（性能相关）</b>：面数据在 <b>载入时一次性烘焙</b>成扁平 float 数组
+ * （每顶点 8 个分量：x,y,z,u,v,nx,ny,nz），渲染时只做顺序读取 + 矩阵变换。
+ * 之前是每帧重新解引用 {@code int[][] verts}、每条分量都要做一次边界判断
+ * （{@code v[0] * 3 + 2 < pos.length}），1501 面的灯箱 × 12 个就是几十万次判断/帧。
+ * 烘焙后同样的场景实测明显更快，而且面数和外观完全不变。
  */
 public final class ObjModel {
 
@@ -39,11 +47,25 @@ public final class ObjModel {
         Group(String material) { this.material = material; }
     }
 
+    /** 烘焙后的一个材质组：扁平顶点流，每 8 个 float 一个顶点 */
+    private static final class Baked {
+        final String material;
+        final float[] v;
+        Baked(String material, float[] v) {
+            this.material = material;
+            this.v = v;
+        }
+    }
+
     private final float[] pos;       // xyz
     private final float[] uv;        // uv
     private final float[] nrm;       // xyz
     private final List<Group> groups;
+    private final Baked[] baked;
     private final float minX, minY, minZ, maxX, maxY, maxZ;
+    /** RenderType 缓存：同一张贴图不要每帧重新构造 CompositeRenderType */
+    private final Map<ResourceLocation, RenderType> rtCull = new HashMap<>();
+    private final Map<ResourceLocation, RenderType> rtNoCull = new HashMap<>();
 
     private ObjModel(float[] pos, float[] uv, float[] nrm, List<Group> groups) {
         this.pos = pos;
@@ -58,6 +80,50 @@ public final class ObjModel {
             c = Math.min(c, pos[i + 2]); f = Math.max(f, pos[i + 2]);
         }
         minX = a; minY = b; minZ = c; maxX = d; maxY = e; maxZ = f;
+        this.baked = bake();
+    }
+
+    /** 把面表展开成扁平顶点流（载入时做一次，渲染时零解引用） */
+    private Baked[] bake() {
+        Baked[] out = new Baked[groups.size()];
+        for (int gi = 0; gi < groups.size(); gi++) {
+            Group g = groups.get(gi);
+            int count = 0;
+            for (Face f : g.faces) count += f.verts.length;
+            float[] arr = new float[count * 8];
+            int o = 0;
+            for (Face f : g.faces) {
+                for (int[] v : f.verts) {
+                    float x = 0, y = 0, z = 0;
+                    if (v[0] >= 0 && v[0] * 3 + 2 < pos.length) {
+                        x = pos[v[0] * 3]; y = pos[v[0] * 3 + 1]; z = pos[v[0] * 3 + 2];
+                    }
+                    float u = 0, vv = 0;
+                    if (v[1] >= 0 && v[1] * 2 + 1 < uv.length) {
+                        u = uv[v[1] * 2]; vv = uv[v[1] * 2 + 1];
+                    }
+                    float nx = 0, ny = 1, nz = 0;
+                    if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) {
+                        nx = nrm[v[2] * 3]; ny = nrm[v[2] * 3 + 1]; nz = nrm[v[2] * 3 + 2];
+                    }
+                    arr[o++] = x; arr[o++] = y; arr[o++] = z;
+                    arr[o++] = u; arr[o++] = vv;
+                    arr[o++] = nx; arr[o++] = ny; arr[o++] = nz;
+                }
+            }
+            out[gi] = new Baked(g.material, arr);
+        }
+        return out;
+    }
+
+    private RenderType rt(ResourceLocation tex, boolean cull) {
+        Map<ResourceLocation, RenderType> m = cull ? rtCull : rtNoCull;
+        RenderType t = m.get(tex);
+        if (t == null) {
+            t = cull ? RenderType.entityCutout(tex) : RenderType.entityCutoutNoCull(tex);
+            m.put(tex, t);
+        }
+        return t;
     }
 
     public float[] bounds() {
@@ -66,6 +132,13 @@ public final class ObjModel {
 
     public List<Group> groups() {
         return groups;
+    }
+
+    /** 面数（诊断用） */
+    public int faceCount() {
+        int n = 0;
+        for (Group g : groups) n += g.faces.size();
+        return n;
     }
 
     // ------------------------------------------------------------------ 载入
@@ -161,7 +234,55 @@ public final class ObjModel {
     // ------------------------------------------------------------------ 渲染
 
     /**
-     * 按材质给纯色渲染 —— 给「物体本身没有贴图、只有材质色」的模型用
+     * 带<b>按面法线的背面剔除</b>的渲染（实体模型用：灯箱、主杆、横杆）。
+     * <p>
+     * 为什么要自己算而不是直接换 {@code entityCutout}：这套模型里有手工拼的双面片
+     * （牌面、薄板），交给 GPU 的绕序剔除会把它们剔掉一半。这里只剔除
+     * 「法线背对相机」的面，双面片的正反面各算一个面，两边都还在。
+     * <p>
+     * 面上 4 个顶点共用第一个顶点的法线：一个面做 2 次矩阵变换（中心 + 法线），
+     * 省掉 4 个顶点的变换与写入，面数多的时候净赚。
+     */
+    public void renderCulled(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                             float alpha, int light,
+                             java.util.function.Function<String, ResourceLocation> texOf,
+                             float camX, float camY, float camZ) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        for (Baked g : baked) {
+            if (g.v.length < 32) continue;
+            ResourceLocation tex = texOf.apply(g.material);
+            if (tex == null) continue;
+            VertexConsumer vc = buf.getBuffer(rt(tex, false));
+            float[] a = g.v;
+            for (int i = 0; i + 32 <= a.length; i += 32) {
+                float nx = a[i + 5], ny = a[i + 6], nz = a[i + 7];
+                float wnx = nmat.m00() * nx + nmat.m10() * ny + nmat.m20() * nz;
+                float wny = nmat.m01() * nx + nmat.m11() * ny + nmat.m21() * nz;
+                float wnz = nmat.m02() * nx + nmat.m12() * ny + nmat.m22() * nz;
+                float cx = (a[i] + a[i + 8] + a[i + 16] + a[i + 24]) * 0.25f;
+                float cy = (a[i + 1] + a[i + 9] + a[i + 17] + a[i + 25]) * 0.25f;
+                float cz = (a[i + 2] + a[i + 10] + a[i + 18] + a[i + 26]) * 0.25f;
+                float wx = mat.m00() * cx + mat.m10() * cy + mat.m20() * cz + mat.m30();
+                float wy = mat.m01() * cx + mat.m11() * cy + mat.m21() * cz + mat.m31();
+                float wz = mat.m02() * cx + mat.m12() * cy + mat.m22() * cz + mat.m32();
+                if ((camX - wx) * wnx + (camY - wy) * wny + (camZ - wz) * wnz < 0f) continue;
+                for (int k = 0; k < 32; k += 8) {
+                    int o = i + k;
+                    vc.vertex(mat, a[o], a[o + 1], a[o + 2])
+                            .color(1f, 1f, 1f, alpha)
+                            .uv(a[o + 3], a[o + 4])
+                            .overlayCoords(OverlayTexture.NO_OVERLAY)
+                            .uv2(light)
+                            .normal(nmat, a[o + 5], a[o + 6], a[o + 7])
+                            .endVertex();
+                }
+            }
+        }
+    }
+
+    /** 按材质给纯色渲染 —— 给「物体本身没有贴图、只有材质色」的模型用
      * （红绿灯就是这种：MTR 的 eyecandy 只写 Kd 颜色，没有 png）。
      * <p>
      * 做法是拿一张纯白贴图乘顶点色，等于直接用顶点色上色；
@@ -170,11 +291,146 @@ public final class ObjModel {
      * @param rgbOf   材质名 → {r,g,b}（0~255）；返回 null 表示这一组不画
      * @param lightOf 材质名 → 打包光照；传 null = 全亮
      */
+    /**
+     * 把烘焙顶点写进 VertexConsumer，模型**局部坐标**（不带变换）——
+     * 给静态 VBO 烘焙用：之后每帧只换 modelview，顶点数据一次上传。
+     */
+    public void feedLocal(VertexConsumer vc, int light, boolean normalizeUV,
+                          float cr, float cg, float cb, float ca) {
+        float spanX = Math.max(1e-4f, maxX - minX);
+        float spanY = Math.max(1e-4f, maxY - minY);
+        for (Baked g : baked) {
+            float[] a = g.v;
+            for (int i = 0; i + 8 <= a.length; i += 8) {
+                float x = a[i], y = a[i + 1], z = a[i + 2];
+                float u = normalizeUV ? (x - minX) / spanX : a[i + 3];
+                float vv = normalizeUV ? (y - minY) / spanY : a[i + 4];
+                vc.vertex(x, y, z)
+                        .color(cr, cg, cb, ca)
+                        .uv(u, vv)
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+    /**
+     * 把顶点按一个<b>世界变换矩阵</b>写进 VertexConsumer —— 给「整世界合并成一个 VBO」用。
+     * <p>
+     * 和 {@link #feedLocal} 的区别只是这里自带矩阵：顶点会直接变成世界坐标，
+     * 之后每一帧都不需要再做任何变换，一个 draw 就能把所有灯杆画完。
+     */
+    public void feedWorld(VertexConsumer vc, org.joml.Matrix4f mat, int light, boolean normalizeUV,
+                          float cr, float cg, float cb, float ca) {
+        org.joml.Matrix3f nmat = new org.joml.Matrix3f(mat);
+        float spanX = Math.max(1e-4f, maxX - minX);
+        float spanY = Math.max(1e-4f, maxY - minY);
+        for (Baked g : baked) {
+            float[] a = g.v;
+            for (int i = 0; i + 8 <= a.length; i += 8) {
+                float x = a[i], y = a[i + 1], z = a[i + 2];
+                float u = normalizeUV ? (x - minX) / spanX : a[i + 3];
+                float vv = normalizeUV ? (y - minY) / spanY : a[i + 4];
+                vc.vertex(mat, x, y, z)
+                        .color(cr, cg, cb, ca)
+                        .uv(u, vv)
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+    /**
+     * 以<b>三角形列表</b>写出烘焙顶点（每个四边形拆成 2 个三角形）。
+     * <p>
+     * 给自管 shader 管线用：那里用 {@code glDrawArrays(GL_TRIANGLES)}，
+     * 不吃 MC 的 QUADS 顶点流。
+     */
+    public void feedTriangles(VertexConsumer vc, int light, boolean normalizeUV,
+                              float cr, float cg, float cb, float ca) {
+        float spanX = Math.max(1e-4f, maxX - minX);
+        float spanY = Math.max(1e-4f, maxY - minY);
+        for (Baked g : baked) {
+            float[] a = g.v;
+            for (int i = 0; i + 32 <= a.length; i += 32) {
+                tri(vc, a, i, i + 8, i + 16, spanX, spanY, normalizeUV, light, cr, cg, cb, ca);
+                tri(vc, a, i, i + 16, i + 24, spanX, spanY, normalizeUV, light, cr, cg, cb, ca);
+            }
+        }
+    }
+
+    private void tri(VertexConsumer vc, float[] a, int i0, int i1, int i2,
+                     float spanX, float spanY, boolean normalizeUV, int light,
+                     float cr, float cg, float cb, float ca) {
+        int[] idx = {i0, i1, i2};
+        for (int o : idx) {
+            float x = a[o], y = a[o + 1], z = a[o + 2];
+            float u = normalizeUV ? (x - minX) / spanX : a[o + 3];
+            float vv = normalizeUV ? (y - minY) / spanY : a[o + 4];
+            vc.vertex(x, y, z)
+                    .color(cr, cg, cb, ca)
+                    .uv(u, vv)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY)
+                    .uv2(light)
+                    .normal(a[o + 5], a[o + 6], a[o + 7])
+                    .endVertex();
+        }
+    }
+    /** 带背面剔除的 {@link #renderTinted}（灯箱这种「纯色 + 多面」的模型用） */
+    public void renderTintedCulled(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                                   float alpha,
+                                   java.util.function.Function<String, int[]> rgbOf,
+                                   java.util.function.Function<String, Integer> lightOf,
+                                   ResourceLocation whiteTex, boolean normalizeUV,
+                                   float camX, float camY, float camZ) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        VertexConsumer vc = buf.getBuffer(rt(whiteTex, false));
+        float spanX = Math.max(1e-4f, maxX - minX);
+        float spanY = Math.max(1e-4f, maxY - minY);
+        for (Baked g : baked) {
+            if (g.v.length < 32) continue;
+            int[] rgb = rgbOf.apply(g.material);
+            if (rgb == null) continue;
+            int light = (lightOf == null) ? LightTexture.FULL_BRIGHT : lightOf.apply(g.material);
+            float r = rgb[0] / 255f, gg = rgb[1] / 255f, b = rgb[2] / 255f;
+            float[] a = g.v;
+            for (int i = 0; i + 32 <= a.length; i += 32) {
+                float nx = a[i + 5], ny = a[i + 6], nz = a[i + 7];
+                float wnx = nmat.m00() * nx + nmat.m10() * ny + nmat.m20() * nz;
+                float wny = nmat.m01() * nx + nmat.m11() * ny + nmat.m21() * nz;
+                float wnz = nmat.m02() * nx + nmat.m12() * ny + nmat.m22() * nz;
+                float cx = (a[i] + a[i + 8] + a[i + 16] + a[i + 24]) * 0.25f;
+                float cy = (a[i + 1] + a[i + 9] + a[i + 17] + a[i + 25]) * 0.25f;
+                float cz = (a[i + 2] + a[i + 10] + a[i + 18] + a[i + 26]) * 0.25f;
+                float wx = mat.m00() * cx + mat.m10() * cy + mat.m20() * cz + mat.m30();
+                float wy = mat.m01() * cx + mat.m11() * cy + mat.m21() * cz + mat.m31();
+                float wz = mat.m02() * cx + mat.m12() * cy + mat.m22() * cz + mat.m32();
+                if ((camX - wx) * wnx + (camY - wy) * wny + (camZ - wz) * wnz < 0f) continue;
+                for (int k = 0; k < 32; k += 8) {
+                    int o = i + k;
+                    float u = normalizeUV ? (a[o] - minX) / spanX : a[o + 3];
+                    float vv = normalizeUV ? (a[o + 1] - minY) / spanY : a[o + 4];
+                    vc.vertex(mat, a[o], a[o + 1], a[o + 2])
+                            .color(r, gg, b, alpha)
+                            .uv(u, vv)
+                            .overlayCoords(OverlayTexture.NO_OVERLAY)
+                            .uv2(light)
+                            .normal(nmat, a[o + 5], a[o + 6], a[o + 7])
+                            .endVertex();
+                }
+            }
+        }
+    }
+
     public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                              float alpha,
                              java.util.function.Function<String, int[]> rgbOf,
                              java.util.function.Function<String, Integer> lightOf,
-                             net.minecraft.resources.ResourceLocation whiteTex) {
+                             ResourceLocation whiteTex) {
         renderTinted(pose, buf, alpha, rgbOf, lightOf, whiteTex, false);
     }
 
@@ -187,10 +443,10 @@ public final class ObjModel {
                              float alpha,
                              java.util.function.Function<String, int[]> rgbOf,
                              java.util.function.Function<String, Integer> lightOf,
-                             net.minecraft.resources.ResourceLocation whiteTex,
+                             ResourceLocation whiteTex,
                              boolean normalizeUV) {
         renderTinted(pose, buf, alpha, rgbOf, lightOf, whiteTex, normalizeUV,
-                net.minecraft.client.renderer.RenderType.entityCutoutNoCull(whiteTex));
+                RenderType.entityCutoutNoCull(whiteTex));
     }
 
     /**
@@ -202,43 +458,34 @@ public final class ObjModel {
                              float alpha,
                              java.util.function.Function<String, int[]> rgbOf,
                              java.util.function.Function<String, Integer> lightOf,
-                             net.minecraft.resources.ResourceLocation whiteTex,
+                             ResourceLocation whiteTex,
                              boolean normalizeUV,
-                             net.minecraft.client.renderer.RenderType layering) {
+                             RenderType layering) {
         PoseStack.Pose p = pose.last();
         Matrix4f mat = p.pose();
         Matrix3f nmat = p.normal();
         VertexConsumer vc = buf.getBuffer(layering);
         float spanX = Math.max(1e-4f, maxX - minX);
         float spanY = Math.max(1e-4f, maxY - minY);
-        for (Group g : groups) {
-            if (g.faces.isEmpty()) continue;
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
             int[] rgb = rgbOf.apply(g.material);
             if (rgb == null) continue;
             int light = (lightOf == null) ? LightTexture.FULL_BRIGHT : lightOf.apply(g.material);
             float r = rgb[0] / 255f, gg = rgb[1] / 255f, b = rgb[2] / 255f;
-            for (Face f : g.faces) {
-                for (int[] v : f.verts) {
-                    float x = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3] : 0;
-                    float y = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 1] : 0;
-                    float z = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 2] : 0;
-                    float nx = 0, ny = 1, nz = 0;
-                    if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) {
-                        nx = nrm[v[2] * 3];
-                        ny = nrm[v[2] * 3 + 1];
-                        nz = nrm[v[2] * 3 + 2];
-                    }
-                    // 模型没有 UV（MTR 的 eyecandy 只给 Kd 颜色），用局部坐标现算
-                    float u = normalizeUV ? (x - minX) / spanX : x * 2.0f;
-                    float vv = normalizeUV ? (y - minY) / spanY : (y + z) * 2.0f;
-                    vc.vertex(mat, x, y, z)
-                            .color(r, gg, b, alpha)
-                            .uv(u, vv)
-                            .overlayCoords(OverlayTexture.NO_OVERLAY)
-                            .uv2(light)
-                            .normal(nmat, nx, ny, nz)
-                            .endVertex();
-                }
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                float x = a[i], y = a[i + 1], z = a[i + 2];
+                // 模型没有 UV（MTR 的 eyecandy 只给 Kd 颜色），用局部坐标现算
+                float u = normalizeUV ? (x - minX) / spanX : x * 2.0f;
+                float vv = normalizeUV ? (y - minY) / spanY : (y + z) * 2.0f;
+                vc.vertex(mat, x, y, z)
+                        .color(r, gg, b, alpha)
+                        .uv(u, vv)
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
             }
         }
     }
@@ -254,7 +501,7 @@ public final class ObjModel {
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
-                       java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf) {
+                       java.util.function.Function<String, ResourceLocation> texOf) {
         render(pose, buf, alpha, light, texOf, false);
     }
 
@@ -266,7 +513,7 @@ public final class ObjModel {
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
-                       java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf,
+                       java.util.function.Function<String, ResourceLocation> texOf,
                        boolean cullBackface) {
         render(pose, buf, alpha, light, texOf, cullBackface, null);
     }
@@ -277,15 +524,15 @@ public final class ObjModel {
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
-                       java.util.function.Function<String, net.minecraft.resources.ResourceLocation> texOf,
+                       java.util.function.Function<String, ResourceLocation> texOf,
                        boolean cullBackface,
                        java.util.function.ToDoubleFunction<String> zBias) {
         PoseStack.Pose p = pose.last();
         Matrix4f mat = p.pose();
         Matrix3f nmat = p.normal();
-        for (Group g : groups) {
-            if (g.faces.isEmpty()) continue;
-            net.minecraft.resources.ResourceLocation tex = texOf.apply(g.material);
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            ResourceLocation tex = texOf.apply(g.material);
             if (tex == null) continue;
             double dz = (zBias == null) ? 0.0 : zBias.applyAsDouble(g.material);
             if (dz != 0.0) {
@@ -297,30 +544,16 @@ public final class ObjModel {
             }
             // entityCutoutNoCull：不做背面剔除（手工画的圆柱/梯形板绕序不完全一致，
             // 用 entitySolid 时会有几个面被剔掉看不见），alpha test 对全不透明贴图无影响。
-            VertexConsumer vc = buf.getBuffer(cullBackface
-                    ? net.minecraft.client.renderer.RenderType.entityCutout(tex)
-                    : net.minecraft.client.renderer.RenderType.entityCutoutNoCull(tex));
-            for (Face f : g.faces) {
-                for (int[] v : f.verts) {
-                    float x = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3] : 0;
-                    float y = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 1] : 0;
-                    float z = (v[0] >= 0 && v[0] * 3 + 2 < pos.length) ? pos[v[0] * 3 + 2] : 0;
-                    float u = (v[1] >= 0 && v[1] * 2 + 1 < uv.length) ? uv[v[1] * 2] : 0;
-                    float vv = (v[1] >= 0 && v[1] * 2 + 1 < uv.length) ? uv[v[1] * 2 + 1] : 0;
-                    float nx = 0, ny = 1, nz = 0;
-                    if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) {
-                        nx = nrm[v[2] * 3];
-                        ny = nrm[v[2] * 3 + 1];
-                        nz = nrm[v[2] * 3 + 2];
-                    }
-                    vc.vertex(mat, x, y, z)
-                            .color(1f, 1f, 1f, alpha)
-                            .uv(u, vv)
-                            .overlayCoords(OverlayTexture.NO_OVERLAY)
-                            .uv2(light)
-                            .normal(nmat, nx, ny, nz)
-                            .endVertex();
-                }
+            VertexConsumer vc = buf.getBuffer(rt(tex, cullBackface));
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(1f, 1f, 1f, alpha)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
             }
         }
     }

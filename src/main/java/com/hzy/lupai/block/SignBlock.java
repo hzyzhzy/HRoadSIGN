@@ -110,16 +110,11 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
     /** 服务端算内容 → 写进 BE → 同步客户端 */
     public static void fillContent(Level level, BlockPos pos, SignBlockEntity sbe, BlockState state) {
 
-        // 海报牌不跟路网走：只把「默认第一张图」补上，其余交给工具切换
+        // 海报牌不跟路网走。
+        // ⚠ 新放置的牌<b>不预填</b>「库里第一张」：原来这里取 PosterLibrary.at(0)，
+        //   结果每放一块新牌都显示同一张图，看着像「继承了上一块的图片」。
+        //   现在留空，等玩家用扳手自己选；牌面显示「未选择图片」占位。
         if (state.getBlock() instanceof SignBlock sb0 && sb0.kind() == Kind.POSTER) {
-            if (sbe.getPosterName().isEmpty()) {
-                var first = com.hzy.lupai.poster.PosterLibrary.at(sbe.getPosterIndex() >= 0
-                        ? sbe.getPosterIndex() : 0);
-                if (first != null) {
-                    sbe.setPosterIndex(sbe.getPosterIndex() >= 0 ? sbe.getPosterIndex() : 0);
-                    sbe.setPosterName(first.fileName);
-                }
-            }
             sbe.setFacing(facingOf(state));
             sbe.setBuildVer(SignContent.BUILD_VER);
             sbe.setRoad("自定义图片", "Custom Image");

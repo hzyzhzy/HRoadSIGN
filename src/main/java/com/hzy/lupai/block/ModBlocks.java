@@ -89,10 +89,23 @@ public final class ModBlocks {
                     .mapColor(MapColor.METAL)
                     .strength(2.0f)
                     .noOcclusion()
-                    .dynamicShape()));
+                    .dynamicShape()
+                    // ⚠ lightLevel 必须压到很低（3）。
+                    //   之前给 13，等于把这根杆当成火把：方块光把<b>杆身自己</b>也照亮，
+                    //   米白的金属贴图直接泛白，和周围差出一大截 —— 就是「灯杆和周围不是一个亮度」。
+                    //   灯面现在靠 emissive 自己发亮，不再需要靠方块光；给 3 只是留一点
+                    //   地面/墙面的照明感，不至于整根杆发光。
+                    .lightLevel(state -> 3)));
 
     public static final RegistryObject<Item> TRAFFIC_LIGHT_ITEM = ITEMS.register("traffic_light",
             () -> new BlockItem(TRAFFIC_LIGHT.get(), new Item.Properties()));
+
+    /**
+     * 灯杆复制工具：右键灯杆取配置，右键别处摆一根一样的。
+     * 手动填的路名会搬过去，自动算出来的到新位置重新取。
+     */
+    public static final RegistryObject<Item> TRAFFIC_LIGHT_COPIER = ITEMS.register("traffic_light_copier",
+            () -> new com.hzy.lupai.item.TrafficLightCopierItem(new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<BlockEntityType<TrafficLightBlockEntity>> TRAFFIC_LIGHT_BE =
             BLOCK_ENTITIES.register("traffic_light",
@@ -109,6 +122,7 @@ public final class ModBlocks {
                         output.accept(BIG_SIGN_ITEM.get());
                         output.accept(POSTER_SIGN_ITEM.get());
                         output.accept(TRAFFIC_LIGHT_ITEM.get());
+                        output.accept(TRAFFIC_LIGHT_COPIER.get());
                         output.accept(SIGN_WRENCH.get());
                     })
                     .build());

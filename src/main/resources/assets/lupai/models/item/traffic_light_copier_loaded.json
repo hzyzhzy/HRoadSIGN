@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "lupai:item/traffic_light_copier_loaded"
+  }
+}

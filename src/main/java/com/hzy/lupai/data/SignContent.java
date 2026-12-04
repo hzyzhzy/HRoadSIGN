@@ -60,7 +60,7 @@ public final class SignContent {
     }
 
     /** 内容构建逻辑版本：改了朝向/槽位/取数规则就 +1，旧牌会自动重算 */
-    public static final int BUILD_VER = 23;
+    public static final int BUILD_VER = 24;   // 24: 加 sameRoad 过滤（横穿/左右不再写当前道路）；旧牌子会按新逻辑重算
 
     public static final String[] DIR_CN = {"北", "东", "南", "西"};
     public static final String[] DIR_EN = {"N", "E", "S", "W"};
@@ -183,7 +183,12 @@ public final class SignContent {
     public static Small smallAt(double x, double z, int facing) {
         Small s = new Small();
         if (roadNet == null) return s;
-        RoadNet.Seg seg = roadNet.nearestNamedSeg(x, z, 60, roadNet);
+        // 牌面朝南北（facing 0/2）→ 只取<b>南北向</b>的路名；朝东西（1/3）→ 只取东西向。
+        // 不分类的话，站在丁字路口容易把横穿那条路的名字抓上来，南北/东西就混了。
+        int wantAxis = (facing == 0 || facing == 2) ? 1 : 2;
+        RoadNet.Seg seg = roadNet.nearestNamedSeg(x, z, 60, roadNet, wantAxis);
+        // 该走向上没有有名路段 → 退回「不限走向」，总比空牌好
+        if (seg == null) seg = roadNet.nearestNamedSeg(x, z, 60, roadNet, 0);
         if (seg == null) return s;
         s.cn = seg.name;
         s.en = en(seg.name);
@@ -193,7 +198,8 @@ public final class SignContent {
         }
         // 背面：从牌子往反方向偏移一点再找最近路段（找不到就沿用正面）
         double[] back = backOffset(facing, 24);
-        RoadNet.Seg segBack = roadNet.nearestNamedSeg(x + back[0], z + back[1], 160, roadNet);
+        RoadNet.Seg segBack = roadNet.nearestNamedSeg(x + back[0], z + back[1], 160, roadNet, wantAxis);
+        if (segBack == null) segBack = roadNet.nearestNamedSeg(x + back[0], z + back[1], 160, roadNet, 0);
         if (segBack != null && segBack.name != null && !segBack.name.isEmpty()) {
             s.cnBack = segBack.name;
             s.enBack = en(segBack.name);
@@ -218,11 +224,31 @@ public final class SignContent {
     public static JunctionFinder.Panel bigAt(double x, double z, int facing) {
         if (junctions == null || junctions.isEmpty()) return null;
         String want = DIR_CN[Math.floorMod(facing, 4)];
+        // ① 优先取<b>100 格内</b>、并且有对应朝向牌面的最近路口 ——
+        //    路口 100 格内必须有数据，这是硬要求；之前是先取全局最近的路口、
+        //    再退而求其次用别的朝向，会出现「站在 A 路口却写出 B 路口的路名」。
         JunctionFinder.Junction best = null;
-        double bestD = 200;
+        JunctionFinder.Panel bestPanel = null;
+        double bestD = Double.MAX_VALUE;
         for (JunctionFinder.Junction j : junctions) {
             double d = Math.hypot(j.x - x, j.z - z);
-            if (d < bestD) {
+            if (d > 100 || d >= bestD) continue;
+            for (JunctionFinder.Panel p : j.panels) {
+                if (want.equals(p.heading)) {
+                    bestD = d;
+                    best = j;
+                    bestPanel = p;
+                    break;
+                }
+            }
+        }
+        if (bestPanel != null) return withDist(bestPanel, (int) Math.round(bestD));
+
+        // ② 100 格内没有该朝向的牌面 → 放宽到 200 格，取最近的路口
+        bestD = Double.MAX_VALUE;
+        for (JunctionFinder.Junction j : junctions) {
+            double d = Math.hypot(j.x - x, j.z - z);
+            if (d <= 200 && d < bestD) {
                 bestD = d;
                 best = j;
             }

@@ -62,10 +62,49 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
         return RenderShape.ENTITYBLOCK_ANIMATED;
     }
 
+    /**
+     * 射线命中的轮廓：<b>整根杆 + 横臂</b>，不只是本格。
+     * <p>
+     * 之前只返回 {@code Shapes.block()}（1 格），而模型有 8.9 米高、横臂伸出好几格 ——
+     * 玩家右键「杆子」时射线打在空气上，{@code useOn} 根本不触发，
+     * 表现就是复制工具「点了没反应、一直提示先去点灯杆」。
+     * 碰撞箱仍然只占本格（不挡路），这里是<b>只用于射线/轮廓</b>的形状。
+     */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
-        // 只占方块自己这一格：模型远超 1 格，VoxelShape 一越界射线就完全命中不到
-        return Shapes.block();
+        int len = 3;
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof TrafficLightBlockEntity tbe) {
+            len = Math.max(1, tbe.getArmLength());
+        }
+        Direction d = state.getValue(FACING);
+        int f = switch (d) {
+            case EAST -> 1;
+            case SOUTH -> 2;
+            case WEST -> 3;
+            default -> 0;
+        };
+        return hitShape(f, len);
+    }
+
+    /** (朝向, 长度) → 轮廓；缓存起来，别在每帧的射线上重建 VoxelShape */
+    private static final java.util.Map<Integer, VoxelShape> SHAPES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static VoxelShape hitShape(int f, int len) {
+        int key = (f & 3) | (Math.min(len, 12) << 2);
+        return SHAPES.computeIfAbsent(key, k -> {
+            int dir = k & 3;
+            int n = k >>> 2;
+            double reach = 0.5 + n + 1.3;
+            VoxelShape pole = Shapes.box(0.28, 0.0, 0.28, 0.72, 9.0, 0.72);
+            VoxelShape arm = switch (dir) {
+                case 0 -> Shapes.box(0.5, 8.2, 0.32, reach, 8.8, 0.68);
+                case 1 -> Shapes.box(0.32, 8.2, 0.5, 0.68, 8.8, reach);
+                case 2 -> Shapes.box(1.0 - reach, 8.2, 0.32, 0.5, 8.8, 0.68);
+                default -> Shapes.box(0.32, 8.2, 1.0 - reach, 0.68, 8.8, 0.5);
+            };
+            return Shapes.or(pole, arm);
+        });
     }
 
     @Override

@@ -57,6 +57,41 @@ public class ArmEditScreen extends Screen {
     private int hoveredSlot = -1;
 
     /**
+     * 下拉里列出的所有可选部件。
+     * <p>
+     * 以后加新部件（其他标志牌、监控、倒计时…）只要往这个数组里加一项，
+     * 再把名字和图标补进 {@link #kindName} / {@link #kindIcon} 即可，交互不用再动。
+     */
+    /**
+     * 只在下拉里存在的「虚拟」选项：路名牌 + 立刻进手动编辑。
+     * <p>
+     * 不写进方块实体 —— {@link #applyKind} 会把它转成 {@code SLOT_ROADNAME} 再存。
+     * 这样选「自动」时不会弹界面，只有明确要手填才弹。
+     * <p>
+     * ⚠ 必须声明在 {@link #KINDS} <b>之前</b>：数组是 static final，引用后面声明的
+     * 常量会被判成「非法前向引用」。
+     */
+    private static final int ROADNAME_MANUAL = 900;
+
+    private static final int[] KINDS = {
+            TrafficLightBlockEntity.SLOT_EMPTY,
+            TrafficLightBlockEntity.SLOT_LIGHT_FULL,
+            TrafficLightBlockEntity.SLOT_LIGHT_LEFT,
+            TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT,
+            TrafficLightBlockEntity.SLOT_LIGHT_RIGHT,
+            TrafficLightBlockEntity.SLOT_SIGN,
+            TrafficLightBlockEntity.SLOT_ROADNAME,
+            ROADNAME_MANUAL
+    };
+    private static final int DROPDOWN_W = 112;
+    private static final int DROPDOWN_ITEM_H = 14;
+
+    /** 正在给哪一格选部件；-1 = 下拉没打开 */
+    private int menuSlot = -1;
+    private int menuLeft;
+    private int menuTop;
+
+    /**
      * 聚焦时的竖直 FOV —— 30° 长焦，比全景的 {@link CameraRig#PREVIEW_FOV}（80°）窄得多。
      * <p>
      * 聚焦 = 镜头拉远 + 视野收窄：那一格被长焦压到主体后面，背景贴平。
@@ -152,6 +187,9 @@ public class ArmEditScreen extends Screen {
      * 改长度之后格数变了也要重来一遍。
      */
     private void rebuildSlotButtons() {
+        // 按钮重建后下拉的位置就失效了，直接关掉；悬停也要重新判定（-2 哨兵）
+        menuSlot = -1;
+        hoveredSlot = -2;
         for (Button b : slotButtons) this.removeWidget(b);
         slotButtons.clear();
 
@@ -174,7 +212,7 @@ public class ArmEditScreen extends Screen {
         for (int slot = 0; slot < n; slot++) {
             final int idx = reverse ? (n - 1 - slot) : slot;
             Button b = Button.builder(Component.literal(slotSymbol(idx)),
-                            btn -> cycleSlot(idx))
+                            btn -> openMenu(idx, btn.getX(), btn.getY()))
                     .bounds(x0 + slot * (bw + gap), y, bw, 18).build();
             slotButtons.add(b);
             this.addRenderableWidget(b);
@@ -255,37 +293,87 @@ public class ArmEditScreen extends Screen {
         CameraRig.retarget(new Vec3(ex, ey, ez), yaw, pitch, DOLLY_FOV);
     }
 
-    private void cycleSlot(int i) {
+    /**
+     * 打开某一格的「部件」下拉菜单。
+     * <p>
+     * 以前是点一下循环切换，但以后部件会越来越多（红绿灯、箭头、标志牌、监控…），
+     * 循环式点起来既难找也不直观，所以改成显式列表：加新部件只要往 {@link #KINDS} 里加一项。
+     */
+    private void openMenu(int i, int btnX, int btnY) {
+        menuSlot = i;
+        int n = KINDS.length;
+        menuLeft = Math.max(4, Math.min(btnX, this.width - DROPDOWN_W - 4));
+        // 菜单往上弹，别盖住下面那排「一格」按钮
+        menuTop = Math.max(4, btnY - n * DROPDOWN_ITEM_H - 2);
+    }
+
+    /** 把某一格设成指定部件 */
+    private void applyKind(int i, int kind) {
         TrafficLightBlockEntity be = be();
         if (be == null) return;
-        int cur = be.getSlot(i);
-        int next = switch (cur) {
-            case TrafficLightBlockEntity.SLOT_EMPTY -> TrafficLightBlockEntity.SLOT_LIGHT_FULL;
-            case TrafficLightBlockEntity.SLOT_LIGHT_FULL -> TrafficLightBlockEntity.SLOT_LIGHT_LEFT;
-            case TrafficLightBlockEntity.SLOT_LIGHT_LEFT -> TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT;
-            case TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT -> TrafficLightBlockEntity.SLOT_LIGHT_RIGHT;
-            default -> TrafficLightBlockEntity.SLOT_EMPTY;
-        };
-        be.setSlot(i, next);
-        // 只更新**被点的那一格**对应的按钮：它按屏幕位置存，倒序时位置 = n-1-i
+        // 虚拟项：落成普通路名牌，另外记一个「要手动编辑」的意图
+        boolean wantManual = (kind == ROADNAME_MANUAL);
+        if (wantManual) kind = TrafficLightBlockEntity.SLOT_ROADNAME;
+        be.setSlot(i, kind);
+        // 只更新**被改的那一格**对应的按钮：它按屏幕位置存，倒序时位置 = n-1-i
         int slotPos = slotReverse ? (length - 1 - i) : i;
         if (slotPos >= 0 && slotPos < slotButtons.size()) {
             slotButtons.get(slotPos).setMessage(Component.literal(slotSymbol(i)));
         }
+        if (kind == TrafficLightBlockEntity.SLOT_ROADNAME) {
+            // ⚠ 只有「路名牌（手动）」才弹编辑界面；选「路名牌」自动版时静默挂上，
+            //   自动路名在渲染时按位置取，不需要玩家操心。
+            if (be.getRoadCn().isEmpty() && be.getRoadEn().isEmpty()
+                    && SignDataProvider.ensureLoaded()) {
+                var s = com.hzy.lupai.data.SignContent.smallAt(
+                        be.getBlockPos().getX() + 0.5, be.getBlockPos().getZ() + 0.5, be.getFacing());
+                if (s != null) {
+                    if (s.cn != null && !s.cn.isEmpty()) be.setRoadCn(s.cn);
+                    if (s.en != null && !s.en.isEmpty()) be.setRoadEn(s.en);
+                }
+                // 注入的是「自动数据」：标记为自动，复制灯杆时不搬，到新位置会重新取
+                be.setRoadManual(false);
+            }
+            if (wantManual) {
+                net.minecraft.client.Minecraft.getInstance()
+                        .setScreen(new RoadNameEditScreen(this, pos));
+            }
+        }
         // 同样只改本地，退出时统一提交
     }
 
-    /** 按钮上显示什么：空 / 全 / ← / ↑ / → */
+    /** 按钮上显示什么 */
     private String slotSymbol(int i) {
         TrafficLightBlockEntity be = be();
         int kind = be != null ? be.getSlot(i) : TrafficLightBlockEntity.SLOT_EMPTY;
+        return kindIcon(kind);
+    }
+
+    /** 部件在按钮 / 下拉上的图标 */
+    private static String kindIcon(int kind) {
         return switch (kind) {
-            case TrafficLightBlockEntity.SLOT_LIGHT_FULL -> "§f全";
+            case TrafficLightBlockEntity.SLOT_LIGHT_FULL -> "§f●";
             case TrafficLightBlockEntity.SLOT_LIGHT_LEFT -> "§e←";
             case TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT -> "§a↑";
             case TrafficLightBlockEntity.SLOT_LIGHT_RIGHT -> "§b→";
-            case TrafficLightBlockEntity.SLOT_SIGN -> "§d牌";
+            case TrafficLightBlockEntity.SLOT_SIGN -> "§d▣";
+            case TrafficLightBlockEntity.SLOT_ROADNAME -> "§b路";
+            case ROADNAME_MANUAL -> "§e✎";
             default -> "§8·";
+        };
+    }
+
+    /** 部件在下拉里显示的名字 */
+    private static String kindName(int kind) {
+        return switch (kind) {
+            case TrafficLightBlockEntity.SLOT_LIGHT_FULL -> "圆灯（三色）";
+            case TrafficLightBlockEntity.SLOT_LIGHT_LEFT -> "左转箭头";
+            case TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT -> "直行箭头";
+            case TrafficLightBlockEntity.SLOT_LIGHT_RIGHT -> "右转箭头";
+            case TrafficLightBlockEntity.SLOT_SIGN -> "违法抓拍牌";
+            case TrafficLightBlockEntity.SLOT_ROADNAME -> "路名牌（自动）";
+            case ROADNAME_MANUAL -> "路名牌（手动填）";
+            default -> "空（不挂）";
         };
     }
 
@@ -362,15 +450,21 @@ public class ArmEditScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // 悬浮某一格 → 镜头对直那一格；移开 → 回到「整根横杆」的整体取景。
         // 只在悬停目标发生变化时动相机（理由见 hoveredSlot 字段上的注释）。
-        int hs = hoveredSlotAt(mouseX, mouseY);
-        if (hs != hoveredSlot) {
-            hoveredSlot = hs;
-            if (hs >= 0) {
-                focusSlot(hs);
-            } else {
-                computeTarget();
-                if (targetEye != null) {
-                    CameraRig.retarget(targetEye, targetYaw, targetPitch);
+        // 下拉打开期间<b>完全不碰镜头</b>：保持打开那一刻的取景和 FOV。
+        // 下拉通常是"悬停在某一格上点开"的，那时镜头正以 FOV 22 对着那格看车道；
+        // 如果这里还按鼠标位置重新判定，hs 会从「某格」变成 -1，镜头直接缩回全景（FOV 80），
+        // 选部件的时候就看不清车道了。
+        if (menuSlot < 0) {
+            int hs = hoveredSlotAt(mouseX, mouseY);
+            if (hs != hoveredSlot) {
+                hoveredSlot = hs;
+                if (hs >= 0) {
+                    focusSlot(hs);
+                } else {
+                    computeTarget();
+                    if (targetEye != null) {
+                        CameraRig.retarget(targetEye, targetYaw, targetPitch);
+                    }
                 }
             }
         }
@@ -385,16 +479,70 @@ public class ArmEditScreen extends Screen {
         g.drawCenteredString(this.font,
                 "§7每 1 格可以挂一个红绿灯或交通标志 —— 初始是一条光横杆",
                 cx, 48, 0xAAAAAA);
-        g.drawCenteredString(this.font,
-                hoveredSlot >= 0
-                        ? "§e正在对直第 " + (hoveredSlot + 1) + " 格 §7—— 点一下切换挂件，移开鼠标回到全景"
-                        : "§8点下面的格子按钮切换挂件：§8· 空 → 全灯 → 左转 → 直行 → 右转"
-                                + "　§8（悬浮某一格会把镜头对直它）",
-                cx, this.height - 132, 0x808080);
-        g.drawCenteredString(this.font,
-                "§8FOV " + (int) CameraRig.PREVIEW_FOV
-                        + " · 镜头随长度实时重新取景 · Esc 退出",
-                cx, this.height - 146, 0x808080);
+        // 下拉打开时不画这两行提示：它们正好压在下拉框附近，视觉上会像「文字重叠」
+        if (menuSlot < 0) {
+            g.drawCenteredString(this.font,
+                    hoveredSlot >= 0
+                            ? "§e正在对直第 " + (hoveredSlot + 1) + " 格 §7—— 点一下打开部件列表，移开鼠标回到全景"
+                            : "§8点下面的格子按钮选部件（下拉列表）　§8悬浮某一格会把镜头对直它",
+                    cx, this.height - 132, 0x808080);
+            g.drawCenteredString(this.font,
+                    "§8FOV " + (int) CameraRig.PREVIEW_FOV
+                            + " · 镜头随长度实时重新取景 · Esc 退出",
+                    cx, this.height - 146, 0x808080);
+        }
+
+        drawMenu(g, mouseX, mouseY);
+    }
+
+    /** 部件下拉菜单：画在所有按钮之上，点外面即关闭 */
+    private void drawMenu(GuiGraphics g, int mouseX, int mouseY) {
+        if (menuSlot < 0) return;
+        int n = KINDS.length;
+        int bottom = menuTop + n * DROPDOWN_ITEM_H;
+        g.fill(menuLeft - 1, menuTop - 1, menuLeft + DROPDOWN_W + 1, bottom + 1, 0xFF000000);
+        // 底色用<b>完全不透明</b>（0xFF）：之前 0xF0 还有 6% 透光，
+        // 底下的「FOV 80」「正在对直第 N 格」会隐约透出来，看着像文字穿模。
+        g.fill(menuLeft, menuTop, menuLeft + DROPDOWN_W, bottom, 0xFF14161A);
+        g.fill(menuLeft, menuTop, menuLeft + DROPDOWN_W, menuTop + 1, 0x66FFFFFF);
+
+        TrafficLightBlockEntity tbe = be();
+        int cur = tbe == null ? TrafficLightBlockEntity.SLOT_EMPTY : tbe.getSlot(menuSlot);
+        for (int k = 0; k < n; k++) {
+            int kind = KINDS[k];
+            int y = menuTop + k * DROPDOWN_ITEM_H;
+            boolean sel = kind == cur;
+            boolean hover = mouseX >= menuLeft && mouseX < menuLeft + DROPDOWN_W
+                    && mouseY >= y && mouseY < y + DROPDOWN_ITEM_H;
+            if (sel) {
+                g.fill(menuLeft, y, menuLeft + DROPDOWN_W, y + DROPDOWN_ITEM_H - 1, 0xFF3A5FA8);
+            } else if (hover) {
+                g.fill(menuLeft, y, menuLeft + DROPDOWN_W, y + DROPDOWN_ITEM_H - 1, 0x33FFFFFF);
+            }
+            g.drawString(this.font, kindIcon(kind) + " " + kindName(kind),
+                    menuLeft + 4, y + 3, sel ? 0xFFFF80 : 0xFFFFFF);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        // 下拉开着时优先吃点击：点在项上就是选中，点别处就关掉（不吃这次点击，避免误触下面的按钮）
+        if (menuSlot >= 0) {
+            int n = KINDS.length;
+            if (mx >= menuLeft && mx < menuLeft + DROPDOWN_W
+                    && my >= menuTop && my < menuTop + n * DROPDOWN_ITEM_H) {
+                int k = (int) ((my - menuTop) / DROPDOWN_ITEM_H);
+                if (k >= 0 && k < n) applyKind(menuSlot, KINDS[k]);
+            }
+            menuSlot = -1;
+            // 让下一帧强制重新判定悬停（-2 是哨兵，正常只可能是 -1 或 >=0）：
+            //   · 鼠标已经离开槽位按钮 → 回「整根横杆」的全景取景（FOV 80）
+            //   · 鼠标还压在同一个按钮上 → 保持那一格的长焦特写
+            // 不加这句的话，下拉期间 hoveredSlot 是冻结的，万一和接下来算出的值相同就不动镜头了。
+            hoveredSlot = -2;
+            return true;
+        }
+        return super.mouseClicked(mx, my, button);
     }
 
     /** 不暂停世界：暂停会停 tick，镜头缓动一顿一顿的 */
@@ -409,6 +557,15 @@ public class ArmEditScreen extends Screen {
         //   横杆长度 + 每一格挂什么 + 这次的镜头位姿（下次打开同一个杆直接回到这里）
         TrafficLightBlockEntity tbe = be();
         if (tbe != null) {
+            // ⚠ 提交前先用方块实体的实际长度校正 length：这个字段只在首次 init() 时读过一次，
+            //   之后服务端 sync 或别的途径改了 armLength，这里就是过期值 ——
+            //   拿过期值 setArmLength() 会把 slots 当场截断，再提交上去就是「杆上的东西全没了」。
+            int actual = tbe.getArmLength();
+            if (actual != length) {
+                com.hzy.lupai.Lupai.LOG.warn(
+                        "[lupai] 编辑界面长度({})与方块实体({})不一致，以方块实体为准", length, actual);
+                length = actual;
+            }
             tbe.setArmLength(length);
             int[] slots = new int[length];
             for (int i = 0; i < length; i++) slots[i] = tbe.getSlot(i);
