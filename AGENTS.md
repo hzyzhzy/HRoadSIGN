@@ -405,3 +405,25 @@ C:\minecraftje\.minecraft\versions\HZYMTR\mods\lupai-0.1.0.jar
   大路牌依赖它们，改了会回归
 - `pole.obj` / `light_body.obj` 的模型尺寸常量（`ARM_Y`、`PoleRadius` 等）
   和 `TrafficLightBlockEntity` 里的几何常量是配套的，改一边要同步另一边
+
+---
+
+## 📜 许可（代码 / 资源分离）
+
+**这是对整个工程有约束力的一节，改代码或加资源之前先读。**
+
+| 部分 | 许可 | 文件 |
+|---|---|---|
+| **代码**：`*.java`、`build.gradle`、`settings.gradle`、`gradle.properties`、`*.md`、脚本 | **AGPL-3.0** | `LICENSE` |
+| **视觉 / 音频 / 美术资源**：`*.png`、`*.obj`、`*.mtl`、`*.json`（models/blockstates）、`*.ttf`、`*.ogg`、`*.wav`、截图与渲染图 | **ARR（All Rights Reserved）** | `LICENSE-ASSETS.md` |
+
+**规矩**：
+
+1. **新增文件先归属**：`.java` 等代码走 AGPL；`.png/.obj/.mtl/.ttf/.ogg` 等资源走 ARR。不确定时按"资源 ARR"处理更安全。
+2. **不要因为 AGPL 就把资源当开源**：AGPL 只覆盖代码。资源虽然随仓库公开（源码可读义务），但**不授权**再分发、修改、商用、提取另用、训练模型。
+3. **整合包收录**：未修改的官方 jar 整体收录允许；从中提取资源另作他用不允许。
+4. **修改 `gradle.properties` 的 `mod_license`** 时，保持 `AGPL-3.0`（这是 mods.toml / fabric.mod.json 里的代码许可声明）。
+5. 想放松资源许可（比如换成 CC-BY）必须由作者本人决定，agent 不得擅自改。
+
+- AGPL-3.0 全文：仓库根 `LICENSE`（34 KB，来自 gnu.org）
+- 资源 ARR 说明：仓库根 `LICENSE-ASSETS.md`

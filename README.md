@@ -148,4 +148,13 @@ src/main/resources/assets/lupai/
 
 ## 九、许可
 
-个人项目，未附许可协议。引用其中的模型 / 贴图请先问一声。
+本项目采用**代码 / 资源分离**的双许可：
+
+| 部分 | 许可 | 说明 |
+|---|---|---|
+| **代码**（`.java`、Gradle 脚本、文档等） | **AGPL-3.0** | GNU Affero General Public License v3.0，全文见 [`LICENSE`](LICENSE) |
+| **视觉 / 音频 / 美术资源**（贴图、模型、方块状态、字体、截图等） | **ARR（All Rights Reserved）** | 保留所有权利，见 [`LICENSE-ASSETS.md`](LICENSE-ASSETS.md) |
+
+- 想二次开发代码 → 遵守 AGPL-3.0（包括通过网络提供服务时公开修改后源码的义务）。
+- 想使用贴图 / 模型 / 字体 → 需要作者书面许可；未经许可不得提取、修改、再分发或商用。
+- 整合包整体收录**未修改的官方 jar** 是允许的。
