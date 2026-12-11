@@ -4,6 +4,7 @@ import com.hzy.lupai.Lupai;
 import com.hzy.lupai.block.SignBlock;
 import com.hzy.lupai.block.SignBlockEntity;
 import com.hzy.lupai.cache.SignCache;
+import com.hzy.lupai.data.SignContent;
 import com.hzy.lupai.render.ObjModel;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -192,7 +193,19 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 + "|f" + be.getFontFamily()
                 // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
                 // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
-                + "|i" + System.identityHashCode(be);
+                + "|i" + System.identityHashCode(be)
+                // ⚠⚠ <b>逻辑版本必须进签名。</b>sig 里前面那几项（路名/cacheKey/朝向…）
+                //   在「取数逻辑改了但 BE 内容还没更新」时是<b>完全不变</b>的，
+                //   于是 sig 命中、LOC 里还是旧贴图，bigTexture() 本次会话一次都不会再调 ——
+                //   表现就是「改了逻辑、重启进游戏，牌面一个像素都没变」。
+                //   加上版本号后，换代即重画。
+                //
+                // ⚠ 这里用 BUILD_VER（代码版本）而不是 cacheTag()（含 dataRev）：
+                //   玩家改一个路名会让 dataRev+1，若 sig 跟着变，<b>视野里每一块牌</b>
+                //   都要重新走 bigTexture → 重绘 2268×1513 → 重新上传 GPU —— 那正是
+                //   「改完路名又卡一次」的来源。改名只需要让<b>被波及的那几块</b>重画，
+                //   而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
+                + "|v" + SignContent.BUILD_VER;
         net.minecraft.core.BlockPos bp = be.getBlockPos();
         ResourceLocation loc = null;
         if (sig.equals(SIG.get(bp))) {

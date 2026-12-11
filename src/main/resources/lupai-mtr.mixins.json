@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.hzy.lupai.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "TrainServerSignalMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

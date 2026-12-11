@@ -29,6 +29,11 @@ import java.util.Map;
  */
 public final class RoadNet {
 
+    /** 判定「同一层」的高度容差（格）：高架 / 地面 / 地下道分属不同层，层间差 6 格以上 */
+    public static final double LEVEL_TOL = 5.0;
+    /** 两条候选路段的距离差在这个范围内，视为「同一梯队」，此时按层优先而不是按距离 */
+    public static final double LEVEL_TIE_DIST = 15.0;
+
     public static final class Node {
         public final int id;
         public final double x, y, z;
@@ -157,6 +162,23 @@ public final class RoadNet {
                 if ((wantAxis == 1) != ns) continue;
             }
             double d = distToSeg(x, z, a.x, a.z, b.x, b.z);
+            if (d >= maxDist) continue;
+            if (best == null) {
+                best = s; bestD = d;
+                continue;
+            }
+            // ⚠ 只在<b>距离相近</b>时才按层优先，不能无条件压距离：
+            //   实测「G1 首都高速 y=137 距 92 格 / 雨花大道 y=89 距 93 格」这种要选地面（层低、距离几乎一样）；
+            //   但如果每次都比层，就会把「旁边 8 格的御坂路」换成「20 格外更低层的别的路」——
+            //   路名直接跳走，连路名牌的彩蛋（靠路名匹配）都会失效。
+            //   规则：差距在 LEVEL_TIE_DIST 以内视为同一梯队 → 比层；否则仍然比距离。
+            if (Math.abs(d - bestD) <= LEVEL_TIE_DIST) {
+                if (s.y < best.y - LEVEL_TOL) {
+                    best = s; bestD = d;
+                    continue;
+                }
+                if (s.y > best.y + LEVEL_TOL) continue;
+            }
             if (d < bestD) {
                 bestD = d;
                 best = s;

@@ -231,7 +231,9 @@ public final class LargeSignPainter {
      */
     public Rectangle2D drawBlock(Graphics2D g, String cn, String en, Slot s, Color color,
                                  double trackingCn, double trackingEn, double maxW) {
-        if (cn == null || cn.isEmpty()) return null;
+        // ⚠ 单行槽位（cross 菱形 / bottom 白条 / *_dist）没有中文字号 cnPt，进这里一定画成
+        //   0×0 空轮廓 —— 直接拒绝，交给 paint() 的单行分支（用 sizePt）。
+        if (cn == null || cn.isEmpty() || s.cnPt <= 0) return null;
         double cs = s.cnPt * PT;
         double[] fitCn = fit(cn, cs, maxW, trackingCn);  // 先压宽，压不动才缩字号
         cs = fitCn[0];
@@ -424,7 +426,10 @@ public final class LargeSignPainter {
                 drawLine(g, cnPart, lay[0], yCn, cnSize, s.color, 0.02, false);
                 continue;
             }
-            if (t.en != null) {
+            // ⚠ 必须同时看槽位有没有中文行字号：只有 sizePt 的单行槽位（cross / bottom / *_dist）
+            //   被上游塞了 en 时，drawBlock 会用 cnPt=0 的字号画成空轮廓（不报错、不崩溃），
+            //   表现就是「这个槽位不显示了」。
+            if (t.en != null && s.cnPt > 0) {
                 drawBlock(g, t.cn, t.en, s, s.color, 0.07, 0.02);
             } else {
                 // 单行（距离 / 中央标签）—— 超宽压窄字形，左对齐的不动左边界

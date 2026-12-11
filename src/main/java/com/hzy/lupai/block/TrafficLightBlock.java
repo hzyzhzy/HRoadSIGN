@@ -116,11 +116,29 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                  InteractionHand hand, BlockHitResult hit) {
+        // ⚠⚠ 灯杆复制工具必须先在这里「让路」，否则它永远用不了 —— 这就是「完全用不了」的根因。
+        //   1.20.1 服务端 ServerPlayerGameMode.useItemOn 的顺序（反编译实测）是：
+        //   <b>非潜行时先调 blockstate.use(...)，只要它 consumesAction() 就立刻 return</b>，
+        //   根本走不到后面的 stack.useOn(...)。
+        //   而本方法「手持的不是扳手」那条分支返回的 sidedSuccess(false) 正好是 CONSUME
+        //   （consumesAction()==true）—— 于是复制工具的 useOn 一次都不会被调用：
+        //   右键灯杆只弹「交通信号杆 横杆长度 9 格」，既不复制、也放不下去，
+        //   玩家看到的就是「这个工具完全用不了」。
+        //   复制工具刻意没有实现 ISignTool（那个接口是给路牌用的），所以下面的 holdsTool
+        //   判定拦不住它；必须在最前面单独识别，返回 PASS 把这一下右键完整交回给物品自己处理。
+        //   注意客户端与服务端都要让路：客户端只做预测回放，两边结果一致才不会闪一下又回滚。
+        ItemStack held = player.getItemInHand(hand);
+        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem) {
+            com.hzy.lupai.Lupai.LOG.info("[copier] 灯杆 use() 让路 → side={} pos={} player={}",
+                    level.isClientSide ? "client" : "server", pos.toShortString(),
+                    player.getName().getString());
+            return InteractionResult.PASS;
+        }
+
         BlockEntity be = level.getBlockEntity(pos);
         TrafficLightBlockEntity tbe = (be instanceof TrafficLightBlockEntity t) ? t : null;
         if (tbe == null) return InteractionResult.PASS;
 
-        ItemStack held = player.getItemInHand(hand);
         boolean holdsTool = held.getItem() instanceof ISignTool || SignBlock.isMtrTool(held);
 
         if (!holdsTool) {

@@ -171,12 +171,19 @@ public final class TrafficLightLodRenderer {
                     96, 100, 108, 255);
             // 灯箱：只画真挂了灯的那几格 —— 和完整模型保持一致，
             // 否则空横杆在远处看着有灯、走近却是光杆（"幽灵"）。
-            int[] rgb = signalRgb(gameTime, e.facing() == 0 || e.facing() == 2);
+            int[] rgb = signalRgb(gameTime, e.x() + 0.5, e.z() + 0.5,
+                    e.facing() == 0 || e.facing() == 2);
             for (int i = 0; i < e.len(); i++) {
                 int kind = e.slotKind(i);
                 if (kind == 0) continue;
                 float cx = -(1.5f + i);
+                // ⚠ 灯箱<b>外壳是黑的</b>，信号色只出现在正面那一小块灯面上。
+                //   以前整个箱子都刷成信号色（红灯时整块红），远处看就像一排红盒子 ——
+                //   真实灯箱是深色外壳 + 一点亮着的灯面。
                 box(m, vc, cx - 0.35f, 8.5f - 0.55f, 0.20f, cx + 0.35f, 8.5f + 0.55f, 0.75f,
+                        26, 28, 31, 255);
+                // 灯面：稍微凸出一点，避免和外壳共面闪烁
+                box(m, vc, cx - 0.22f, 8.5f - 0.22f, 0.75f, cx + 0.22f, 8.5f + 0.22f, 0.79f,
                         rgb[0], rgb[1], rgb[2], 255);
             }
             pose.popPose();
@@ -191,7 +198,15 @@ public final class TrafficLightLodRenderer {
      * <p>
      * 粗模不区分左转/直行（远景看不出车道），一律按直行相位上色。
      */
-    private static int[] signalRgb(long gameTime, boolean northSouth) {
+    private static int[] signalRgb(long gameTime, double x, double z, boolean northSouth) {
+        // 装了黑山车流就跟随它的放行相位，保证远景粗模和实际车流一致
+        int tp = com.hzy.lupai.client.traffic.TrafficPulseSignals.resolve(x, z, northSouth, gameTime);
+        if (tp >= 0) {
+            return tp == 0 ? new int[]{110, 255, 160}
+                    : tp == 1 ? new int[]{255, 232, 120}
+                    : new int[]{255, 96, 72};
+        }
+
         long sec = Math.floorMod(gameTime / 20L, (long) TrafficLightBlockEntity.CYCLE_SECONDS);
         long tg = TrafficLightBlockEntity.THROUGH_GREEN;
         long lg = TrafficLightBlockEntity.LEFT_GREEN;

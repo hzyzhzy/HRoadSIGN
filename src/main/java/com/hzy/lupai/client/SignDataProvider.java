@@ -94,18 +94,7 @@ public final class SignDataProvider {
 
     private static void ensureAssets() {
         if (smallPainter != null) return;
-        Font font;
-        try (InputStream fin = SignDataProvider.class.getResourceAsStream("/assets/lupai/font/sign.ttf")) {
-            if (fin != null) {
-                font = Font.createFont(Font.TRUETYPE_FONT, fin);
-            } else {
-                Lupai.LOG.error("字体缺失，回退系统字体");
-                font = new Font("SansSerif", Font.PLAIN, 64);
-            }
-        } catch (Exception e) {
-            Lupai.LOG.error("加载字体失败，回退系统字体", e);
-            font = new Font("SansSerif", Font.PLAIN, 64);
-        }
+        Font font = loadBuiltinFont();
         builtinFont = font;
         smallPainter = new SmallSignPainter(font, font);
         bigPainter = new LargeSignPainter(font);
@@ -114,20 +103,128 @@ public final class SignDataProvider {
         bigBase = readRes("/assets/lupai/textures/sign/big_base.png");
     }
 
+    /**
+     * 内置字体加载：先解压到 {@code config/lupai/fonts/sign.ttf}，再<b>按 File</b> 加载。
+     * <p>
+     * ⚠ <b>绝对不能用 {@code Font.createFont(int, InputStream)}</b>：JDK 的实现会把这个流
+     * 整个复制到系统临时目录（{@code %TEMP%\+~JF*.tmp}），本机实测 1.20.1 Forge 每启动一次
+     * 就多一个 <b>2,093,036 B</b> 的文件 —— 和 {@code assets/lupai/font/sign.ttf} 的字节数
+     * 一模一样。客户端被强杀时 JVM 来不及清，会堆成 GB 级垃圾（历史峰值 12 GB / 45 GB）。
+     * 改成 {@code createFont(int, File)} 后不产生任何临时文件。
+     * <p>
+     * 解压只在文件不存在或长度为 0 时做（幂等），所以正常情况每个玩家只会写一次。
+     */
+    private static Font loadBuiltinFont() {
+        java.nio.file.Path fontFile = FMLPaths.CONFIGDIR.get()
+                .resolve("lupai").resolve("fonts").resolve("sign.ttf");
+        try {
+            boolean ok = java.nio.file.Files.exists(fontFile) && java.nio.file.Files.size(fontFile) > 0;
+            if (!ok) {
+                java.nio.file.Files.createDirectories(fontFile.getParent());
+                try (InputStream in = SignDataProvider.class.getResourceAsStream(FONT_RES)) {
+                    if (in != null) {
+                        java.nio.file.Files.copy(in, fontFile,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        ok = java.nio.file.Files.exists(fontFile)
+                                && java.nio.file.Files.size(fontFile) > 0;
+                    }
+                }
+            }
+            if (ok) {
+                return Font.createFont(Font.TRUETYPE_FONT, fontFile.toFile());
+            }
+            Lupai.LOG.error("字体缺失（{} 解压失败），回退系统字体", FONT_RES);
+        } catch (Exception e) {
+            Lupai.LOG.error("加载内置字体失败，回退系统字体", e);
+        }
+        return new Font("SansSerif", Font.PLAIN, 64);
+    }
+
+    /** 内置字体在 jar 里的路径 */
+    private static final String FONT_RES = "/assets/lupai/font/sign.ttf";
+
     // ---------------------------------------------------------------- 数据
 
-    /** 客户端侧的数据目录候选（单人存档 + 全局） */
+    /**
+     * 客户端侧的路面探针（沥青定层）。
+     * <p>
+     * ⚠ 必须是<b>唯一静态实例</b>：{@code SignContent} 用它判断「探针是否已装」，
+     * 每次都 new 会导致反复重载整个路网。
+     * <p>
+     * ⚠ {@code SignContent} 只认第一个设置它的探针（单人游戏里服务端通常先设），
+     * 所以这里只是「服务端没设时的兜底」。
+     */
+    private static final JunctionFinder.SurfaceProbe CLIENT_PROBE = new JunctionFinder.SurfaceProbe() {
+        @Override
+        public boolean usable() {
+            return net.minecraft.client.Minecraft.getInstance().level != null;
+        }
+
+        @Override
+        public double roadY(int x, int z, double refY, int radius) {
+            var lv = net.minecraft.client.Minecraft.getInstance().level;
+            // ⚠ 和 groundY 用<b>同一个</b>函数：路口高度用的是 lowestLevel（地面那层），
+            //   牌子如果按「离牌子最近那层」取，多层沥青立交上两边会差几十格，
+            //   SIGN_LEVEL_TOL=25 一挡就筛空。语义统一成「路名牌认最下层」。
+            return lv == null ? Double.NaN
+                    : com.hzy.lupai.data.AsphaltProbe.nearestLevel(lv, x, z, refY, 128, radius);
+        }
+
+        @Override
+        public double groundY(int x, int z, double refY, int radius) {
+            var lv = net.minecraft.client.Minecraft.getInstance().level;
+            return lv == null ? Double.NaN
+                    : com.hzy.lupai.data.AsphaltProbe.lowestLevel(lv, x, z, refY, 128, radius);
+        }
+    };
+
+    /**
+     * 客户端侧的数据目录候选（单人存档 + 全局）。
+     * <p>
+     * ⚠⚠ <b>全局节流 1 秒。</b>这个方法是<b>渲染线程每帧</b>被调用的（小牌贴图
+     * {@code smallTexture}、大牌 {@code bigTexture} 都走它），而它内部要做
+     * {@code collectDataRoots} + {@code findDataFile}（两趟 Files.walk）。
+     * 实测「点小牌就卡」就是这么来的：一个路口四五块小牌，每帧几十趟目录遍历。
+     * <p>
+     * 节流期间直接返回「当前是否就绪」，语义不变（调用方只关心能不能取数据）。
+     */
     public static boolean ensureLoaded() {
+        // 1 秒内只真正检查一次文件；其余调用直接给就绪状态
+        if (!SignContent.probeGate()) return SignContent.isReady();
         List<Path> roots = new ArrayList<>();
+        String worldKey = null;
         try {
-            var sp = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
+            var mc = net.minecraft.client.Minecraft.getInstance();
+            var sp = mc.getSingleplayerServer();
             if (sp != null) {
-                roots.add(sp.getWorldPath(LevelResource.ROOT).resolve("config").resolve("howtogo"));
+                Path root = sp.getWorldPath(LevelResource.ROOT);
+                roots.add(root.resolve("config").resolve("howtogo"));
+                // ⚠ 不能用 root.getFileName()：单人世界里 getWorldPath(ROOT) 可能返回 "."
+                //   （存档就在游戏目录下时），getFileName() 于是得到 "."，worldKey 变成 "sp_."，
+                //   永远匹配不上，一直在「回退到最新一份」——实测日志里刷了几百条这个警告。
+                //   存档名要用 getWorldData().getLevelName()，它就是 howtogo 里 .world 写的东西。
+                String levelName = null;
+                try {
+                    levelName = sp.getWorldData().getLevelName();
+                } catch (Throwable ignored) {
+                }
+                if (levelName != null && !levelName.isEmpty()) {
+                    worldKey = "sp_" + levelName;
+                } else {
+                    worldKey = "sp_" + root.getFileName();
+                }
+            } else if (mc.getCurrentServer() != null) {
+                String ip = mc.getCurrentServer().ip;
+                int colon = ip.indexOf(':');
+                if (colon > 0) ip = ip.substring(0, colon);
+                worldKey = "mp_" + ip;
             }
         } catch (Throwable ignored) {
         }
         roots.add(FMLPaths.GAMEDIR.get().resolve("config").resolve("howtogo"));
-        return SignContent.ensureLoaded(roots);
+        // 服务端没设探针时（比如专用服务器路径没走到）由客户端兜底，避免一直按牌子 y 判层
+        SignContent.setSurfaceProbe(CLIENT_PROBE);
+        return SignContent.ensureLoaded(roots, worldKey);
     }
 
     // ------------------------------------------------------------ 贴图生成
@@ -140,7 +237,13 @@ public final class SignDataProvider {
         int facing = be.getFacing();
         String cn = be.getRoadName();
         String en = be.getRoadEn();
-        // 东西向（0/2）用 ew 模板，南北向用 ns 模板
+        // ⚠⚠ <b>布局由「牌子的物理朝向」决定，不能由「路的走向」决定。</b>
+        //   牌面左/右对应世界哪个方向，只取决于你从哪边看这块牌：
+        //     朝南北的牌 → 牌面左右是<b>东西</b> → 用 ew 模板
+        //     朝东西的牌 → 牌面左右是<b>南北</b> → 用 ns 模板
+        //   上一版改成「跟着路的走向」，结果朝南的牌被画成南北布局，
+        //   你从北往南看时「左边是东」却被印上「◄北」，方向就反了。
+        //   路名仍然由 smallAt(..., facing) 按朝向筛选，两者本来就该一致。
         boolean eastWest = (facing == 0 || facing == 2);
 
         if (cn == null || cn.isEmpty()) {
@@ -202,7 +305,7 @@ public final class SignDataProvider {
         }
 
         // 版本低于当前逻辑（旧存档/旧 jar 放的牌）→ 忽略 BE 里的旧内容，按新逻辑本地重算
-        JunctionFinder.Panel p = be.getBuildVer() >= SignContent.BUILD_VER
+        JunctionFinder.Panel p = be.getBuildVer() >= SignContent.cacheTag()
                 ? SignContent.decode(be.getLayoutJson()) : null;
         if (p == null) {
             // 没有路网数据 / 这块牌的位置不在任何路口 —— 用空模板（底图 + 方向字）画，
@@ -211,8 +314,31 @@ public final class SignDataProvider {
             double x = be.getBlockPos().getX() + 0.5;
             double z = be.getBlockPos().getZ() + 0.5;
             // 牌面朝哪个方向 = 来车在往反方向行驶，所以取「来车行驶方向」那一面
-            p = SignContent.bigAt(x, z, Math.floorMod(be.getFacing() + 2, 4));
-            if (p == null) return emptyBigTexture(be, theme);
+            // ⚠ 层判据用<b>探到的沥青层</b>，不用牌子自己的 y ——
+            //   路网里的 segment.y 不是世界高度（见 AsphaltProbe 的类注释）。
+            //   ⚠ 和服务端保持完全一致：同一个函数（lowestLevel）+ 同样的扫描深度 128。
+            //     以前这里是 nearestLevel + 48，两边的层语义和窗口都不一样，
+            //     多层沥青或牌子挂得高时会得出不同的 y，牌面和路口就永远对不上。
+            double roadY = com.hzy.lupai.data.AsphaltProbe.nearestLevel(
+                    net.minecraft.client.Minecraft.getInstance().level,
+                    be.getBlockPos().getX(), be.getBlockPos().getZ(),
+                    be.getBlockPos().getY(), 128, 10);
+            p = SignContent.bigAt(x, z, Math.floorMod(be.getFacing() + 2, 4),
+                    Double.isNaN(roadY) ? be.getBlockPos().getY() : roadY);
+            if (p == null) {
+                com.hzy.lupai.Lupai.LOG.info(
+                        "[lupai] 大牌无数据 pos={} facing={} want={} 路口数={}",
+                        be.getBlockPos(), be.getFacing(),
+                        SignContent.DIR_CN[Math.floorMod(be.getFacing() + 2, 4)],
+                        SignContent.junctionCount());
+                return emptyBigTexture(be, theme);
+            }
+            com.hzy.lupai.Lupai.LOG.info(
+                    "[lupai] 大牌数据 pos={} facing={} 本路={} 菱形={} 前方={} 左={} 右={}",
+                    be.getBlockPos(), be.getFacing(), p.current, p.cross,
+                    p.ahead.isEmpty() ? "(空)" : p.ahead.get(0).name + "/" + p.ahead.get(0).dist,
+                    p.left.isEmpty() ? "(空)" : p.left.get(0).name,
+                    p.right.isEmpty() ? "(空)" : p.right.get(0).name);
         }
 
         final JunctionFinder.Panel panel = p;
@@ -224,14 +350,15 @@ public final class SignDataProvider {
         texts.add(new LargeSignPainter.Text("north",
                 SignContent.DIR_CN[dirIdx] + " " + SignContent.DIR_EN[dirIdx], null));
 
-        // 顶部主路名：**下一个路口**相交的路名（ahead[0]）
+        // 顶部主路名：**下一个路口**相交的路名（ahead[0]）+ 距离
+        // ⚠ 没有前方路口时**不要**回退到 cross：菱形那一格已经在显示 cross 了，
+        //   回退会让牌面上同一个路名印两次，而且 cross 本来就没有距离可写
+        //   （只有 ahead 的 Hit 带距离），看起来就是「顶部写了路名但不写距离」。
         if (!panel.ahead.isEmpty()) {
             JunctionFinder.Hit h0 = panel.ahead.get(0);
             texts.add(new LargeSignPainter.Text("top_name", h0.name, SignContent.en(h0.name)));
             texts.add(new LargeSignPainter.Text("top_dist",
-                    "(" + fmtDist(h0.dist) + "m)", null));
-        } else {
-            texts.add(new LargeSignPainter.Text("top_name", panel.cross, SignContent.en(panel.cross)));
+                    "(" + fmtDist(h0.dist) + ")", null));
         }
 
         // 中间菱形：当前路口交汇（横穿）的那条路。JunctionFinder 第 347 行已用 sameRoad
@@ -244,7 +371,7 @@ public final class SignDataProvider {
             JunctionFinder.Hit l0 = panel.left.get(0);
             texts.add(new LargeSignPainter.Text("left_name", l0.name, SignContent.en(l0.name)));
             texts.add(new LargeSignPainter.Text("left_dist",
-                    "(" + fmtDist(l0.dist) + "m)", null));
+                    "(" + fmtDist(l0.dist) + ")", null));
         }
 
         // 右侧：右转之后第一个交叉的路名
@@ -252,7 +379,7 @@ public final class SignDataProvider {
             JunctionFinder.Hit r0 = panel.right.get(0);
             texts.add(new LargeSignPainter.Text("right_name", r0.name, SignContent.en(r0.name)));
             texts.add(new LargeSignPainter.Text("right_dist",
-                    "(" + fmtDist(r0.dist) + "m)", null));
+                    "(" + fmtDist(r0.dist) + ")", null));
         }
 
         // 底部白条：下下一个 + 下下下一个路口（ahead[1]、ahead[2]）
@@ -260,7 +387,7 @@ public final class SignDataProvider {
         for (int i = 1; i <= 2 && i < panel.ahead.size(); i++) {
             JunctionFinder.Hit h = panel.ahead.get(i);
             if (sb.length() > 0) sb.append(' ');
-            sb.append(h.name).append(' ').append(fmtDist(h.dist)).append('m');
+            sb.append(h.name).append(' ').append(fmtDist(h.dist));
         }
         if (sb.length() > 0) {
             texts.add(new LargeSignPainter.Text("bottom", sb.toString(), null));
@@ -273,7 +400,16 @@ public final class SignDataProvider {
         if (bp == null) return null;
         // LAYOUT 版本号进 key：改了版面/槽位必须换代，否则会命中旧缓存图，看到的永远是老布局
         // 字体也进 key：换字体同样必须换代，不然牌子纹理会一直是旧字体的
-        String key = "big|L24|" + theme + "|" + panel.current + "|" + panel.cross
+        //
+        // ⚠⚠ 这里<b>只能放 BUILD_VER（代码版本），不能放 cacheTag()（含 dataRev 数据版本）</b>。
+        //   原因：玩家改一个路名 → dataRev+1 → cacheTag 变 → 若 key 用了 cacheTag，
+        //   则<b>全世界每一块牌</b>的贴图缓存 key 同时失效 ⇒ 全部重绘 2268×1513 + 重新上传 GPU，
+        //   这就是「改完路名又卡了一次」的直接放大器（实测 fastmovelow record 到改名后
+        //   max=378.6ms、尖峰 177.1ms）。
+        //   而「内容有没有变」其实已经由 key 里的 panel.current / panel.cross / ahead / left / right
+        //   完整表达：只有被改名波及的那几块牌，paint 出来的内容才不同、key 才会变。
+        //   BUILD_VER 保留在 key 里，是为了「我们改了绘制代码但内容没变」时也能换代重画。
+        String key = "big|L" + SignContent.BUILD_VER + "|" + theme + "|" + panel.current + "|" + panel.cross
                 + "|" + panel.heading + "|" + fmtDist(panel.junctionDist)
                 + "|" + describe(panel.ahead)
                 + "|" + describe(panel.left) + "|" + describe(panel.right)
@@ -301,7 +437,7 @@ public final class SignDataProvider {
                 SignContent.DIR_CN[dirIdx] + " " + SignContent.DIR_EN[dirIdx], null));
 
         final List<LargeSignPainter.Text> finalTexts = applyCustomText(be, texts);
-        String key = "big|EMPTY2|" + theme + "|" + facing
+        String key = "big|EMPTY" + SignContent.BUILD_VER + "|" + theme + "|" + facing
                 + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
                 + "|f" + be.getFontFamily();
         return SignCache.getOrCreate(be.getBlockPos(), key, () -> bp.paint(bigBase, finalTexts));
@@ -371,15 +507,23 @@ public final class SignDataProvider {
             // 想单独指定英文行就写成「中文|English」（竖线分隔，两个都能随便写）。
             String raw = (over == null || over.isEmpty()) ? t.cn : over;
             boolean hasBar = raw != null && raw.indexOf('|') >= 0;
-            String en = t.en;
-            if (!hasBar && hasChinese(raw)) {
+            // ⚠⚠ 只有「双行槽位」（cnPt > 0：top_name / left_name / right_name）才有英文行的字号。
+            //   单行槽位（cross 菱形 / bottom 白条 / *_dist，cnPt == 0、只有 sizePt）一旦被塞上
+            //   非 null 的 en，LargeSignPainter.paint() 就会走 drawBlock()，而 drawBlock 用的是
+            //   cnPt(=0) 号字 —— JDK17 实测 deriveFont(0f) 不报错，但 getGlyphOutline 返回
+            //   0×0 空轮廓，牌面上就是「这一块什么都不显示」（用户报的菱形/白条消失）。
+            //   所以这里按槽位<b>自身的属性</b>决定要不要 en，而不是「有没有中文」。
+            LargeSignPainter.Slot slot = LargeSignPainter.SLOTS.get(t.slot);
+            boolean twoLine = slot != null && slot.cnPt > 0;
+            String en = twoLine ? t.en : null;
+            if (twoLine && !hasBar && hasChinese(raw)) {
                 // 没写竖线但输入了中文：英文行按新中文重新转写
                 en = com.hzy.lupai.data.SignContent.en(raw);
                 // 只有「没写竖线」时旧的 xxx_en 才允许兜底
                 if (overEn != null && !overEn.isEmpty()) en = overEn;
             }
             String[] se = splitPipe(raw, en);
-            out.add(new LargeSignPainter.Text(t.slot, se[0], se[1]));
+            out.add(new LargeSignPainter.Text(t.slot, se[0], en == null ? null : se[1]));
         }
         for (java.util.Map.Entry<String, String> e : ct.entrySet()) {
             if (used.contains(e.getKey()) || e.getValue() == null || e.getValue().isEmpty()) continue;
@@ -444,8 +588,18 @@ public final class SignDataProvider {
         return Math.max(10, v);
     }
 
+    /**
+     * 距离文本，<b>自带单位</b>：1000 以内给「350m」，1000 以上给「2.0km」/「12km」。
+     * <p>
+     * ⚠ 以前这里只返回数字、由调用方再拼 "m"，所以 2000m 永远显示成 2000m，
+     * 再远也不会变成 km。
+     */
     private static String fmtDist(int m) {
-        return String.valueOf(roundDist(m));
+        int v = roundDist(m);
+        if (v < 1000) return v + "m";
+        float km = v / 1000.0f;
+        if (Math.abs(km - Math.round(km)) < 0.05f) return Math.round(km) + "km";
+        return String.format("%.1fkm", km);
     }
 
     private static String describe(List<JunctionFinder.Hit> hits) {

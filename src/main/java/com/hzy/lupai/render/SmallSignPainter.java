@@ -346,18 +346,41 @@ public final class SmallSignPainter {
      * @param name2    背面路名（朝向反方向的那块牌）；两块牌内容本来就不同
      * @param en2      背面英文
      */
+    /**
+     * 模板分析结果缓存（底色 + 面板矩形）。
+     * <p>
+     * ⚠⚠ <b>这是「第一次放牌很慢」的大头之一。</b>
+     *   {@code detectBase} / {@code findPanels} 每次都要把 2048×2048 ≈ <b>419 万像素</b>
+     *   逐像素扫一遍（找底色、找牌面矩形），比写盘还慢。
+     *   而模板是固定的几张图（small_ew / small_ns / big_base），分析结果永不变化 ——
+     *   按<b>图片实例</b>缓存一次即可（IdentityHashMap，同一张模板只算一次）。
+     */
+    private static final java.util.Map<BufferedImage, Object[]> TEMPLATE_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
     public BufferedImage generate(BufferedImage template, String name, String en,
                                   String name2, String en2) {
-        Color base = detectBase(template);
-        if (base == null) throw new IllegalStateException("检测不到牌面底色");
+        Object[] cached = TEMPLATE_CACHE.get(template);
+        Color base;
+        List<int[]> panels;
+        if (cached != null) {
+            base = (Color) cached[0];
+            @SuppressWarnings("unchecked")
+            List<int[]> p2 = (List<int[]>) cached[1];
+            panels = p2;
+        } else {
+            base = detectBase(template);
+            if (base == null) throw new IllegalStateException("检测不到牌面底色");
+            panels = findPanels(template, base);
+            if (panels.isEmpty()) throw new IllegalStateException("定位不到牌面");
+            TEMPLATE_CACHE.put(template, new Object[]{base, panels});
+        }
         BufferedImage out = new BufferedImage(template.getWidth(), template.getHeight(),
                 BufferedImage.TYPE_INT_ARGB);
         Graphics2D og = out.createGraphics();
         og.drawImage(template, 0, 0, null);
         og.dispose();
 
-        List<int[]> panels = findPanels(template, base);
-        if (panels.isEmpty()) throw new IllegalStateException("定位不到牌面");
         for (int i = 0; i < panels.size(); i++) {
             int[] b = panels.get(i);
             // 面板按 y 升序：第一块是 +Z 面（朝 facing），第二块是 -Z 面（朝反向）

@@ -168,6 +168,46 @@ public final class SignCache {
         }
     }
 
+    /**
+     * 后台落盘用的单线程。路牌贴图写盘是纯 IO，不该占主线程；
+     * 单线程 + 队列也保证不会同时写爆磁盘。
+     */
+    private static final java.util.concurrent.ExecutorService WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "lupai-signcache-writer");
+                t.setDaemon(true);
+                return t;
+            });
+
+    /**
+     * 快速写 PNG：<b>压缩级别调到最低</b>。
+     * <p>
+     * {@code ImageIO.write} 默认用最高压缩，2268×1513 一张要几百毫秒到两秒；
+     * 路牌贴图是「画一次、之后一直从磁盘读」，文件大一点完全无所谓，
+     * 换成最快压缩能把首次生成的时间砍掉一大半。
+     */
+    private static void writeFastPng(BufferedImage img, Path target) throws IOException {
+        try (var out = Files.newOutputStream(target)) {
+            var writers = ImageIO.getImageWritersByFormatName("png");
+            if (!writers.hasNext()) {
+                ImageIO.write(img, "png", target.toFile());
+                return;
+            }
+            var writer = writers.next();
+            try (var ios = ImageIO.createImageOutputStream(out)) {
+                writer.setOutput(ios);
+                var param = writer.getDefaultWriteParam();
+                if (param.canWriteCompressed()) {
+                    param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                    param.setCompressionQuality(0.0f);      // 0 = 最快
+                }
+                writer.write(null, new javax.imageio.IIOImage(img, null, null), param);
+            } finally {
+                writer.dispose();
+            }
+        }
+    }
+
     /** 缓存文件路径（不保证已生成） */
     public static Path pathFor(String key) {
         Path p = memo.get(key);
@@ -220,12 +260,15 @@ public final class SignCache {
         BufferedImage hit = IMG.get(key);
         if (hit != null) return hit;
 
-        // 文件名 = 位置前缀 + 内容哈希：同一块牌内容变了只会换文件名的后半段，
-        // 写完新图就把这个位置下的其它版本删掉，不会越调越多。
-        String prefix = ownerPrefix(owner);
+        // ⚠⚠ <b>文件名只用「内容哈希」，绝不能再带位置前缀。</b>
+        //   以前是 `位置前缀 + 内容哈希`，于是「内容和上一块完全一样、只是位置差几格」
+        //   也会被当成新图：重新绘制 2268×1513 → ImageIO.write 落盘 → 再扫目录删旧版本。
+        //   这就是「每放一块牌都卡一下」的真正来源（跟沥青探测无关，
+        //   在没有沥青逻辑之前它就一直存在）。
+        //   内容相同 ⇒ key 相同 ⇒ 同一个文件名 ⇒ 直接命中已有 PNG，零绘制零写盘。
         Path p = memo.get(key);
-        if (p == null || !p.getFileName().toString().startsWith(prefix + "_")) {
-            p = dir().resolve(prefix + "_" + shortHash(key) + ".png");
+        if (p == null) {
+            p = dir().resolve(shortHash(key) + ".png");
             memo.put(key, p);
         }
         BufferedImage img = null;
@@ -239,13 +282,31 @@ public final class SignCache {
         if (img == null) {
             img = painter.get();
             if (img == null) return null;
-            try {
-                ImageIO.write(img, "png", p.toFile());
-                Lupai.LOG.info("牌面已绘制并缓存: {}", p.getFileName());
-                deleteOtherVersions(prefix, p);
-            } catch (IOException e) {
-                Lupai.LOG.error("写入缓存失败: {}", p, e);
-            }
+            // ⚠ 落盘<b>不占主线程</b>：2268×1513 的 PNG 用默认（最高）压缩写一次要几百毫秒
+            //   到两秒，全压在主线程上就是「第一次放牌卡死」的主因。
+            //   这里改成：画完立刻返回图片给渲染器，写盘丢到后台单线程，
+            //   并且先写 .tmp 再原子改名 —— 否则后台还在写、这边就可能读到半截文件。
+            final BufferedImage toWrite = img;
+            final Path target = p;
+            WRITER.execute(() -> {
+                Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+                try {
+                    writeFastPng(toWrite, tmp);
+                    try {
+                        Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    } catch (Exception atomicFail) {
+                        Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    Lupai.LOG.info("牌面已绘制并缓存: {}", target.getFileName());
+                } catch (Exception e) {
+                    Lupai.LOG.warn("写入缓存失败: {}", target, e);
+                    try {
+                        Files.deleteIfExists(tmp);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         }
         IMG.put(key, img);
         LAST_KEY = key;

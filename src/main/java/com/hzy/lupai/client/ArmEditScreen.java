@@ -38,6 +38,8 @@ public class ArmEditScreen extends Screen {
     private final java.util.List<Button> slotButtons = new java.util.ArrayList<>();
     /** 首次 init 才从方块实体读长度 */
     private boolean firstInit = true;
+    /** 灯箱横放（本地状态，退出界面时随 SaveAll 一起提交） */
+    private boolean horizontal = false;
     /**
      * 按钮排是否倒序。
      * <p>
@@ -154,6 +156,7 @@ public class ArmEditScreen extends Screen {
             TrafficLightBlockEntity init0 = be();
             this.length = init0 != null ? init0.getArmLength()
                     : TrafficLightBlockEntity.DEFAULT_ARM;
+            this.horizontal = init0 != null && init0.isHorizontal();
         }
 
         addRenderableWidget(Button.builder(Component.literal("−  一格"), b -> step(-1))
@@ -162,6 +165,12 @@ public class ArmEditScreen extends Screen {
                 .bounds(cx + 66, this.height - 86, 84, 20).build());
         addRenderableWidget(Button.builder(Component.literal("完成"), b -> this.onClose())
                 .bounds(cx - 40, this.height - 54, 80, 20).build());
+        // 灯箱横放开关：整根杆的灯箱一起横过来（红左 → 黄中 → 绿右）。
+        // 只改这份本地状态，退出界面时跟长度/槽位一起提交，避免半截状态。
+        addRenderableWidget(Button.builder(horizontalLabel(), b -> {
+            horizontal = !horizontal;
+            b.setMessage(horizontalLabel());
+        }).bounds(cx + 52, this.height - 54, 110, 20).build());
 
         // 进界面：镜头从玩家当前位置缓动到取景位
         computeTarget();
@@ -178,6 +187,11 @@ public class ArmEditScreen extends Screen {
         }
         rebuildSlotButtons();
         hoveredSlot = -1;    // 窗口缩放会重跑 init，按钮全新，悬停判定要重来
+    }
+
+    /** 灯箱横放开关的按钮文字 */
+    private Component horizontalLabel() {
+        return Component.literal(horizontal ? "灯箱：横式" : "灯箱：竖式");
     }
 
     /**
@@ -322,21 +336,21 @@ public class ArmEditScreen extends Screen {
         }
         if (kind == TrafficLightBlockEntity.SLOT_ROADNAME) {
             // ⚠ 只有「路名牌（手动）」才弹编辑界面；选「路名牌」自动版时静默挂上，
-            //   自动路名在渲染时按位置取，不需要玩家操心。
-            if (be.getRoadCn().isEmpty() && be.getRoadEn().isEmpty()
-                    && SignDataProvider.ensureLoaded()) {
-                var s = com.hzy.lupai.data.SignContent.smallAt(
-                        be.getBlockPos().getX() + 0.5, be.getBlockPos().getZ() + 0.5, be.getFacing());
-                if (s != null) {
-                    if (s.cn != null && !s.cn.isEmpty()) be.setRoadCn(s.cn);
-                    if (s.en != null && !s.en.isEmpty()) be.setRoadEn(s.en);
-                }
-                // 注入的是「自动数据」：标记为自动，复制灯杆时不搬，到新位置会重新取
-                be.setRoadManual(false);
-            }
+            //   自动路名在渲染时按位置实时取，不需要玩家操心。
             if (wantManual) {
                 net.minecraft.client.Minecraft.getInstance()
                         .setScreen(new RoadNameEditScreen(this, pos));
+            } else {
+                // ★★★ 选「自动」必须<b>无条件</b>把内容清空 + 标记回自动。
+                //   ⚠⚠ 以前这里写的是「只有 roadCn/roadEn 本来就空时才注入自动值」，
+                //     于是「手动填过 → 想改回自动」永远进不去这个分支：
+                //     内容非空 ⇒ 条件不成立 ⇒ 什么都不做 ⇒ roadManual 还是 true ⇒ 改不回自动。
+                //   ⚠ 而且那时候会把自动值<b>固化</b>写进 BE，路网变了也不会再更新。
+                //   正确做法是清空，让 TrafficLightRenderer.roadNameTexture 里的
+                //   「cn/en 都空 ⇒ 实时按位置取」那条路生效。
+                be.setRoadCn("");
+                be.setRoadEn("");
+                be.setRoadManual(false);
             }
         }
         // 同样只改本地，退出时统一提交
@@ -567,15 +581,16 @@ public class ArmEditScreen extends Screen {
                 length = actual;
             }
             tbe.setArmLength(length);
+            tbe.setHorizontal(horizontal);
             int[] slots = new int[length];
             for (int i = 0; i < length; i++) slots[i] = tbe.getSlot(i);
             if (targetEye != null) {
                 tbe.setPreviewCam(targetEye.x, targetEye.y, targetEye.z, targetYaw, targetPitch);
             }
             try {
-                com.hzy.lupai.Lupai.LOG.info("[lupai] 提交信号杆 pos={} 长度={} 挂件={}",
-                        pos, length, java.util.Arrays.toString(slots));
-                ArmNet.CHANNEL.sendToServer(new ArmNet.SaveAll(pos, length, slots,
+                com.hzy.lupai.Lupai.LOG.info("[lupai] 提交信号杆 pos={} 长度={} 挂件={} 横放={}",
+                        pos, length, java.util.Arrays.toString(slots), horizontal);
+                ArmNet.CHANNEL.sendToServer(new ArmNet.SaveAll(pos, length, slots, horizontal,
                         targetEye != null ? targetEye.x : 0.0,
                         targetEye != null ? targetEye.y : 0.0,
                         targetEye != null ? targetEye.z : 0.0,

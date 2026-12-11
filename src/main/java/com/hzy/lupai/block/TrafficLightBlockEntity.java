@@ -81,10 +81,13 @@ public class TrafficLightBlockEntity extends BlockEntity {
     /** 红绿灯灯箱的高度（MTR eyecandy 原模型实测：Y 0 ~ 0.98） */
     public static final float LAMP_HEIGHT = 0.98f;
     /**
-     * 灯箱放大倍数。
+     * 灯箱放大倍数（竖式）。
      * <p>
      * 原模型直接放进世界偏小 —— 实测在 NTE 里要放到 2.3 倍才对得上路口尺度，
-     * 这里用同一个倍数。放大后高约 2.25 格、宽约 0.83 格，横向仍在一个格子里面。
+     * 放大后高约 2.25 格、宽约 0.83 格，横向仍在一个格子里面。
+     * <p>
+     * 横式灯箱单独再乘 0.8（横过来宽度翻倍，不缩会和相邻挂载位叠在一起），
+     * 见 {@code TrafficLightRenderer} 里的 scale 计算。
      */
     public static final float LAMP_SCALE = 2.3f;
     /** 模型自身的 Z 中心（原模型 Z -0.110 ~ 0.352），用来把灯箱对到横杆轴心上 */
@@ -96,6 +99,12 @@ public class TrafficLightBlockEntity extends BlockEntity {
 
     private int armLength = DEFAULT_ARM;
     private int facing = 0;
+    /**
+     * 灯箱横放：整排灯位绕灯面法线转 90°（本杆所有灯箱一起变）。
+     * <p>
+     * 转完是「红在左 → 黄居中 → 绿在右」的横式信号灯，灯罩凹槽、白框、点阵面一起横过来。
+     */
+    private boolean horizontal = false;
     /** 每个挂载位的类型，长度 = armLength（0 空 / 1 红绿灯 / 2 标志） */
     private int[] slots = new int[0];
 
@@ -216,6 +225,16 @@ public class TrafficLightBlockEntity extends BlockEntity {
         setChanged();
     }
 
+    /** 灯箱是否横放（整根杆一起） */
+    public boolean isHorizontal() {
+        return horizontal;
+    }
+
+    public void setHorizontal(boolean b) {
+        this.horizontal = b;
+        setChanged();
+    }
+
     /** 某个挂载位放的是什么（越界返回空） */
     public int getSlot(int i) {
         if (i < 0 || i >= slots.length) return SLOT_EMPTY;
@@ -320,7 +339,22 @@ public class TrafficLightBlockEntity extends BlockEntity {
     public String activeColorFor(int kind) {
         net.minecraft.world.level.Level lv = getLevel();
         if (lv == null) return "r";
-        long sec = Math.floorMod(lv.getGameTime() / 20L, (long) CYCLE_SECONDS);
+        long gameTime = lv.getGameTime();
+
+        // 装了黑山车流时优先跟随它的放行相位 —— 否则「灯显示红、车却在走」。
+        // 路口判定直接用大牌那套（SignContent.nearestJunction），保证路牌和灯认的是同一个路口；
+        // 再拿那个路口坐标去查车流的相位桥，比"48 格内找最近"精确得多。
+        // 它的红绿灯是两轴轮转（无左转保护），所以左转灯也只能跟直行同色。
+        double[] jn = com.hzy.lupai.data.SignContent.nearestJunction(
+                getBlockPos().getX() + 0.5, getBlockPos().getZ() + 0.5, getFacing(),
+                getBlockPos().getY());
+        if (jn != null) {
+            int tp = com.hzy.lupai.client.traffic.TrafficPulseSignals.resolve(
+                    jn[0], jn[1], isNorthSouthGroup(), gameTime);
+            if (tp >= 0) return tp == 0 ? "g" : tp == 1 ? "y" : "r";
+        }
+
+        long sec = Math.floorMod(gameTime / 20L, (long) CYCLE_SECONDS);
 
         final long tg = THROUGH_GREEN;
         final long lg = LEFT_GREEN;
@@ -405,6 +439,20 @@ public class TrafficLightBlockEntity extends BlockEntity {
             list.add(IntTag.valueOf(i < slots.length ? slots[i] : SLOT_EMPTY));
         }
         tag.put("Slots", list);
+        tag.putBoolean("Horizontal", horizontal);
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        // 服务端也要有一份灯表：MTR 的列车逻辑跑在服务端线程，客户端那份索引它看不到
+        com.hzy.lupai.mtr.MtrSignalRegistry.register(this);
+    }
+
+    @Override
+    public void setRemoved() {
+        com.hzy.lupai.mtr.MtrSignalRegistry.unregister(this);
+        super.setRemoved();
     }
 
     @Override
@@ -416,6 +464,7 @@ public class TrafficLightBlockEntity extends BlockEntity {
         roadManual = tag.contains("RoadManual") && tag.getBoolean("RoadManual");
         dirImage = tag.contains("DirImage") ? tag.getString("DirImage") : "";
         facing = tag.getInt("Facing");
+        horizontal = tag.contains("Horizontal") && tag.getBoolean("Horizontal");
         camSaved = tag.contains("CamSaved") && tag.getBoolean("CamSaved");
         if (camSaved) {
             camX = tag.getFloat("CamX");

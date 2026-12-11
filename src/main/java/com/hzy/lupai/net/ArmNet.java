@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  */
 public final class ArmNet {
 
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "2";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(Lupai.MOD_ID, "arm"),
@@ -100,18 +100,21 @@ public final class ArmNet {
         }
     }
 
-    /** 客户端 → 服务端：横杆长度 + 每格挂件 + 预览镜头位姿，一次写全 */
+    /** 客户端 → 服务端：横杆长度 + 每格挂件 + 灯箱横放开关 + 预览镜头位姿，一次写全 */
     public static final class SaveAll {
         final BlockPos pos;
         final int length;
         final int[] slots;
+        /** 灯箱是否横放（整根杆一起） */
+        final boolean horizontal;
         final float camX, camY, camZ, camYaw, camPitch;
 
-        public SaveAll(BlockPos pos, int length, int[] slots,
+        public SaveAll(BlockPos pos, int length, int[] slots, boolean horizontal,
                        double camX, double camY, double camZ, float camYaw, float camPitch) {
             this.pos = pos;
             this.length = length;
             this.slots = slots == null ? new int[0] : slots;
+            this.horizontal = horizontal;
             this.camX = (float) camX;
             this.camY = (float) camY;
             this.camZ = (float) camZ;
@@ -124,6 +127,7 @@ public final class ArmNet {
             buf.writeVarInt(m.length);
             buf.writeVarInt(m.slots.length);
             for (int s : m.slots) buf.writeVarInt(s);
+            buf.writeBoolean(m.horizontal);
             buf.writeFloat(m.camX);
             buf.writeFloat(m.camY);
             buf.writeFloat(m.camZ);
@@ -137,6 +141,7 @@ public final class ArmNet {
             int n = buf.readVarInt();
             this.slots = new int[n];
             for (int i = 0; i < n; i++) slots[i] = buf.readVarInt();
+            this.horizontal = buf.readBoolean();
             this.camX = buf.readFloat();
             this.camY = buf.readFloat();
             this.camZ = buf.readFloat();
@@ -158,10 +163,12 @@ public final class ArmNet {
                 for (int i = 0; i < m.slots.length; i++) {
                     tbe.setSlot(i, m.slots[i]);
                 }
+                tbe.setHorizontal(m.horizontal);
                 tbe.setPreviewCam(m.camX, m.camY, m.camZ, m.camYaw, m.camPitch);
                 tbe.sync();
-                Lupai.LOG.info("[lupai] 已保存信号杆 pos={} 长度={} 挂件={}",
-                        m.pos, tbe.getArmLength(), java.util.Arrays.toString(m.slots));
+                Lupai.LOG.info("[lupai] 已保存信号杆 pos={} 长度={} 挂件={} 横放={}",
+                        m.pos, tbe.getArmLength(), java.util.Arrays.toString(m.slots),
+                        tbe.isHorizontal());
             });
             c.setPacketHandled(true);
         }

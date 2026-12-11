@@ -143,6 +143,33 @@ public final class SignLodIndex {
         if (MAP.remove(key(p)) != null) dirty = true;
     }
 
+    /**
+     * 清理「位置上的路牌已经被拆掉」的条目。
+     * <p>
+     * ⚠⚠ <b>以前 {@link #forget} 全库<b>一次都没有被调用过</b></b>，
+     * 于是拆掉的牌子永远留在索引里：实测玩家存档里积了 <b>187 条</b>
+     * （150 条 big），而世界里只有零星几块牌 ——
+     * 远处就画出一大堆「幽灵大牌粗模」，看起来像「明明只有一个大牌却生成一堆」。
+     * <p>
+     * ⚠ <b>只清理「区块已加载」的条目</b>：未加载区块读不到方块，
+     * 一律当成「还在」，否则会把远处真实的牌子误删、粗模凭空消失。
+     *
+     * @return 清掉的条目数
+     */
+    public static int purgeDead(net.minecraft.world.level.Level level) {
+        if (level == null) return 0;
+        ensureBound();
+        List<net.minecraft.core.BlockPos> dead = new ArrayList<>();
+        for (Entry e : MAP.values()) {
+            net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(e.x(), e.y(), e.z());
+            if (!level.hasChunkAt(p)) continue;
+            net.minecraft.world.level.block.state.BlockState st = level.getBlockState(p);
+            if (!(st.getBlock() instanceof com.hzy.lupai.block.SignBlock)) dead.add(p);
+        }
+        for (net.minecraft.core.BlockPos p : dead) forget(p);
+        return dead.size();
+    }
+
     public static Collection<Entry> all() {
         ensureBound();
         return new ArrayList<>(MAP.values());

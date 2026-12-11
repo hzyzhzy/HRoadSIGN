@@ -1,3 +1,3 @@
 Manifest-Version: 1.0
-MixinConfigs: lupai.mixins.json
+MixinConfigs: lupai.mixins.json,lupai-mtr.mixins.json
 

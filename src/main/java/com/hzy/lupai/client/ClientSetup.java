@@ -20,6 +20,7 @@ public final class ClientSetup {
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlocks.SIGN_BE.get(), SignRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TRAFFIC_LIGHT_BE.get(), TrafficLightRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.WARNING_SIGN_BE.get(), WarningSignRenderer::new);
         Lupai.LOG.info("路牌渲染器已注册");
         // IVR 会给所有方块实体做一次按 8 格估算的剔除，路牌模型远大于这个尺寸，
         // 不注册真实包围盒就会被它误判成视野外直接 cancel。
@@ -40,6 +41,23 @@ public final class ClientSetup {
                 (stack, level, entity, seed) ->
                         com.hzy.lupai.item.TrafficLightCopierItem.hasCopied(stack) ? 1.0F : 0.0F));
 
+        // 诊断：确认 RightClickBlock 事件有没有到达、有没有被别的模组改成 DENY。
+        //   只对「手持复制工具」这一种情况打印，平时右键不会刷日志。
+        //   排查时的判读方法：
+        //     · 有这条 + 有 [copier] useOn 入口 → 事件层正常，问题在方块/物品的返回值和顺序；
+        //     · 有这条但没有 useOn 入口 → 被 PlayerInteractEvent 层拦住了（别的模组 setUseBlock(DENY)）；
+        //     · 两条都没有 → 根本没点到该方块（射线没命中），或更前面一层就被吃掉。
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
+                    if (!(e.getItemStack().getItem()
+                            instanceof com.hzy.lupai.item.TrafficLightCopierItem)) {
+                        return;
+                    }
+                    Lupai.LOG.info("[copier] RightClickBlock side={} pos={} result={} useBlock={} useItem={}",
+                            e.getSide(), e.getPos().toShortString(), e.getResult(),
+                            e.getUseBlock(), e.getUseItem());
+                });
+
         // ⚠ 必须 AFTER_BLOCK_ENTITIES：AFTER_CUTOUT_BLOCKS 和 AFTER_ENTITIES 都<b>早于</b> BER，
         //   在它们里 flush 画的是上一帧的矩阵 —— 静止时看不出、一移动就重影、队列为空就"外壳消失"。
         //   BER 在 renderLevel 里排在 AFTER_ENTITIES 之后 614 字节处，AFTER_BLOCK_ENTITIES 才是它之后。
@@ -52,5 +70,27 @@ public final class ClientSetup {
                         TrafficLightRenderer.drawPendingBodies();
                     }
                 });
+
+        // 每 60 秒重设一次 ImageIO 的磁盘缓存开关。
+        // ⚠ 这是个 <b>JVM 全局静态</b>：实测 MTR 的 {@code mtr/Patreon} 会在别处把它
+        //   {@code setUseCache(true)} 覆盖回去 —— 于是 ImageIO.write / Font.createFont(InputStream)
+        //   又开始往系统临时目录写 {@code +~JF*.tmp}（本机实测 C:\Temp 里那 26.82 MB 的文件
+        //   正好等于 MTR 自带字体的字节数，lupai 自己在 Lupai.init() 设的那一次被盖掉了）。
+        //   只设一次不够，靠这个 tick 周期性夺回；成本只是一次静态字段赋值。
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.event.TickEvent.ClientTickEvent e) -> {
+                    if (e.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
+                    if (++useCacheGuardTicks < USE_CACHE_GUARD_TICKS) return;
+                    useCacheGuardTicks = 0;
+                    try {
+                        javax.imageio.ImageIO.setUseCache(false);
+                    } catch (Throwable ignored) {
+                        // 关不掉也不能影响渲染
+                    }
+                });
     }
+
+    /** tick 计数：60 秒 = 20 tick/s × 60 */
+    private static final int USE_CACHE_GUARD_TICKS = 20 * 60;
+    private static int useCacheGuardTicks;
 }

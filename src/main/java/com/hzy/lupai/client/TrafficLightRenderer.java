@@ -45,6 +45,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
     private static ObjModel poleModel;
     private static ObjModel bodyModel;
+    /** 烘焙好的横式灯箱模型（主体已转 90°、遮光帽檐保持朝下）—— 横灯时直接用它，不再做 Z 轴旋转 */
+    private static ObjModel bodyModelH;
     private static final Map<String, ObjModel> LAMPS = new HashMap<>();
     private static boolean modelsTried;
     private static ResourceLocation whiteTex;
@@ -100,6 +102,14 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
      */
     private static final ResourceLocation OFF_LAMP_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_off.png");
+    /**
+     * 白框的圆角边框贴图（36×104，alpha 之外透明）。
+     * <p>
+     * 圆角靠这张图的 alpha 实现：cutout 会把透明像素丢掉，所以几何还是直角矩形、
+     * 视觉上是圆角，<b>零额外顶点</b>。正面因此从「4 条边的四边形」合成 1 个面片。
+     */
+    private static final ResourceLocation FRAME_ROUND_TEX =
+            new ResourceLocation(Lupai.MOD_ID, "textures/sign/frame_round.png");
     /** 横杆上可选的标志牌贴图（「违法抓拍」，196×246 竖版） */
     private static final ResourceLocation PLATE_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/violation_capture.png");
@@ -137,7 +147,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         if (modelsTried) return;
         modelsTried = true;
         poleModel = loadTraffic("/assets/lupai/models/traffic/pole.obj");
-        bodyModel = loadTraffic("/assets/lupai/models/traffic/light_body.obj");
+        bodyModel = loadTraffic(System.getProperty("lupai.bodyObj", "/assets/lupai/models/traffic/light_body.obj"));
+        // 横灯专用的烘焙模型：主体已绕灯箱中心转 90°、三个遮光帽檐位置跟转但朝向不变
+        bodyModelH = loadTraffic("/assets/lupai/models/traffic/light_body_horizontal.obj");
         for (String type : new String[]{"left", "straight", "right", "full"}) {
             for (String c : new String[]{"r", "y", "g"}) {
                 ObjModel m = loadTraffic("/assets/lupai/models/traffic/lamp_" + type + "_" + c + ".obj");
@@ -403,46 +415,76 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                 float lcy = (lfb[1] + lfb[4]) * 0.5f;
                 float lrx = (lfb[3] - lfb[0]) * 0.5f;
                 float lry = (lfb[4] - lfb[1]) * 0.5f;
-                float lScale = TrafficLightBlockEntity.LAMP_SCALE;
+                boolean lHoriz = be.isHorizontal();
+                float lScale = lHoriz ? TrafficLightBlockEntity.LAMP_SCALE * 0.9f
+                        : TrafficLightBlockEntity.LAMP_SCALE;
                 float lBackHalf = (TrafficLightBlockEntity.LAMP_MODEL_Z_CENTER - (-0.110f)) * lScale;
                 pose.pushPose();
                 pose.translate(-(TrafficLightBlockEntity.SLOT_X_BASE + i),
                         TrafficLightBlockEntity.ARM_Y,
                         armRadiusAt(i, len) + 0.0125f * 2f + lBackHalf);
                 pose.scale(lScale, lScale, lScale);
+                // 横式灯箱：绕灯箱中心转 90°（必须在 translate(-中心) 之前）
+                if (lHoriz) {
+                    pose.mulPose(Axis.ZP.rotationDegrees(90f));
+                }
                 pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
-                VertexConsumer vcFace = buf.getBuffer(cutoutFace(FACE_ATLAS));
-                faceZ(pose.last(), vcFace, lfb[5] + 0.003f,
-                        lcx - lrx, lcy - lry, lcx + lrx, lcy + lry,
+                // ---- 灯面（灰反光面 + 点阵灯珠）：留在每帧路径上（颜色随相位变，不能烘进静态池）。
+                //      坐标与静态分支的灯罩完全同一套：横灯时 pushSlotPose 摆位置、几何转回竖直。
+                float lpx = lHoriz ? 0f : lcx;
+                float lpy = lHoriz ? 0f : lcy;
+                if (lHoriz) {
+                    pushSlotPose(pose, true, lcx, lcy);
+                }
+                discZ(pose.last(), buf.getBuffer(cutoutFace(OFF_LAMP_TEX)),
+                        lfb[5] - 0.020f, lpx, lpy, lrx, lry, 12, LightTexture.FULL_BRIGHT,
+                        0.78f, 0.78f, 0.78f);
+                faceZ(pose.last(), buf.getBuffer(cutoutFace(FACE_ATLAS)), lfb[5] + 0.003f,
+                        lpx - lrx, lpy - lry, lpx + lrx, lpy + lry,
                         lu0, lv0, lu1, lv1, lampColor(liveColor), LightTexture.FULL_BRIGHT);
+                if (lHoriz) {
+                    pose.popPose();
+                }
                 pose.popPose();
             }
             return;
         }
 
         float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
-        float scale = TrafficLightBlockEntity.LAMP_SCALE;
-        float scaledH = TrafficLightBlockEntity.LAMP_HEIGHT * scale;
+        boolean horiz = be.isHorizontal();
+        // 竖灯保持 2.3 倍；只有横灯缩到 0.8（横过来宽度翻倍，不缩会和相邻挂载位叠）
+        float scale = horiz ? TrafficLightBlockEntity.LAMP_SCALE * 0.9f
+                : TrafficLightBlockEntity.LAMP_SCALE;
         float centerY = TrafficLightBlockEntity.ARM_Y;
 
+        // 横放后灯箱在 Y 上的尺寸变成原来的 X 尺寸，竖杆高度要跟着改
+        float[] bbBody = bodyModel.bounds();
+        float lampH = horiz ? (bbBody[3] - bbBody[0]) : TrafficLightBlockEntity.LAMP_HEIGHT;
+        float scaledH = lampH * scale;
+
         float radius = armRadiusAt(i, len);
-        // 灯箱模型后半深（原模型 Z 最小 -0.110）× 缩放
         float backHalf = (TrafficLightBlockEntity.LAMP_MODEL_Z_CENTER - (-0.110f)) * scale;
 
         VertexConsumer vcM = vcOf.apply(AGED_TEX);
         VertexConsumer vcInner = vcOf.apply(LAMP_INNER_TEX);
 
-        // ---- 灯箱背后那根竖杆：薄长方杆（宽 0.10、厚 0.025），高度就是灯箱高度
-        final float barHalfW = 0.050f;    // X 半宽
+        // ---- 灯箱背后那根固定杆
+        //      竖灯：薄竖长方杆（宽 0.10、厚 0.025），高度就是灯箱高度；
+        //      横灯：同一根杆转成横杆，长度铺满灯箱宽度、粗细不变
+        //      （几何要跟着灯箱朝向走，不能留一根竖杆戳在横灯后面）
+        final float barHalfW = 0.050f;    // 细杆半宽（竖灯的 X 半宽 / 横灯的 Y 半高）
         final float barHalfT = 0.0125f;   // Z 半厚（薄）
-        // 灯箱、竖杆挂在横杆的 +Z 侧（模型正面朝 +Z）
+        // 灯箱、固定杆挂在横杆的 +Z 侧（模型正面朝 +Z）
         float barZ = radius + barHalfT;
-        float barTop = centerY + scaledH * 0.5f, barBot = centerY - scaledH * 0.5f;
+        // 横放后灯箱在 X 上的尺寸 = 原模型的 Y 尺寸（LAMP_HEIGHT）× 缩放
+        float barHalfX = horiz ? TrafficLightBlockEntity.LAMP_HEIGHT * scale * 0.5f : barHalfW;
+        float barY0 = horiz ? centerY - barHalfW : centerY - scaledH * 0.5f;
+        float barY1 = horiz ? centerY + barHalfW : centerY + scaledH * 0.5f;
         pose.pushPose();
         pose.translate(cx, 0f, barZ);
         boxLit(pose.last(), vcM,
-                -barHalfW, barBot, -barHalfT,
-                barHalfW, barTop, barHalfT,
+                -barHalfX, barY0, -barHalfT,
+                barHalfX, barY1, barHalfT,
                 0f, 0f, 1f, light);
         pose.popPose();
 
@@ -465,13 +507,35 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // ⚠ 以前这里是「同一个模型放大 1.012 铺一遍纯白、再盖正常尺寸的黑灯箱」——
         //   那个做法根本出不来白边：白模在外侧、深度更近，直接把黑模全遮住，整个灯箱变成纯白。
         //   同心双模型做不出描边，描边只能靠贴图。
+        // ---- 横灯外壳：用烘焙模型 + 独立 pose（在灯箱块之前画，避免叠加灯箱块的 rotateZ）
+        boolean bodyDrawnOutside = horiz && bodyModelH != null && lodDetailed(be);
+        if (bodyDrawnOutside) {
+            pose.pushPose();
+            pose.translate(cx, centerY, zCenterWorld);
+            pose.scale(scale, scale, scale);
+            // 这里<b>不加</b> rotateZ：模型自身已经是横式姿态（主体转了 90°、帽檐保持朝下）
+            pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
+            bodyModelH.renderTinted(pose, buf, 1.0f,
+                    TrafficLightRenderer::bodyColor, m -> light, DARK_TEX, true);
+            pose.popPose();
+        }
+
         pose.pushPose();
         pose.translate(cx, centerY, zCenterWorld);
         pose.scale(scale, scale, scale);
+        // 横式灯箱：绕灯箱中心转 90°（PoseStack 右乘，必须在 translate(-中心) 之前）
+        if (horiz) {
+            pose.mulPose(Axis.ZP.rotationDegrees(90f));
+        }
         pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
-        float[] bb = bodyModel.bounds();          // minX,minY,minZ,maxX,maxY,maxZ
-        // ---- 灯箱：用 light_body.obj 的真实模型（形状是红绿灯的样子，不能简化成盒子）
-        if (lodDetailed(be)) {
+        float[] bb = bbBody;          // minX,minY,minZ,maxX,maxY,maxZ
+
+        // ---- 灯箱外壳
+        // 横灯时外壳已经在上面的独立 pose 里用烘焙模型画过了（bodyDrawnOutside），
+        // 这个块只负责白框 / 灯位。
+        if (bodyDrawnOutside) {
+            // 跳过外壳
+        } else if (lodDetailed(be)) {
             // ⚠ 同上：灯箱也用不剔除的版本，否则正面黑板会整块消失
             long _tBody = benchAA ? System.nanoTime() : 0L;
             if (POOL_ENABLED) {
@@ -493,27 +557,23 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             boxLit(pose.last(), vcL, bb[0], bb[1], bb[2], bb[3], bb[4], bb[5], 0f, 0f, 1f, light);
         }
 
+
         // ---- 白色实体框架：套在灯箱外沿（4 条实心矩形）
         // 参数来自 Blockbench 里手工调好的位置（bbmodel 的 白框 元素）：
         //   X -2.97~2.85、Y -0.49~16.24、Z 1.57（像素 / 16 = 方块）
-        VertexConsumer vcW = vcOf.apply(whiteTex());
+        VertexConsumer vcW = vcOf.apply(FRAME_ROUND_TEX);
         final float fx0 = -0.18563f, fx1 = 0.17813f;
         final float fy0 = -0.03063f, fy1 = 1.01500f;
         final float fz = 0.09813f;
         final float bw = (fy1 - fy0) * 0.032f;      // 白框宽度
         final float fw = 0.028f;                    // 白框厚度（Z 方向），做成有厚度的实体框
-        // 白框用普通环境光（不是 FULL_BRIGHT）—— 它是金属件，亮度和主杆一致才像实物；
+        // 白框用普通环境光（不是 FULL_BRIGHT）—— 它是金属件，亮度和主框一致才像实物；
         // 之前给满亮度，白框比灯还亮，整块糊成一片。
         final int wl = light;
-        // 四条边都是有厚度的盒子（boxLit 画 6 个面），不再是单张平面片
-        // 上
-        boxLit(pose.last(), vcW, fx0, fy1 - bw, fz, fx1, fy1, fz + fw, 0f, 0f, 1f, wl);
-        // 下
-        boxLit(pose.last(), vcW, fx0, fy0, fz, fx1, fy0 + bw, fz + fw, 0f, 0f, 1f, wl);
-        // 左
-        boxLit(pose.last(), vcW, fx0, fy0 + bw, fz, fx0 + bw, fy1 - bw, fz + fw, 0f, 0f, 1f, wl);
-        // 右
-        boxLit(pose.last(), vcW, fx1 - bw, fy0 + bw, fz, fx1, fy1 - bw, fz + fw, 0f, 0f, 1f, wl);
+        // ---- 白框：改成「环形框」一次画完
+        // 原来是 4 条边各画一个 6 面盒子（96 顶点），但框的内侧和背面都被灯箱挡住看不到；
+        // 现在只画「前面 4 条 + 外侧面 4 条」= 8 个四边形 = 32 顶点（省 64/灯箱）。
+        frameZ(pose.last(), vcW, vcOf.apply(whiteTex()), fx0, fy0, fx1, fy1, bw, fz, fz + fw, wl);
 
         String color = be.activeColorFor(kind);
         // ---- 灭掉的灯位也要画，否则会露出灯箱内部的空腔（看着是三个洞）。
@@ -542,12 +602,25 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             final float ryLamp = (b[4] - b[1]) * 0.5f;
             // 用 FULL_BRIGHT：灯罩凹槽里环境光基本为 0，跟着光照走的话这块灰盘会黑得跟内部一样，
             // 看起来就像「没有圆盘、直接看到灯内部」。
-            discZ(pose.last(), vcInner, discZ - 0.010f, cxLamp, cyLamp, rxLamp, ryLamp, 10,
-                    LightTexture.FULL_BRIGHT);
-            // 灭灯位也有同一圈内壁，不然那格只剩一块平盘、像贴纸
-            coneZ(pose.last(), vcInner, discZ - 0.002f, discZ - 0.052f,
-                    cxLamp, cyLamp, rxLamp * 1.02f, ryLamp * 1.02f,
-                    rxLamp * 1.30f, ryLamp * 1.30f, 12, LightTexture.FULL_BRIGHT);
+            // 横灯：位置跟随灯位横排、几何转回竖直；竖灯保持原写法
+            float mpx = horiz ? 0f : cxLamp;
+            float mpy = horiz ? 0f : cyLamp;
+            if (horiz) {
+                pushSlotPose(pose, true, cxLamp, cyLamp);
+                // 横灯的灯罩再顺时针转 90°（让喇叭口的开口朝下）
+                pose.mulPose(Axis.ZP.rotationDegrees(-90f));
+            }
+            // 灰盘（LAMP_INNER_TEX，discZ-0.010）已删：它和下面 discZ+0.001 那层灰色反光圆面
+            // 是同一个圆同一个位置，且被反光面完全盖住 —— 白画 32 顶点/灯位。
+            // 灭灯位的喇叭口内壁也已删：它比反光面更靠后（discZ-0.002 vs discZ+0.001），
+            // 整圈被挡住永远看不见，白画 40 顶点 + 每帧一层 overdraw。
+            // 灭灯位也加一层灰色反光圆灯面（和亮灯位同一张 light_off）
+            discZ(pose.last(), vcOf.apply(OFF_LAMP_TEX), discZ + 0.001f,
+                    mpx, mpy, rxLamp, ryLamp, 12, LightTexture.FULL_BRIGHT,
+                    0.62f, 0.62f, 0.62f);
+            if (horiz) {
+                pose.popPose();
+            }
         }
 
         // 四种灯面共用一张图集 → 同一个 RenderType，灯位之间不再切材质
@@ -575,14 +648,31 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             float ryL = (fb[4] - fb[1]) * 0.5f;
             // ---- 灰底：灭灯位那套 PBR 灰盘，垫在点阵后面。
             //      点阵贴图是透明底，点与点之间的空隙会露出这层灰 —— 这就是「灰色灯面」。
-            discZ(pose.last(), vcInner, fb[5] - 0.035f, cxL, cyL, rxL, ryL, 10,
+            // 横灯时同样「位置跟随、几何转回竖直」；竖灯保持原写法
+            float fpx = horiz ? 0f : cxL;
+            float fpy = horiz ? 0f : cyL;
+            if (horiz) {
+                pushSlotPose(pose, true, cxL, cyL);
+                // 灯罩单独再顺时针转 90°（开口朝下）；灯面不跟着转，箭头朝向不变
+                pose.pushPose();
+                pose.mulPose(Axis.ZP.rotationDegrees(-90f));
+            }
+            discZ(pose.last(), vcInner, fb[5] - 0.035f, fpx, fpy, rxL, ryL, 8,
                     LightTexture.FULL_BRIGHT);
             // ---- 灯罩内壁：弱反光的漆面喇叭口，从灯面边缘往后退并向外扩。
             //      光影按 _s 的 R=168 给它一层薄高光，灯面的亮度会被映在这圈上。
             //      z 和灯面拉开 1.4 cm：远处深度精度不足，贴太近会和灯面糊成一片。
             coneZ(pose.last(), vcInner, fb[5] - 0.010f, fb[5] - 0.060f,
-                    cxL, cyL, rxL * 1.02f, ryL * 1.02f, rxL * 1.30f, ryL * 1.30f, 12,
+                    fpx, fpy, rxL * 1.02f, ryL * 1.02f, rxL * 1.30f, ryL * 1.30f, 10,
                     LightTexture.FULL_BRIGHT);
+            if (horiz) {
+                pose.popPose();
+            }
+            // 灯面（灰反光面 + 点阵）已移到 liveOnly 每帧路径（颜色随相位变）。
+            // 这里只保留静态的灰底与内壁。
+            if (horiz) {
+                pose.popPose();
+            }
             // ---- 点阵灯面：铺满整个灯位，emissive（不受光照、自己发亮）。
             //      每个灯珠本身就是柔和渐变的「光点」贴图，珠与珠之间自然形成发光感。
             //
@@ -609,7 +699,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
      * 静态几何池开关：true = 把静态件的顶点烘成<b>世界坐标</b>、每张纹理每帧只 draw 一次；
      * false = 回退到逐顶点（性能约等于「灯箱 VBO 之前」）。
      */
-    static final boolean POOL_ENABLED = true;
+    static final boolean POOL_ENABLED = false;
 
     /**
      * 收集器：把几何函数写出的顶点搬进世界空间顶点缓冲。
@@ -1149,6 +1239,76 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         return t;
     }
 
+    /**
+     * 白框（圆角版）：正面用一整张「圆角边框」贴图（alpha 之外丢弃），
+     * 外侧面仍是 4 条窄条给厚度。
+     * <p>
+     * 顶点数：正面 1 个四边形(4) + 外侧 4 个(16) = <b>20</b>，
+     * 比原来「前面 4 + 背面 4 + 外侧 4 = 48」还省 58%，圆角是贴图免费的。
+     * 背面省略 —— 它紧贴灯箱，永远看不到。
+     */
+    private static void frameZ(PoseStack.Pose p, VertexConsumer vc, VertexConsumer vcSide,
+                               float x0, float y0, float x1, float y1, float t,
+                               float z0, float z1, int light) {
+        // 正面：一张图搞定四条边 + 四个圆角
+        quadLitUv(p, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+                0f, 1f, 1f, 0f, 0f, 0f, 1f, light);
+        // 外侧面：四条直边 + 四个斜角（角上倒角，跟着正面圆角走），
+        // 否则从侧面看四个角还是直角。r = 圆角半径（和贴图 17/144×宽度 对应）。
+        // 用纯白贴图：圆角图中间透明，侧面采样到那里会被 cutout 丢掉。
+        // 圆角半径必须和正面贴图（frame_round.png，28/144 = 0.192 相对宽度）一致，
+        // 否则侧面斜角的起点和正面圆弧对不上。白框宽 = 0.36376 格 → 0.192*0.36376 = 0.0699
+        final float r = t * 2.09f;   // t≈0.03346 → 0.0699
+        // 上 / 下（两端各缩 r）
+        quadLit(p, vcSide, x0 + r, y1, z0, x1 - r, y1, z0, x1 - r, y1, z1, x0 + r, y1, z1, 0f, 1f, 0f, light);
+        quadLit(p, vcSide, x0 + r, y0, z1, x1 - r, y0, z1, x1 - r, y0, z0, x0 + r, y0, z0, 0f, -1f, 0f, light);
+        // 左 / 右（两端各缩 r）
+        quadLit(p, vcSide, x0, y0 + r, z0, x0, y1 - r, z0, x0, y1 - r, z1, x0, y0 + r, z1, -1f, 0f, 0f, light);
+        quadLit(p, vcSide, x1, y0 + r, z1, x1, y1 - r, z1, x1, y1 - r, z0, x1, y0 + r, z0, 1f, 0f, 0f, light);
+        // 背面：同样用圆角贴图（1 个面片，法线朝 -Z）—— 从背后/斜角看不能是空的
+        quadLitUv(p, vc, x0, y1, z0, x1, y1, z0, x1, y0, z0, x0, y0, z0,
+                0f, 0f, 1f, 1f, 0f, 0f, -1f, light);
+        // 内侧四面（朝灯箱，用纯白贴图；斜角省掉，被正面圆角盖住）
+        final float inn = t;
+        quadLit(p, vcSide, x0 + inn, y1 - inn, z0, x1 - inn, y1 - inn, z0,
+                x1 - inn, y1 - inn, z1, x0 + inn, y1 - inn, z1, 0f, -1f, 0f, light);
+        quadLit(p, vcSide, x0 + inn, y0 + inn, z1, x1 - inn, y0 + inn, z1,
+                x1 - inn, y0 + inn, z0, x0 + inn, y0 + inn, z0, 0f, 1f, 0f, light);
+        quadLit(p, vcSide, x0 + inn, y0 + inn, z0, x0 + inn, y1 - inn, z0,
+                x0 + inn, y1 - inn, z1, x0 + inn, y0 + inn, z1, 1f, 0f, 0f, light);
+        quadLit(p, vcSide, x1 - inn, y0 + inn, z1, x1 - inn, y1 - inn, z1,
+                x1 - inn, y1 - inn, z0, x1 - inn, y0 + inn, z0, -1f, 0f, 0f, light);
+        // 四个斜角：45° 倒角条
+        // 左下
+        quadLit(p, vcSide, x0, y0 + r, z0, x0 + r, y0, z0, x0 + r, y0, z1, x0, y0 + r, z1,
+                -0.7071f, -0.7071f, 0f, light);
+        // 右下
+        quadLit(p, vcSide, x1 - r, y0, z1, x1, y0 + r, z1, x1, y0 + r, z0, x1 - r, y0, z0,
+                0.7071f, -0.7071f, 0f, light);
+        // 右上
+        quadLit(p, vcSide, x1, y1 - r, z0, x1 - r, y1, z0, x1 - r, y1, z1, x1, y1 - r, z1,
+                0.7071f, 0.7071f, 0f, light);
+        // 左上
+        quadLit(p, vcSide, x0 + r, y1, z1, x0, y1 - r, z1, x0, y1 - r, z0, x0 + r, y1, z0,
+                -0.7071f, 0.7071f, 0f, light);
+    }
+
+    /** 带 UV 的四边形（圆角白框贴图专用） */
+    private static void quadLitUv(PoseStack.Pose p, VertexConsumer vc,
+                                  float ax, float ay, float az, float bx, float by, float bz,
+                                  float cx, float cy, float cz, float dx, float dy, float dz,
+                                  float u0, float v0, float u1, float v1,
+                                  float nx, float ny, float nz, int light) {
+        vc.vertex(p.pose(), ax, ay, az).color(1f, 1f, 1f, 1f).uv(u0, v1)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
+        vc.vertex(p.pose(), bx, by, bz).color(1f, 1f, 1f, 1f).uv(u1, v1)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
+        vc.vertex(p.pose(), cx, cy, cz).color(1f, 1f, 1f, 1f).uv(u1, v0)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
+        vc.vertex(p.pose(), dx, dy, dz).color(1f, 1f, 1f, 1f).uv(u0, v0)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
+    }
+
     /** 灯箱模型的包围盒中心（LAMP_CX/CY/CZ），环绕缩放要以它为基准 */
     private static final float LAMP_CX = -0.004f;
     private static final float LAMP_CY = 0.492f;
@@ -1261,18 +1421,50 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
      */
     private static void discZ(PoseStack.Pose p, VertexConsumer vc,
                               float z, float xc, float yc, float rx, float ry, int sides, int light) {
+        discZ(p, vc, z, xc, yc, rx, ry, sides, light, 1f, 1f, 1f);
+    }
+    /**
+     * 把一个灯位摆到「灯箱中心坐标系」里的正确位置（调用方原点已是灯箱中心）。
+     * <p>
+     * 横式灯箱里三个灯位是横排的，但箭头/灯罩要<b>保持竖直朝向</b>，
+     * 所以这里先把原点挪到旋转后的灯位位置，再反向转 90° 让几何转回原位。
+     * 调用方负责 popPose。
+     * <p>
+     * ⚠ 传的是<b>模型绝对坐标</b>，不是「相对灯箱中心」的偏移：
+     * 调用方的 pose 里已经做过 translate(-LAMP_CX,-LAMP_CY,-LAMP_CZ)，
+     * 这里再减一次中心就会整体偏出 0.492×缩放（实测正好偏 1.5 个灯位）。
+     */
+    private static void pushSlotPose(PoseStack pose, boolean horiz, float cxL, float cyL) {
+        pose.pushPose();
+        pose.translate(cxL, cyL, 0f);
+        if (horiz) {
+            // 父坐标系已含 R(90)（灯箱横放）：
+            //   父 R(90) × T(cxL,cyL) × R(-90) × v  →  灯位在旋转后的位置、几何朝向原样
+            pose.mulPose(Axis.ZP.rotationDegrees(-90f));
+        }
+    }
+
+    /**
+     * 带顶点色（tint）的圆盘。
+     * <p>
+     * 灰色反光灯面用它压亮度：光照仍给 FULL_BRIGHT（贴图本身是暗玻璃，
+     * 跟环境光走会黑成一片），但顶点色乘一个 &lt;1 的灰，亮度就下来了。
+     */
+    private static void discZ(PoseStack.Pose p, VertexConsumer vc,
+                              float z, float xc, float yc, float rx, float ry, int sides, int light,
+                              float cr, float cg, float cb) {
         for (int i = 0; i < sides; i++) {
             double a0 = i * 2.0 * Math.PI / sides;
             double a1 = (i + 1) * 2.0 * Math.PI / sides;
             float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
             float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-            vtx(p, vc, xc, yc, z, 0.5f, 0.5f, 0f, 0f, 1f, light);
-            vtx(p, vc, xc + rx * c0, yc + ry * s0, z,
-                    0.5f + c0 * 0.5f, 0.5f + s0 * 0.5f, 0f, 0f, 1f, light);
-            vtx(p, vc, xc + rx * c1, yc + ry * s1, z,
-                    0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f, 0f, 0f, 1f, light);
-            vtx(p, vc, xc + rx * c1, yc + ry * s1, z,
-                    0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f, 0f, 0f, 1f, light);
+            vtxC(p, vc, xc, yc, z, 0.5f, 0.5f, cr, cg, cb, 1f, 0f, 0f, 1f, light);
+            vtxC(p, vc, xc + rx * c0, yc + ry * s0, z,
+                    0.5f + c0 * 0.5f, 0.5f + s0 * 0.5f, cr, cg, cb, 1f, 0f, 0f, 1f, light);
+            vtxC(p, vc, xc + rx * c1, yc + ry * s1, z,
+                    0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f, cr, cg, cb, 1f, 0f, 0f, 1f, light);
+            vtxC(p, vc, xc + rx * c1, yc + ry * s1, z,
+                    0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f, cr, cg, cb, 1f, 0f, 0f, 1f, light);
         }
     }
 
@@ -1417,6 +1609,35 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final java.util.Map<String, ResourceLocation> ROAD_TEX = new java.util.HashMap<>();
 
     /**
+     * 「补算灯杆路名」的全局节流（见 {@link #ensureLoadedThrottled()}）。
+     */
+    private static final long ENSURE_RETRY_MS = 500L;
+    private static long lastEnsureAt;
+
+    /**
+     * ⚠⚠ 灯杆路名取不到时，<b>绝不能每帧都去 ensureLoaded()</b>。
+     * <p>
+     * 实测证据（{@code docs/test-evidence/2026-12-12-2.log}）：
+     * 「路网按世界匹配成功」在 12 分钟里刷了 <b>2001 条</b>，其中
+     * <b>1990 条来自 Render thread</b>、只有 11 条来自 Server thread，
+     * 相邻两条的间隔<b>中位数 33ms</b>（1784/2000 条 ≤60ms）—— 正好是「每帧一次」。
+     * <p>
+     * 真因就是 {@link #roadNameTexture} 里那一行：灯杆的路名没手填时 {@code cn/en} 为空串，
+     * 于是<b>每一帧、每一根灯杆</b>都要先调用一次 ensureLoaded
+     * （→ {@code SignContent.findDataFile} 的 {@code Files.walk} 目录遍历），
+     * 之后才轮到查 {@code ROAD_TEX} 贴图缓存。一个路口四五根灯杆 ⇒ 每帧几十趟目录遍历。
+     * <p>
+     * 改成全局 500ms 最多尝试一次：缓存命中路径完全不碰文件系统；
+     * 而「路网异步读完 → 牌面自己补上路名」只需要最多晚 500ms，肉眼无感。
+     */
+    private static void ensureLoadedThrottled() {
+        long now = System.currentTimeMillis();
+        if (now - lastEnsureAt < ENSURE_RETRY_MS) return;
+        lastEnsureAt = now;
+        SignDataProvider.ensureLoaded();
+    }
+
+    /**
      * 灯杆路名牌（宽 2.7 / 高 1 格）。
      * <p>
      * 挂法和「违法抓拍」那块完全一样：<b>1 根竖杆 + 1 个扣件</b>，没有底座。
@@ -1487,13 +1708,23 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         String cn = be.getRoadCn();
         String en = be.getRoadEn();
 
-        // 没手填就自动取：和小路牌同一套数据，取这块牌位置最近的「有名路段」
-        if (cn.isEmpty() && en.isEmpty() && SignDataProvider.ensureLoaded()) {
-            var s = com.hzy.lupai.data.SignContent.smallAt(
-                    be.getBlockPos().getX() + 0.5, be.getBlockPos().getZ() + 0.5, dir);
-            if (s != null) {
-                cn = s.cn == null ? "" : s.cn;
-                en = s.en == null ? "" : s.en;
+        // 没手填就自动取：<b>灯杆牌用自己的语义</b>（和小路牌相反）。
+        // 灯杆牌是顺着道路走向挂的 —— 牌面朝哪个方向就显示那个方向的本路名；
+        // 而小路牌是侧立的，朝南北时取的是东西向那条路。之前这里错用了 smallAt。
+        //
+        // ⚠⚠ 这里以前是 `... && SignDataProvider.ensureLoaded()` —— 每帧每根灯杆都会
+        //   先做一遍路网目录遍历（它跑在 ROAD_TEX 缓存检查之前）。
+        //   现在改成：先用节流函数决定「这一轮要不要尝试补数据」，再看 isReady() 取路名。
+        //   灯杆平时（路网已就绪）走的还是纯内存路径，一次文件系统都不碰。
+        if (cn.isEmpty() && en.isEmpty()) {
+            ensureLoadedThrottled();
+            if (com.hzy.lupai.data.SignContent.isReady()) {
+                var s = com.hzy.lupai.data.SignContent.roadNameAt(
+                        be.getBlockPos().getX() + 0.5, be.getBlockPos().getZ() + 0.5, dir);
+                if (s != null) {
+                    cn = s.cn == null ? "" : s.cn;
+                    en = s.en == null ? "" : s.en;
+                }
             }
         }
 

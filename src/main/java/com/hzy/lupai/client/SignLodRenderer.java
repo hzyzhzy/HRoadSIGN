@@ -121,7 +121,8 @@ public final class SignLodRenderer {
         String curDim = mc.level.dimension().location().toString();
         for (SignLodIndex.Entry e : SignLodIndex.all()) {
             if (!curDim.equals(e.dim())) continue;
-            // 小牌不做超视距：尺寸小，远了本来也只是一两个像素，没必要留着粗模占渲染
+            // 小牌不做超视距：尺寸小，远了本来也只是一两个像素，
+            // 留着粗模反而在「小牌位置画出一个大蓝块」，看起来像是大牌粗模串了过来。
             if (!e.big()) continue;
             double dx = (e.x() + 0.5) - camPos.x;
             double dz = (e.z() + 0.5) - camPos.z;
@@ -134,18 +135,15 @@ public final class SignLodRenderer {
             pose.mulPose(Axis.YP.rotationDegrees(180f - e.facing() * 90f));
             org.joml.Matrix4f m = pose.last().pose();
 
-            if (e.big()) {
-                // 尺寸直接取自 big.obj 实测包围盒：
-                //   牌面  Y 6.5 ~ 11.0，X -6.75 ~ 0.58，Z ±0.32
-                //   底座  Y -1.5 ~ 0，  X/Z ±0.46
-                // ⚠ 模型是「左端对齐」的，X 不是对称的 ±6.75 —— 之前按对称画，出来是歪的。
-                box(m, vc, -6.75f, 6.5f, -0.32f, 0.58f, 11.0f, 0.32f, 27, 78, 169, 255);
-                box(m, vc, -0.46f, -1.5f, -0.46f, 0.46f, 6.5f, 0.46f, 150, 152, 158, 255);
-            } else {
-                // small.obj 实测：X -0.87 ~ 0.90，Y -0.53 ~ 2.15，Z ±0.16
-                box(m, vc, -0.87f, 1.20f, -0.16f, 0.90f, 2.15f, 0.16f, 27, 78, 169, 255);
-                box(m, vc, -0.10f, -0.53f, -0.10f, 0.10f, 1.20f, 0.10f, 150, 152, 158, 255);
-            }
+            // 尺寸<b>完全按 big.obj 实测</b>（逐顶点统计，不是估的）：
+            //   全部顶点 Y 取值只有两簇：-1.5 ~ -0.08 和 6.5 ~ 10.54
+            //     → 中间 Y 0 ~ 6.5 <b>一个顶点都没有</b>，模型本来就没有立柱
+            //       （eyecandies 风格：牌面靠别的杆件挂着，底座是独立支撑块）
+            //   底座主体 Y -1.5 ~ -0.5（精确 XZ ±0.4232；上方 -0.43~-0.08 是几片小装饰，
+            //   粗模不必画），牌面 Y 6.5 ~ 10.54（X -6.75~0.58，Z ±0.32）
+            box(m, vc, -6.75f, 6.5f, -0.32f, 0.58f, 10.54f, 0.32f,
+                    27, 78, 169, 255, 138, 141, 146);
+            box(m, vc, -0.4232f, -1.5f, -0.4232f, 0.4232f, -0.5f, 0.4232f, 150, 152, 158, 255);
             pose.popPose();
             if (++drawn > 2000) break;    // 兜底上限
         }
@@ -155,8 +153,15 @@ public final class SignLodRenderer {
         long now = System.currentTimeMillis();
         if (now - lastDiagMs > 5000L) {
             lastDiagMs = now;
-            Lupai.LOG.info("[lupai] LOD: 索引={} 本帧画={} from={} to={} 相机=({},{},{})",
-                    SignLodIndex.size(), drawn, (int) from, (int) to,
+            // 顺手清理「牌已经被拆掉」的幽灵条目（只清已加载区块，远处不动）。
+            // 没有这一步，拆掉的牌子会永远留在索引里 → 远处画出一大堆重影粗模。
+            int purged = 0;
+            try {
+                purged = SignLodIndex.purgeDead(mc.level);
+            } catch (Throwable ignored) {
+            }
+            Lupai.LOG.info("[lupai] LOD: 索引={} 本帧画={} from={} to={} 清理幽灵={} 相机=({},{},{})",
+                    SignLodIndex.size(), drawn, (int) from, (int) to, purged,
                     (int) camPos.x, (int) camPos.y, (int) camPos.z);
         }
     }
@@ -195,8 +200,21 @@ public final class SignLodRenderer {
     private static void box(org.joml.Matrix4f m, VertexConsumer vc,
                             float x0, float y0, float z0, float x1, float y1, float z1,
                             int r, int g, int b, int a) {
+        box(m, vc, x0, y0, z0, x1, y1, z1, r, g, b, a, r, g, b);
+    }
+
+    /**
+     * 带「背面色」的盒子：-Z 那一面用 {@code br/bg/bb}。
+     * <p>
+     * 路牌粗模用它把<b>背面画成灰背板</b>—— 真实路牌背面是铝板/灰背板，
+     * 正反都刷成蓝色一眼就假。
+     */
+    private static void box(org.joml.Matrix4f m, VertexConsumer vc,
+                            float x0, float y0, float z0, float x1, float y1, float z1,
+                            int r, int g, int b, int a, int br, int bg, int bb) {
         quad(m, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a);
-        quad(m, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a);
+        // -Z 面 = 背面
+        quad(m, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, br, bg, bb, a);
         quad(m, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a);
         quad(m, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a);
         quad(m, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a);

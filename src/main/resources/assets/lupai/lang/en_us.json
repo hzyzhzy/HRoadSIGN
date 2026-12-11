@@ -15,5 +15,11 @@
   "item.lupai.traffic_light": "Light Pole",
   "tooltip.lupai.traffic_light.use": "Right-click with the wrench: edit arm length",
   "tooltip.lupai.traffic_light.shift": "Sneak + right-click with the wrench: reset",
-  "item.lupai.traffic_light_copier": "Traffic Light Copier"
+  "item.lupai.traffic_light_copier": "Traffic Light Copier",
+  "tooltip.lupai.traffic_light_copier.copy": "Right-click a light pole: copy its whole setup",
+  "tooltip.lupai.traffic_light_copier.place": "Right-click a block: place an identical pole next to it",
+  "tooltip.lupai.traffic_light_copier.clear": "Sneak + right-click: clear the copied data",
+  "tooltip.lupai.traffic_light_copier.loaded": "Loaded - find a spot to place it",
+  "tooltip.lupai.traffic_light_copier.empty": "Empty - right-click a light pole first",
+  "block.lupai.warning_sign": "Construction Warning Sign"
 }

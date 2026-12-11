@@ -60,6 +60,18 @@ public final class ModBlocks {
                     .lightLevel(s -> 0),
                     SignBlock.Kind.POSTER));
 
+    /**
+     * 施工警示立牌（2 格高，画面由 WarningSignRenderer 绘制）。
+     * 贴图是抠过背景的透明 PNG，渲染用 cutout，透明区会被丢弃 —— 所以看到的是角色轮廓。
+     */
+    public static final RegistryObject<Block> WARNING_SIGN = BLOCKS.register("warning_sign",
+            () -> new WarningSignBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_ORANGE)
+                    .strength(1.0f)
+                    .noOcclusion()
+                    .dynamicShape()
+                    .lightLevel(s -> 0)));
+
     public static final RegistryObject<Item> SMALL_SIGN_ITEM = ITEMS.register("sign_small",
             () -> new BlockItem(SMALL_SIGN.get(), new Item.Properties()));
 
@@ -68,6 +80,9 @@ public final class ModBlocks {
 
     public static final RegistryObject<Item> POSTER_SIGN_ITEM = ITEMS.register("sign_poster",
             () -> new BlockItem(POSTER_SIGN.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> WARNING_SIGN_ITEM = ITEMS.register("warning_sign",
+            () -> new BlockItem(WARNING_SIGN.get(), new Item.Properties()));
 
     /** 路牌扳手：右击路牌切换主题，潜行右击重置并清缓存 */
     public static final RegistryObject<Item> SIGN_WRENCH = ITEMS.register("sign_wrench",
@@ -107,6 +122,11 @@ public final class ModBlocks {
     public static final RegistryObject<Item> TRAFFIC_LIGHT_COPIER = ITEMS.register("traffic_light_copier",
             () -> new com.hzy.lupai.item.TrafficLightCopierItem(new Item.Properties().stacksTo(1)));
 
+    public static final RegistryObject<BlockEntityType<WarningSignBlockEntity>> WARNING_SIGN_BE =
+            BLOCK_ENTITIES.register("warning_sign",
+                    () -> BlockEntityType.Builder.of(WarningSignBlockEntity::new,
+                            WARNING_SIGN.get()).build(null));
+
     public static final RegistryObject<BlockEntityType<TrafficLightBlockEntity>> TRAFFIC_LIGHT_BE =
             BLOCK_ENTITIES.register("traffic_light",
                     () -> BlockEntityType.Builder.of(TrafficLightBlockEntity::new,
@@ -123,6 +143,7 @@ public final class ModBlocks {
                         output.accept(POSTER_SIGN_ITEM.get());
                         output.accept(TRAFFIC_LIGHT_ITEM.get());
                         output.accept(TRAFFIC_LIGHT_COPIER.get());
+                        output.accept(WARNING_SIGN_ITEM.get());
                         output.accept(SIGN_WRENCH.get());
                     })
                     .build());

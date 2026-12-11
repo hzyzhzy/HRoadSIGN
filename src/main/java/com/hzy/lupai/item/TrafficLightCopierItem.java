@@ -7,15 +7,19 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.List;
 
 /**
  * 灯杆复制工具。
@@ -40,10 +44,37 @@ public class TrafficLightCopierItem extends Item {
         super(props);
     }
 
-    /** 工具里有没有取到灯杆 */
+    /** 工具里有没有取到灯杆（只认服务端写进来的复合标签） */
     public static boolean hasCopied(ItemStack stack) {
         CompoundTag tag = stack.getTag();
-        return tag != null && tag.contains(TAG_COPIED);
+        return tag != null && tag.contains(TAG_COPIED, Tag.TAG_COMPOUND);
+    }
+
+    /**
+     * 悬浮说明。
+     * <p>
+     * ⚠ 这个工具的操作方式和扳手<b>完全不一样</b>（扳手要潜行才重置，这个潜行是清空），
+     * 而两者在创造栏里挨着放、图标都是金属工具，光看名字分不出谁是谁 ——
+     * 不给说明的话玩家第一次必然拿错、或者拿对了也不知道该点左右哪儿。
+     * <p>
+     * 最后一行是<b>当前状态</b>（已装填 / 空），比只看图标更明确：
+     * 图标在深色材质上差别不明显，文字一眼就能看清有没有货。
+     */
+    @Override
+    public void appendHoverText(ItemStack stack, Level level, List<Component> tips, TooltipFlag flag) {
+        tips.add(Component.translatable("tooltip.lupai.traffic_light_copier.copy")
+                .withStyle(ChatFormatting.GRAY));
+        tips.add(Component.translatable("tooltip.lupai.traffic_light_copier.place")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        tips.add(Component.translatable("tooltip.lupai.traffic_light_copier.clear")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        if (hasCopied(stack)) {
+            tips.add(Component.translatable("tooltip.lupai.traffic_light_copier.loaded")
+                    .withStyle(ChatFormatting.AQUA));
+        } else {
+            tips.add(Component.translatable("tooltip.lupai.traffic_light_copier.empty")
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
     }
 
     @Override
@@ -53,22 +84,54 @@ public class TrafficLightCopierItem extends Item {
         ItemStack stack = ctx.getItemInHand();
         Player player = ctx.getPlayer();
 
-        // 诊断：确认 useOn 到底有没有被调用、点到的方块实体是什么
-        com.hzy.lupai.Lupai.LOG.info("[lupai] 复制工具 useOn pos={} 客户端={} be={}",
-                pos, level.isClientSide, level.getBlockEntity(pos));
+        // 诊断：确认物品的 useOn 到底有没有被执行。
+        //   以前这里一条日志都没在游戏日志里出现过，说明方法压根没被调用 ——
+        //   病根不在本方法内部，而在 TrafficLightBlock.use() 抢先返回 CONSUME 把右键吃掉了
+        //   （见那个方法开头的「让路」注释）。这条日志放在 isClientSide 判断<b>之前</b>，
+        //   这样客户端/服务端、有没有真的生效，都能在日志里一眼看出。
+        com.hzy.lupai.Lupai.LOG.info("[copier] useOn 入口 side={} pos={} face={} player={} 物品={}",
+                level.isClientSide ? "client" : "server", pos.toShortString(), ctx.getClickedFace(),
+                player == null ? "null" : player.getName().getString(),
+                stack.getItem().getDescriptionId());
+
+        // ⚠ 客户端一律返回 PASS，绝不能返回 SUCCESS。
+        //   Minecraft 的 MultiPlayerGameMode.useItemOn 只在 consumesAction()==false 时才把
+        //   这次点击发给服务端 —— SUCCESS 属于 consumesAction()，于是「客户端处理完就到此为止」：
+        //   服务端从不执行 useOn（不放置、也不写真正的 NBT），客户端那份 NBT 也回不来。
+        //   以前客户端还往自己 stack 里写了个 boolean 标记，看起来「有货」，实际服务端是空的。
+        //   现在客户端只做「继续原版流程」这一件事，真正的判定和写入全在服务端，
+        //   服务端写完后用 broadcastChanges() 同步回来，图标才会变成「已装填」。
+        if (level.isClientSide) {
+            return InteractionResult.PASS;
+        }
+
+        // ---- 0) 潜行 + 右键 → 清空工具里复制的内容
+        //   放在最前面：潜行点在灯杆上也应该是「清除」，而不是又复制一遍。
+        if (player != null && player.isShiftKeyDown()) {
+            if (hasCopied(stack)) {
+                CompoundTag t = stack.getTag();
+                if (t != null) t.remove(TAG_COPIED);
+                if (player instanceof ServerPlayer sp) {
+                    sp.inventoryMenu.broadcastChanges();
+                    sp.containerMenu.broadcastChanges();
+                }
+                player.displayClientMessage(Component.literal("§e已清除复制数据").withStyle(ChatFormatting.WHITE), true);
+            } else {
+                player.displayClientMessage(Component.literal("§7工具里没有数据").withStyle(ChatFormatting.GRAY), true);
+            }
+            return InteractionResult.SUCCESS;
+        }
 
         // ---- 1) 点在灯杆上 → 复制
         // ⚠ 用方块状态判断「是不是灯杆」，不要用 BlockEntity：
         //   客户端那边的 BE 不一定同步到位，用 BE 判断会出现「点了没反应」。
         BlockState clicked = level.getBlockState(pos);
-        if (clicked.getBlock() == ModBlocks.TRAFFIC_LIGHT.get()) {
-            if (level.isClientSide) {
-                // 客户端必须往<b>自己这份 stack</b> 里也写一个「已取到」标记。
-                // 服务端改物品 NBT 不会自动回到客户端，之前只有服务端有货，
-                // 客户端点地面时判定成「还没复制」，于是永远提示「先去点一下灯杆」。
-                stack.getOrCreateTag().putBoolean(TAG_COPIED, true);
-                return InteractionResult.SUCCESS;
-            }
+        boolean isLight = clicked.getBlock() == ModBlocks.TRAFFIC_LIGHT.get();
+        com.hzy.lupai.Lupai.LOG.info("[copier] useOn pos={} 服务端 shift={} 点中灯杆={} BE={} stackHasCopied={}",
+                pos, player != null && player.isShiftKeyDown(), isLight,
+                level.getBlockEntity(pos) == null ? "null" : level.getBlockEntity(pos).getClass().getSimpleName(),
+                hasCopied(stack));
+        if (isLight) {
             if (!(level.getBlockEntity(pos) instanceof TrafficLightBlockEntity tbe)) {
                 return InteractionResult.PASS;
             }
@@ -84,7 +147,7 @@ public class TrafficLightCopierItem extends Item {
                                         + (tbe.isRoadManual() ? "、路名（手动）" : "、路名将自动重取"))
                         .withStyle(ChatFormatting.WHITE), true);
             }
-            // 服务端改完立刻同步给客户端：图标变「已装填」，后面点地面也不会再被拦
+            // 服务端改完立刻把物品同步回客户端：图标变「已装填」，再点地面就不会被拦
             if (player instanceof ServerPlayer sp) {
                 sp.inventoryMenu.broadcastChanges();
                 sp.containerMenu.broadcastChanges();
@@ -93,12 +156,9 @@ public class TrafficLightCopierItem extends Item {
         }
 
         // ---- 2) 点在其他方块 → 在相邻位置放置
-        if (level.isClientSide) {
-            // 客户端只负责决定「要不要把这次点击交给服务端」，实际放置由服务端执行
-            return hasCopied(stack) ? InteractionResult.SUCCESS : InteractionResult.PASS;
-        }
         CompoundTag tag = stack.getTag();
-        CompoundTag copied = tag == null ? null : tag.getCompound(TAG_COPIED);
+        CompoundTag copied = tag != null && tag.contains(TAG_COPIED, Tag.TAG_COMPOUND)
+                ? tag.getCompound(TAG_COPIED) : null;
         if (copied == null || copied.isEmpty()) {
             if (player != null) {
                 player.displayClientMessage(
@@ -108,9 +168,15 @@ public class TrafficLightCopierItem extends Item {
         }
 
         BlockPos target = pos.relative(ctx.getClickedFace());
-        if (!level.getBlockState(target).canBeReplaced()) return InteractionResult.PASS;
+        boolean replaceable = level.getBlockState(target).canBeReplaced();
+        com.hzy.lupai.Lupai.LOG.info("[copier] 尝试放置 target={} 可替换={}", target, replaceable);
+        if (!replaceable) return InteractionResult.PASS;
 
-        place(level, target, copied, player);
+        // 朝向跟着「这次怎么摆」走，和正常放置完全一致
+        // （TrafficLightBlock.getStateForPlacement: FACING = 玩家水平朝向的反方向），
+        // 不再沿用复制源那根杆的朝向 —— 从别的路口复制过来时朝向本来就该按当前位置定。
+        Direction dir = ctx.getHorizontalDirection().getOpposite();
+        place(level, target, copied, dir, player);
         return InteractionResult.SUCCESS;
     }
 
@@ -123,6 +189,8 @@ public class TrafficLightCopierItem extends Item {
         for (int i = 0; i < n; i++) slots[i] = tbe.getSlot(i);
         d.putIntArray("Slots", slots);
         d.putInt("Facing", tbe.getFacing());
+        // ⚠ 横式灯箱（horizontal）以前漏了：复制横灯过去会变回竖灯
+        d.putBoolean("Horizontal", tbe.isHorizontal());
         d.putString("DirImage", tbe.getDirImage());
         d.putBoolean("RoadManual", tbe.isRoadManual());
         // ⚠ 只有手动填过的路名才搬过去；自动路名留空，新灯杆自己按位置重新算
@@ -134,13 +202,7 @@ public class TrafficLightCopierItem extends Item {
     }
 
     /** 在目标位置摆一根灯杆并灌入数据 */
-    private static void place(Level level, BlockPos target, CompoundTag d, Player player) {
-        Direction dir = switch (d.getInt("Facing") & 3) {
-            case 1 -> Direction.EAST;
-            case 2 -> Direction.SOUTH;
-            case 3 -> Direction.WEST;
-            default -> Direction.NORTH;
-        };
+    private static void place(Level level, BlockPos target, CompoundTag d, Direction dir, Player player) {
         BlockState state = ModBlocks.TRAFFIC_LIGHT.get().defaultBlockState()
                 .setValue(TrafficLightBlock.FACING, dir);
         level.setBlockAndUpdate(target, state);
@@ -149,6 +211,7 @@ public class TrafficLightCopierItem extends Item {
             int[] slots = d.getIntArray("Slots");
             for (int i = 0; i < slots.length; i++) tbe.setSlot(i, slots[i]);
             tbe.setDirImage(d.getString("DirImage"));
+            tbe.setHorizontal(d.getBoolean("Horizontal"));
             tbe.setRoadManual(d.getBoolean("RoadManual"));
             if (d.getBoolean("RoadManual")) {
                 tbe.setRoadCn(d.getString("RoadCn"));

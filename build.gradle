@@ -87,6 +87,13 @@ dependencies {
     // Mixin 注解处理器：生成 lupai.refmap.json，没有它 @Shadow / 目标方法定位会全部失效
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
+    // MTR（我的世界铁路）：只为让 Mixin 注解处理器能解析 @Mixin(targets="mtr.data.TrainServer")，
+    // 否则编译期直接报 "Mixin target ... could not be found"。
+    // 不进运行时（compileOnly），代码里也全部走反射 —— 所以 SRG/mojmap 名字差异不会影响编译。
+    if (file('libs/MTR-compile-only.jar').exists()) {
+        compileOnly files('libs/MTR-compile-only.jar')
+    }
+
 
     // 光影验证环境（只在开发客户端用，不进 jar）。
     // 生产 jar 的类名和 mixin refmap 都是 SRG 名，直接丢进 run/mods 会
@@ -98,6 +105,44 @@ dependencies {
     }
 }
 
+// ============================================================================
+//  MTR（我的世界铁路）的开发期运行副本
+//  ----------------------------------------------------------------
+//  run/mods 里的模组必须是 mojmap 版（和 embeddium-deobf / oculus-deobf 同一套），
+//  而 MTR 发布的是 SRG 版，直接丢进去会 NoSuchMethodError。
+//  这里用 fg.deobf 转一份，再由 copyMtrDeobf 任务丢进 run/mods。
+//  ⚠ 只是开发期测试用，不进 jar、不参与部署。
+// ============================================================================
+configurations {
+    mtrDeobf
+}
+
+dependencies {
+    if (file('libs/MTR-forge-1.20.1-3.6.7.1.jar').exists()) {
+        mtrDeobf fg.deobf('local:MTR-forge:1.20.1-3.6.7.1')
+    }
+    // MTR 的强制依赖（mods.toml 里 mandatory=true）
+    if (file('libs/architectury-forge-9.2.14.jar').exists()) {
+        mtrDeobf fg.deobf('local:architectury-forge:9.2.14')
+    }
+    // 黑山车流 0.8.0：dev 里也要能在，否则车流相位桥接没法自测
+    if (file('libs/trafficpulse-heishan-forge-0.8.0-1.20.1.jar').exists()) {
+        mtrDeobf fg.deobf('local:trafficpulse-heishan-forge:0.8.0-1.20.1')
+    }
+}
+
+tasks.register('copyMtrDeobf', Copy) {
+    group = 'lupai'
+    description = '把 deobf 后的 MTR + architectury + 车流放进 run/mods，供开发客户端测试'
+    from configurations.mtrDeobf
+    into layout.projectDirectory.dir('run/mods')
+    rename { String name ->
+        if (name.contains('trafficpulse')) 'trafficpulse-deobf.jar'
+        else if (name.contains('architectury')) 'architectury-deobf.jar'
+        else 'MTR-deobf.jar'
+    }
+}
+
 // 注：ForgeGradle 6 没有 `mixin { }` 扩展（那是 org.spongepowered.mixin 插件的）。
 // 1.20.1 的标准做法就是三件事：
 //   ① annotationProcessor 生成 refmap（见上面 dependencies）
@@ -106,7 +151,7 @@ dependencies {
 
 tasks.named('processResources', ProcessResources).configure {
     var replaceProperties = [
-            minecraft_version: minecraft_version, minecraft_version_range: '[1.20.1,1.99)',
+            minecraft_version: minecraft_version, minecraft_version_range: '[1.20.1,1.21)',
             forge_version: forge_version, forge_version_range: '[47,)',
             loader_version_range: '[47,)',
             mod_id: mod_id, mod_name: mod_name, mod_license: mod_license,
@@ -120,6 +165,20 @@ tasks.named('processResources', ProcessResources).configure {
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
+
+    // ── MJ-6 发布瘦身（t23）：不把编辑期残留与离线调试工具打进发布 jar ──────────
+    // ① 15 个模型/贴图备份（small.obj.bak-before-metal、pole.obj.bak-2、
+    //    metal_arm.png.bak-noise …），合计 749.6 KB ≈ 解压体积的 12%。
+    //    运行期只按显式路径加载 big.obj / small.obj / pole.obj / lamp_*.obj /
+    //    light_body*.obj，全库没有任何枚举 *.bak 的代码（已 grep 确认）。
+    // ② JunctionDump 是离线排查工具（只有 main 方法），字节码里除自身外无人引用。
+    // ⚠ 已核过**不能**排除的两个（排了运行期 NoClassDefFoundError）：
+    //      AsphaltProbe ← SignBlock / SignDataProvider 直接调用
+    //      BenchHarness ← TrafficLightRenderer / LampShaderRenderer / Lupai 引用
+    //                     （ENABLED = Boolean.getBoolean(...)，不是编译期常量）
+    exclude '**/*.bak', '**/*.bak-*', '**/*.bak.*'
+    // 兜底：离线出图工具与测试类（本来就不在 main 源集里，防以后误加）
+    exclude '**/PreviewBig*', '**/PreviewSlot*', '**/TestDir*', '**/*Test.class'
 }
 
 tasks.named('jar', Jar).configure {
@@ -131,9 +190,20 @@ tasks.named('jar', Jar).configure {
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
                 'Implementation-Vendor'   : mod_authors,
-                // 必须声明，否则 Forge 根本不会去加载这份 mixin
-                'MixinConfigs'            : "${mod_id}.mixins.json",
+                // 必须声明，否则 Forge 根本不会去加载这份 mixin。
+                // lupai-mtr.mixins.json 是单独一份、required:false —— 没装 MTR 时
+                // 它找不到 mtr.data.TrainServer 也不会影响启动。
+                'MixinConfigs'            : "${mod_id}.mixins.json,${mod_id}-mtr.mixins.json",
         ])
     }
+    // ── MJ-6 发布瘦身（t23）：class 侧的排除（.bak 已在 processResources 里挡掉）──
+    // JunctionDump：离线排查工具，无引用。
+    // BenchClient：只在本工程存在（其他 5 个移植工程本来就没有这个源），
+    //              全 jar 字节码扫描确认只有它自己引用自己 ⇒ 可安全排除。
+    // 仍然保留（不能排）：AsphaltProbe（SignBlock/SignDataProvider 调用）、
+    //                    BenchHarness / BenchStats（渲染器与 Lupai 引用）。
+    exclude 'com/hzy/lupai/data/JunctionDump.class'
+    exclude 'com/hzy/lupai/debug/BenchClient*.class'
+    exclude '**/PreviewBig*', '**/PreviewSlot*', '**/TestDir*', '**/*Test.class'
     finalizedBy 'reobfJar'
 }

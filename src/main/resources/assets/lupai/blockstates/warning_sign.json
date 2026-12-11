@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/warning_sign"
+    },
+    "facing=east": {
+      "model": "lupai:block/warning_sign"
+    },
+    "facing=south": {
+      "model": "lupai:block/warning_sign"
+    },
+    "facing=west": {
+      "model": "lupai:block/warning_sign"
+    }
+  }
+}

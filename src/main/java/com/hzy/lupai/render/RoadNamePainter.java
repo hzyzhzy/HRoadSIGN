@@ -60,6 +60,10 @@ public final class RoadNamePainter {
     /** 高坂穗乃果的全部常见名字/别称 */
     private static final String[] EGG_HONOKA = {
             "高坂穗乃果", "高坂穂乃果", "穗乃果", "穂乃果", "果皇", "小果",
+            // ⚠ 「高穗」是「高坂穗乃果」的简称/谐音，本服有一条「高穗大道」，
+            //   玩家期望那条路也出这个彩蛋 —— 但词表里原先只有正式叫法，
+            //   「高穗大道」跟它们一个都对不上，所以这个彩蛋永远不显示。
+            "高穗",
             "honoka", "kousaka", "kosaka", "kōsaka", "kohsaka",
             "ほのか", "こうさか"
     };
@@ -92,7 +96,12 @@ public final class RoadNamePainter {
 
         // ---- 先判定是不是彩蛋：它决定整块牌的配色（彩蛋 = 白底蓝字/蓝框）
         BufferedImage eggImg = eggImage(dir, cn, en);
-        boolean egg = eggImg != null;
+        // ⚠⚠ 玩家<b>显式选了自定义方向图</b>时不算彩蛋：
+        //   彩蛋会改整块牌的配色（白底蓝字），如果只是把图换掉、配色还按彩蛋走，
+        //   牌面会变成「白底 + 自定义图」的怪样子。
+        //   而且以前的优先级是「彩蛋 > 自定义图」，玩家选了图也会被彩蛋顶掉 ——
+        //   表现就是「方向图自定义是坏的」。
+        boolean egg = eggImg != null && dirOverride == null;
         java.awt.Color pageColor = egg ? Color.WHITE : BLUE;     // 牌底
         java.awt.Color inkColor = egg ? BLUE : Color.WHITE;      // 文字 / 边框
 
@@ -108,10 +117,10 @@ public final class RoadNamePainter {
         int dx0 = inner + gap;
 
         BufferedImage dirImg;
-        if (eggImg != null) {
-            dirImg = eggImg;                    // 1) 彩蛋优先
-        } else if (dirOverride != null) {
-            dirImg = dirOverride;               // 2) 玩家自选的方向图
+        if (dirOverride != null) {
+            dirImg = dirOverride;               // 1) 玩家自选 —— 显式选择永远最高优先
+        } else if (eggImg != null) {
+            dirImg = eggImg;                    // 2) 彩蛋
         } else {
             dirImg = dirImage(dir);             // 3) 内置箭头
         }
@@ -119,7 +128,7 @@ public final class RoadNamePainter {
         int dw = 0;
         if (dirImg != null) {
             int dx, dy, dh;
-            if (eggImg != null) {
+            if (egg) {
                 // 彩蛋角色图：比方向图大得多，<b>左下角直接贴牌边</b>（不守方向图那套留白）。
                 // 高度占 95% 牌高，宽度按原图比例推，不拉伸。
                 dh = Math.round(H * 0.95f);
@@ -179,6 +188,9 @@ public final class RoadNamePainter {
      * 只在北(0)/东(1)方向生效，南/西保持正常箭头。
      */
     private static BufferedImage eggImage(int dir, String cn, String en) {
+        // ⚠ 只在「箭头朝北(0) / 朝东(1)」时出彩蛋，这个限制必须保留：
+        //   彩蛋是<b>替换方向箭头图</b>（角色图占据 dirImg 那格），
+        //   四个方向都换掉就没有箭头了，牌面分不出朝哪边。
         if (dir != 0 && dir != 1) return null;
         String hay = ((cn == null ? "" : cn) + " " + (en == null ? "" : en))
                 .toLowerCase(Locale.ROOT);

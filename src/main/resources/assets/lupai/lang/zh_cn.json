@@ -15,5 +15,11 @@
   "item.lupai.traffic_light": "灯杆",
   "tooltip.lupai.traffic_light.use": "手持扳手右击：编辑横杆长度",
   "tooltip.lupai.traffic_light.shift": "潜行右击：重置",
-  "item.lupai.traffic_light_copier": "灯杆复制工具"
+  "item.lupai.traffic_light_copier": "灯杆复制工具",
+  "tooltip.lupai.traffic_light_copier.copy": "右击灯杆：复制这根灯杆的全部配置",
+  "tooltip.lupai.traffic_light_copier.place": "右击其他方块：在旁边摆一根一模一样的",
+  "tooltip.lupai.traffic_light_copier.clear": "潜行右击：清空已复制的数据",
+  "tooltip.lupai.traffic_light_copier.loaded": "已装填 · 找地方放下去",
+  "tooltip.lupai.traffic_light_copier.empty": "空 · 先右击一根灯杆取配置",
+  "block.lupai.warning_sign": "施工警示立牌"
 }

@@ -38,7 +38,96 @@ public final class PosterCommand {
                                                 .executes(PosterCommand::setText))))
                         .then(Commands.literal("set")
                                 .then(Commands.argument("file", StringArgumentType.greedyString())
-                                        .executes(PosterCommand::set)))));
+                                        .executes(PosterCommand::set))))
+                .then(Commands.literal("mtr").executes(PosterCommand::mtrStatus))
+                .then(Commands.literal("signal").executes(PosterCommand::signalStatus))
+                .then(Commands.literal("junction").executes(PosterCommand::junctionStatus)));
+    }
+
+    /**
+     * {@code /lupai signal} —— 站在路口敲一下，直接看车流相位桥到底通没通。
+     * <p>
+     * 会打印：桥里有多少个路口、最近那个路口的坐标/距离/phases/offset/phaseEnds/轴方向，
+     * 以及「按南北向判定出来的颜色」。哪一环断了当场就能看出来：
+     * 桥是空的 → mixin 没写进来；距离太大 → 灯杆匹配不到路口；
+     * 轴方向全空 → 读不到车道朝向；色=-1 → 匹配失败。
+     */
+    private static int signalStatus(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendSuccess(() -> Component.literal("§c需要在游戏内执行"), false);
+            return 0;
+        }
+        double x = sp.getX();
+        double z = sp.getZ();
+        long t = sp.level().getGameTime();
+        String ns = com.hzy.lupai.client.traffic.TrafficPulseSignals
+                .dump(x, z, true, t);
+        String ew = com.hzy.lupai.client.traffic.TrafficPulseSignals
+                .dump(x, z, false, t);
+        src.sendSuccess(() -> Component.literal("§e[lupai] 车流相位桥自检 @ ("
+                + Math.round(x) + "," + Math.round(z) + ")"), false);
+        src.sendSuccess(() -> Component.literal("  南北向: " + ns), false);
+        src.sendSuccess(() -> Component.literal("  东西向: " + ew), false);
+        return 1;
+    }
+
+    /**
+     * {@code /lupai junction} —— 查「牌子放在路口不自动填充」。
+     * <p>
+     * 列出 150 格内每个路口：坐标、生成了几块牌面、每块牌面的朝向和内容。
+     * 如果那个路口<b>一条都没有</b>，说明它在 buildPanels 就被淘汰了（出口数不足 /
+     * 每条腿都是「辅路」这种噪声段且穿透不到有名路）。
+     */
+    private static int junctionStatus(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) {
+            src.sendSuccess(() -> Component.literal("§c需要在游戏内执行"), false);
+            return 0;
+        }
+        String dump = com.hzy.lupai.data.SignContent
+                .dumpJunctions(sp.getX(), sp.getZ(), 150.0);
+        src.sendSuccess(() -> Component.literal("§e[lupai] 路口自检 @ ("
+                + Math.round(sp.getX()) + "," + Math.round(sp.getZ()) + ")"), false);
+        for (String line : dump.split("\n")) {
+            src.sendSuccess(() -> Component.literal(line), false);
+        }
+        return 1;
+    }
+
+    /**
+     * {@code /lupai mtr} —— 自检用：打印服务端灯表规模，并主动触发 MTR 的
+     * {@code mtr.data.TrainServer} 类加载，好让 debug.log 里出现
+     * {@code Mixing TrainServerSignalMixin ... into mtr.data.TrainServer}，
+     * 用来确认「列车拦停」那个 mixin 到底注进去了没有。
+     */
+    private static int mtrStatus(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        int lights = com.hzy.lupai.mtr.MtrSignalRegistry.size();
+        src.sendSuccess(() -> Component.literal("§e[lupai] MTR 自检"), false);
+        src.sendSuccess(() -> Component.literal("  服务端登记的红绿灯: §b" + lights + "§r 盏"), false);
+
+        String cls;
+        try {
+            Class<?> c = Class.forName("mtr.data.TrainServer", false, PosterCommand.class.getClassLoader());
+            cls = "已加载 " + c.getSimpleName() + "（类加载成功）";
+        } catch (Throwable t) {
+            cls = "未安装或加载失败: " + t.getClass().getSimpleName();
+        }
+        final String clsMsg = cls;
+        src.sendSuccess(() -> Component.literal("  mtr.data.TrainServer: §b" + clsMsg), false);
+
+        boolean cfg;
+        try {
+            cfg = com.hzy.lupai.config.LupaiConfig.MTR_ENABLE.get();
+        } catch (Throwable t) {
+            cfg = false;
+        }
+        final boolean cfgMsg = cfg;
+        src.sendSuccess(() -> Component.literal("  配置 mtr.enable: §b" + cfgMsg), false);
+        return 1;
     }
 
     /** 玩家视线指到的牌子；没指到就在 24 格内找视线最正的一块 */
