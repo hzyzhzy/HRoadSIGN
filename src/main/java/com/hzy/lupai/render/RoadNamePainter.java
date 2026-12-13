@@ -36,6 +36,15 @@ public final class RoadNamePainter {
 
     /** 边框与留白 */
     private static final float BORDER_RATIO = 0.040f;   // 线宽 / 牌高
+
+    /** 彩蛋角色图占牌高的比例（留出上下边距，别顶到边框） */
+    private static final float EGG_H_RATIO = 0.78f;
+    /** 彩蛋角色图离牌边的边距（占牌高的比例） */
+    private static final float EGG_MARGIN_RATIO = 0.06f;
+    /** 角色区宽度上限（占牌高的比例）。只对比例过宽的图生效，别把路名挤掉 */
+    private static final float EGG_MAX_W_RATIO = 0.95f;
+    /** 路名文字的固定起始位置（占牌宽）。被截断的彩蛋图会把字压到这里，不再被图挤走 */
+    private static final float EGG_TEXT_X = 0.28f;
     private static final float RADIUS_RATIO = 0.0267f;  // 圆角半径 / 牌高
     /** 方向图左右两侧的留白（相同值 → 到边框、到路名区的距离一致） */
     private static final float SIDE_GAP = 0.030f;
@@ -68,7 +77,18 @@ public final class RoadNamePainter {
             "ほのか", "こうさか"
     };
 
-    private static BufferedImage EGG_MISAKA_IMG, EGG_HONOKA_IMG;
+    /** 初音未来的别名 */
+    private static final String[] EGG_MIKU = {
+            "初音未来", "初音未來", "初音", "小初音", "世界第一公主",
+            "miku", "hatsune", "hatsunemiku", "hatsune miku", "ミク"
+    };
+    /** 洛天依的别名 */
+    private static final String[] EGG_TIANYI = {
+            "洛天依", "天依", "小洛", "洛殿",
+            "luotianyi", "luo tianyi", "tianyi", "luo_tianyi"
+    };
+
+    private static BufferedImage EGG_MISAKA_IMG, EGG_HONOKA_IMG, EGG_MIKU_IMG, EGG_TIANYI_IMG;
 
     private RoadNamePainter() {
     }
@@ -129,12 +149,36 @@ public final class RoadNamePainter {
         if (dirImg != null) {
             int dx, dy, dh;
             if (egg) {
-                // 彩蛋角色图：比方向图大得多，<b>左下角直接贴牌边</b>（不守方向图那套留白）。
-                // 高度占 95% 牌高，宽度按原图比例推，不拉伸。
-                dh = Math.round(H * 0.95f);
-                dw = Math.max(1, Math.round(dh * dirImg.getWidth() / (float) dirImg.getHeight()));
-                dx = 0;
-                dy = H - dh;
+                // 彩蛋角色图。
+                // ⚠ 以前是 dh=95% 牌高、dx=0、dy=H-dh —— 左下角直接<b>贴死牌边</b>，
+                //   角色顶到边框、细节也糊。用户要求「不顶边、只看得清上半身」。
+                //   现在：高度收到 78%，四周各留 6% 牌高/牌宽 的边；宽度仍按原图比例推，不拉伸。
+                dh = Math.round(H * EGG_H_RATIO);
+                int rawW = Math.max(1, Math.round(dh * dirImg.getWidth() / (float) dirImg.getHeight()));
+                // ⚠ 宽度上限：只对「比例过宽」的图生效。
+                //   初音 0.97 比例 -> rawW≈0.76H < 上限 0.85H，完全不变；
+                //   洛天依裁半身后 1.48 比例 -> rawW≈1.15H 被截到 0.85H，
+                //   否则角色区太宽会把路名起点挤右、字看着被压小。
+                dw = Math.min(rawW, Math.round(H * EGG_MAX_W_RATIO));
+                dx = Math.round(H * EGG_MARGIN_RATIO);
+                dy = H - dh - Math.round(H * EGG_MARGIN_RATIO * 0.6f);
+                if (dw < rawW) {
+                    // 被截过的图要等比缩放并居中，不能拉伸变形
+                    float sc = Math.min(dw / (float) dirImg.getWidth(), dh / (float) dirImg.getHeight());
+                    int iw = Math.max(1, Math.round(dirImg.getWidth() * sc));
+                    int ih = Math.max(1, Math.round(dirImg.getHeight() * sc));
+                    int ix = dx + (dw - iw) / 2;
+                    int iy = H - ih - Math.round(H * EGG_MARGIN_RATIO * 0.6f);
+                    g.drawImage(dirImg, ix, iy, iw, ih, null);
+                    // ★ 文字压在图上：布局锚点固定，不再受图片实际宽度影响。
+                    //   tx = dx0 + dw + gap 会因此变成定值，字区宽窄恒定。
+                    //   ⚠ 只有「被宽度上限截断」的图会走到这里（洛天依这类横构图）；
+                    //     初音 rawW 没到上限，走原路径，一个像素都没动。
+                    dx0 = Math.round(W * EGG_TEXT_X) - dw - gap;
+                    if (dx0 < 0) dx0 = 0;
+                    // 下面的通用 drawImage 不要再画一遍
+                    dirImg = null;
+                }
             } else {
                 dx = dx0;
                 dy = dy0;
@@ -197,6 +241,8 @@ public final class RoadNamePainter {
         if (hay.isBlank()) return null;
         if (containsAny(hay, EGG_MISAKA)) return loadEgg(0);
         if (containsAny(hay, EGG_HONOKA)) return loadEgg(1);
+        if (containsAny(hay, EGG_MIKU)) return loadEgg(2);
+        if (containsAny(hay, EGG_TIANYI)) return loadEgg(3);
         return null;
     }
 
@@ -211,6 +257,14 @@ public final class RoadNamePainter {
         if (which == 0) {
             if (EGG_MISAKA_IMG == null) EGG_MISAKA_IMG = readRes("egg_misaka");
             return EGG_MISAKA_IMG;
+        }
+        if (which == 2) {
+            if (EGG_MIKU_IMG == null) EGG_MIKU_IMG = readRes("egg_miku");
+            return EGG_MIKU_IMG;
+        }
+        if (which == 3) {
+            if (EGG_TIANYI_IMG == null) EGG_TIANYI_IMG = readRes("egg_tianyi");
+            return EGG_TIANYI_IMG;
         }
         if (EGG_HONOKA_IMG == null) EGG_HONOKA_IMG = readRes("egg_honoka");
         return EGG_HONOKA_IMG;

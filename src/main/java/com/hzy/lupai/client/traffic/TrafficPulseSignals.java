@@ -296,5 +296,33 @@ public final class TrafficPulseSignals {
         }
     }
 
+    /** 遍历「最近还在更新」的路口，供客户端上报给服务端用。 */
+    public interface SlotVisitor {
+        void visit(double x, double z, long updatedAt);
+    }
+
+    /**
+     * 把最近 {@code maxAgeTicks} 内更新过的路口交给 {@code v}。
+     * <p>
+     * 车流那张表是「有车要过路口才被动写入」的，所以按时间过滤天然就等于
+     * 「只报确实有车在跑的路口」，不会把整座城市的路口每秒推一遍。
+     *
+     * @return 遍历到的路口数
+     */
+    public static int forEachActive(long worldTick, long maxAgeTicks, SlotVisitor v) {
+        if (v == null) return 0;
+        int n = 0;
+        synchronized (DATA) {
+            for (int i = 0; i < SLOTS; i++) {
+                int b = i * STRIDE;
+                long at = (long) DATA[b + 16];
+                if (at <= 0) continue;
+                if (at > worldTick || worldTick - at > maxAgeTicks) continue;
+                v.visit(DATA[b], DATA[b + 1], at);
+                n++;
+            }
+        }
+        return n;
+    }
     private static volatile boolean logged;
 }

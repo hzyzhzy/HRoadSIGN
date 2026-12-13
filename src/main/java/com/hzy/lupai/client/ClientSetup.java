@@ -90,6 +90,32 @@ public final class ClientSetup {
                 });
     }
 
+    // ------------------------------------------------------------------ 车流相位上报
+    // 客户端每秒把黑山车流的实时相位报给服务端（见 com.hzy.lupai.net.PhaseReportNet）。
+    // 没装车流时 PhaseReporter 内部直接 return，一个包都不发 —— 对原行为零影响。
+
+    static {
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.event.TickEvent.ClientTickEvent e) -> {
+                    if (e.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
+                    try {
+                        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+                        com.hzy.lupai.client.traffic.PhaseReporter.tick(mc.level);
+                    } catch (Throwable ignored) {
+                        // 上报失败绝不影响客户端
+                    }
+                });
+        // 退世界 / 换服：别把上个存档的相位带进新世界（缓存有 5 秒 TTL，这里主动清更干脆）
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                (net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
+                    try {
+                        com.hzy.lupai.data.TrafficPhaseCache.clear();
+                        com.hzy.lupai.client.traffic.PhaseReporter.reset();
+                    } catch (Throwable ignored) {
+                    }
+                });
+    }
+
     /** tick 计数：60 秒 = 20 tick/s × 60 */
     private static final int USE_CACHE_GUARD_TICKS = 20 * 60;
     private static int useCacheGuardTicks;

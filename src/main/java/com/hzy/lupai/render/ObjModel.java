@@ -93,6 +93,18 @@ public final class ObjModel {
             float[] arr = new float[count * 8];
             int o = 0;
             for (Face f : g.faces) {
+                // 这个面<有没有>法线可用？整面都没有 ⇒ 用顶点叉积现算面法线。
+                // ⚠ 为什么要这条兜底：下面的默认值是 (0, 1, 0)（朝上），一旦 OBJ 导出时丢了 vn
+                //   （灯箱的 light_body*.obj 就是 797 顶点 / vn=0），整个模型等于「所有面都朝上」——
+                //   光照全满、没有立体感，而且法线不随面朝向变，某些驱动/光影下会被算成异常亮度。
+                //   取面内前 3 个不重合顶点算一次叉积，四个顶点共用（平面着色），与 Blockbench 导出一致。
+                float[] fn = null;
+                boolean faceHasNoNormal = true;
+                for (int[] v : f.verts) {
+                    if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) { faceHasNoNormal = false; break; }
+                }
+                if (faceHasNoNormal) fn = faceNormal(f, pos);
+
                 for (int[] v : f.verts) {
                     float x = 0, y = 0, z = 0;
                     if (v[0] >= 0 && v[0] * 3 + 2 < pos.length) {
@@ -105,6 +117,8 @@ public final class ObjModel {
                     float nx = 0, ny = 1, nz = 0;
                     if (v[2] >= 0 && v[2] * 3 + 2 < nrm.length) {
                         nx = nrm[v[2] * 3]; ny = nrm[v[2] * 3 + 1]; nz = nrm[v[2] * 3 + 2];
+                    } else if (fn != null) {
+                        nx = fn[0]; ny = fn[1]; nz = fn[2];
                     }
                     arr[o++] = x; arr[o++] = y; arr[o++] = z;
                     arr[o++] = u; arr[o++] = vv;
@@ -114,6 +128,63 @@ public final class ObjModel {
             out[gi] = new Baked(g.material, arr);
         }
         return out;
+    }
+
+    /**
+     * 用面内前 3 个<b>不重合</b>顶点算面法线（归一化的叉积），并做<b>朝外修正</b>。
+     * <p>
+     * 退化面（三点共线 / 顶点数不足 / 坐标越界）返回 {@code (0,1,0)}，与原先的默认值一致，
+     * 保证「算不出来时行为和以前完全相同」，不会因为这条兜底把别的模型改坏。
+     * <p>
+     * <b>为什么要朝外修正</b>：灯箱模型的四边形绕序并不统一（这批 obj 是手工/脚本拼的），
+     * 实测 895 个面里裸叉积有 <b>52.9%</b> 朝内。不修的话这些面会按背面受光被压到最暗档，
+     * 表现是「整个壳一块亮一块暗」的花斑。判据用「面中心 − 模型包围盒中心」：
+     * 灯箱外壳基本是凸的，这个判据足够；帽檐内壁极少数面可能被翻反，但它在壳里侧看不见。
+     */
+    private float[] faceNormal(Face f, float[] pos) {
+        float[] p0 = null, p1 = null, p2 = null;
+        for (int[] v : f.verts) {
+            if (v[0] < 0 || v[0] * 3 + 2 >= pos.length) continue;
+            float x = pos[v[0] * 3], y = pos[v[0] * 3 + 1], z = pos[v[0] * 3 + 2];
+            if (p0 == null) { p0 = new float[]{x, y, z}; continue; }
+            if (p1 == null) {
+                if (x != p0[0] || y != p0[1] || z != p0[2]) p1 = new float[]{x, y, z};
+                continue;
+            }
+            if ((x != p0[0] || y != p0[1] || z != p0[2])
+                    && (x != p1[0] || y != p1[1] || z != p1[2])) {
+                p2 = new float[]{x, y, z};
+                break;
+            }
+        }
+        if (p0 == null || p1 == null || p2 == null) return new float[]{0f, 1f, 0f};
+        float ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+        float bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (len < 1e-6f) return new float[]{0f, 1f, 0f};
+        nx /= len; ny /= len; nz /= len;
+
+        // 朝外修正：面中心相对模型包围盒中心的方向
+        float cx = 0f, cy = 0f, cz = 0f;
+        int cnt = 0;
+        for (int[] v : f.verts) {
+            if (v[0] < 0 || v[0] * 3 + 2 >= pos.length) continue;
+            cx += pos[v[0] * 3]; cy += pos[v[0] * 3 + 1]; cz += pos[v[0] * 3 + 2];
+            cnt++;
+        }
+        if (cnt > 0) {
+            cx /= cnt; cy /= cnt; cz /= cnt;
+            float dx = cx - (minX + maxX) * 0.5f;
+            float dy = cy - (minY + maxY) * 0.5f;
+            float dz = cz - (minZ + maxZ) * 0.5f;
+            if (nx * dx + ny * dy + nz * dz < 0f) {
+                nx = -nx; ny = -ny; nz = -nz;
+            }
+        }
+        return new float[]{nx, ny, nz};
     }
 
     private RenderType rt(ResourceLocation tex, boolean cull) {

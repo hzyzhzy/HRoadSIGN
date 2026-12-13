@@ -1,3 +1,8 @@
+## 🚦 当前状态（改代码前先看这里）
+
+- **当前有效构建**：`HRoadSIGN-0.1.0-1.20.1forge.jar` / `BUILD_VER=68`（含 dataRev 自动版本）/ **2026-12-13 03:19:06**
+- **改路网取数逻辑必须 BUILD_VER +1 并重新部署**，否则旧牌不会重算；游戏里改名则由 dataRev 自动处理，不需要动 BUILD_VER。
+
 # HZY Road Signs（lupai）—— 给 agent 的约定
 
 Forge 1.20.1 路名牌模组。主杆/横杆复用大路牌模型，红绿灯和交通标志共用同一根杆。
@@ -18,6 +23,9 @@ Forge 1.20.1 路名牌模组。主杆/横杆复用大路牌模型，红绿灯和
 
 | BUILD_VER | 时间 | 改了什么 | 是否必须重编 |
 |---|---|---|---|
+| 68+（不+1） | 2026-12-14 01:20 | **相位上报接到 1.20.1 Forge 活源 + 1.21.1 双端**（t8）。活源：新增 `data/TrafficPhaseCache`（与 core 同源）、`net/PhaseReportNet`（**Forge SimpleChannel 版**，活源没有 `api.Net`）、`client/traffic/PhaseReporter`、`TrafficPulseSignals.forEachActive`；`activeColorFor` 服务端分支改「缓存 → 车流桥 → 四相位」；`Lupai.java` 注册包；`ClientSetup` 静态块挂 tick + LoggingOut。1211 双端只加平台入口。**修两处坑**：① `syncLiveSources` 把活源 `data/TrafficPhaseCache.java` 同步进移植工程 → 与 core 撞「重复类」，已在 `hrsign-1211-sources.gradle` / `hrsign-1201-fabric/build.gradle` 加 exclude（模式要相对 from 根）；② `/lupai mtr` 的注入探测原来用 `startsWith("lupai$")`，Mixin 实际加了 `handler$xxx$` 前缀 → 误报「没挂上」，改 `contains`。**实机（dev 客户端单人世界）**：debug.log 有 `Mixing TrainStopLineMixin ... into mtr.data.Train` 与 `Mixing TrainServerSignalMixin ... into mtr.data.TrainServer`（Server thread），`/lupai mtr` 两行都「已注入」 | ✅ **01:20 之前的 jar 全部作废（要重编重装）**；BUILD_VER 不用动（不碰牌面取数/渲染） |
+| 不变（未动活源） | 2026-12-14 01:06 | **车流相位客户端上报 → 服务端缓存**（t7，改的是 `hrsign-common/src/core` + `hrsign-1201-fabric`）：新增 `data/TrafficPhaseCache`（TTL 5s、多客户端取最近、20 格同轴最近邻兜底）、`net/PhaseReportNet`（C2S，包体只有基本类型，服务端不装车流也能解）、`client/traffic/PhaseReporter`（20 tick 节流、只报 2 秒内还在更新的路口）；`activeColorFor` 服务端分支改为「缓存 → 车流桥 → 四相位」；`/lupai signal`、`/lupai mtr` 多打一行「相位来源」。文档 `docs/phase-report-design.md` | ❌ 活源与 HZY 产物不变（BUILD_VER 不动）；Fabric 1.20.1 需重编 |
+| 68+（不+1） | 2026-12-13 15:55 | **MTR 列车拦截三问题**（停太早 / 绿灯不走 / 前后穿模）。查明此前那条 mixin **从未应用过**（5 个会话日志里 0 次 `Mixing TrainServerSignalMixin`；那条 `should be specified in value` 是 `MixinInfo` 的 DEBUG 级提示，不是失败）。改动：新增 `TrainStopLineMixin`（注入 `mtr.data.Train#simulateTrain`，HEAD 限速 + RETURN 夹位，停车误差 <1 格）、`TrainServerSignalMixin` 改 `@Mixin(value=…)` 类常量且默认不干活、`MtrSignalRegistry` 重写（方向+垂距判据 / 每 tick 灯色缓存 / 停止线占位 / 超时兜底）、`/lupai mtr` 改成**直接扫 `getDeclaredMethods()` 里的 `lupai$` 方法**来自证注入。详见 `docs/mtr-train-blocking.md` | ✅ **15:55 之前的 jar 全部作废（要重编重装）**；BUILD_VER 不用动（没碰取数/渲染） |
 | 68+ | 2026-12-12 04:03 | **警示立牌**几何改为「遍历 bbmodel 导出表」WarningSignModel.ELEMS（不再手写尺寸）；**改名卡顿**：渲染线程禁止就地重载→服务端 ticker 消费（8 tick）、沥青探测加缓存、贴图 key 回 BUILD_VER 只重画受影响牌；**版本语义拆分**：BUILD_VER 只读(代码版本) + dataRev 自动(数据版本) + cacheTag()；**改名不同步根治**：ticker 每 16 tick 嗅探路网文件（以前只有 fillContent 调 ensureLoaded，改名后没人检测→死锁） | ✅ **04:03 之前的全部作废** |
 | 68 | 2026-12-12 02:45 | **警示立牌定稿**：两根竖杆贴着牌背、顶部横撑、贴地底脚；牌面 UV 只取贴图内容区（贴图补到 128×512 避免非 2 次幂被截）；朝向 180 - toYRot 修正镜像。**性能**：indDataFile 加 2 秒 TTL（原来是每次 ensureLoaded 都跑两遍 Files.walk，实测 Render thread 每帧一次、12-12-3.log 里 55397 次）；SignBlock 失败指数退避（10→160s）；liveJunctionY 加 NaN 负缓存；灯杆路名 ensureLoadedThrottled 全局 500ms | ✅ **02:45 之前的全部作废** |
 | 66 | 2026-12-12 02:15 | **新增「施工警示立牌」方块** lupai:warning_sign：占 1 格、画 2 格高；正面用透明角色贴图（entityCutoutNoCull，否则透明区变黑块），背面和两根支撑腿用大牌主杆材质 metal.png（同目录 metal_n.png / metal_s.png 由 Oculus 自动接 PBR）。碰撞箱 0.69×1×0.22 | ✅ **02:15 之前的全部作废** |
@@ -41,25 +49,6 @@ Forge 1.20.1 路名牌模组。主杆/横杆复用大路牌模型，红绿灯和
 | 48 | 2026-12-11 18:26 | `BUILD_VER` 进路口缓存失效判据；采样点改路口中心；② 段三段兜底；`setBuildVer` 算完才写；层语义统一 | ✅ 已包含在 51 里 |
 | 47 | 2026-12-11 17:52 | 加 `getTicker`：世界里已有的旧牌发现自己过期就重算（原来只有 `onPlace` 才重算） | ✅ 已包含在 51 里 |
 
-
-## 📦 构建产物命名（2026-12-12 定）
-
-**格式**：<mod_archive_name>-<mod_version>.jar
-**当前实际文件名**：HRoadSIGN-0.1.0-1.20.1forge.jar
-
-- 由 gradle.properties 决定，**不要手改 build/libs 里的文件名**：
-  `properties
-  mod_archive_name=HRoadSIGN
-  mod_version=0.1.0-1.20.1forge      # ⚠ 版本号里带游戏版本 + 加载器
-  `
-- **换 MC 版本时必须跟着改 mod_version**，否则不同版本的 jar 同名，
-  在 mods 目录里分不清、也容易把旧版当新版拷进去。
-- 部署前先删 mods 目录里的**同名旧 jar**，否则 Forge 会重复加载同一个 mod（报 duplicate modId）。
-- 曾经叫 HRoadSIGN-0.1.0.jar（不带游戏版本），已废弃；见到这个名字一律当旧版删掉。
-
-**当前有效构建**：HRoadSIGN-0.1.0-1.20.1forge.jar / BUILD_VER=68（含 dataRev 自动版本）/ **2026-12-12 05:47:35**
-
----
 
 ## ⚠️ 改牌面内容 / 加新元素：必须同步改缓存 key
 
@@ -375,6 +364,22 @@ C:\minecraftje\.minecraft\versions\HZYMTR\mods\lupai-0.1.0.jar
 
 ---
 
+## 🚂 MTR 列车拦截（让列车守红绿灯）
+
+**只看这一句判断当前状态**：进世界跑 `/lupai mtr`，两行都要是 `已注入`。
+
+| 事实 | 别记错 |
+|---|---|
+| `mtr.data.TrainServer` 是**服务端独有**类 | 联机时客户端日志**永远**不会出现 `Mixing TrainServerSignalMixin`，要去服务端 log 看；`mtr.data.Train` 客户端也有，那条最容易拿到证据 |
+| 日志里 `@Mixin target … should be specified in value` | 是 `MixinInfo` 的 **DEBUG 提示**（建议用 `value=`），**不是失败**。别再当线索查 |
+| `TrainServer`/`Train` 没有 `tick()`，也没有 `stopped` 字段 | 每 tick 唯一入口是 `Train#simulateTrain(Level,float,Depot)`。想控车速就注它，别去找 tick |
+| `isRailBlocked(int)` 的 index = 车头前方**一个 spacing** | 用它拦灯必然早一个车距。精停走 `TrainStopLineMixin`（`precise_stop=true`），两者**二选一** |
+| 配置是 `ModConfig.Type.CLIENT` | 专用服务器不读这份 toml，`.get()` 会抛异常。列车侧必须走 `LupaiConfig.mtrXxx()`（带 1 秒缓存 + 默认值兜底） |
+
+完整根因、几何口径、验收方法与已知限制见 **`docs/mtr-train-blocking.md`**。
+
+---
+
 ## 远景车流（TrafficPulse）适配
 
 `libs/trafficpulse-voxy-0.5.6.jar` 是一个改过的第三方 jar（原版在
@@ -427,3 +432,134 @@ C:\minecraftje\.minecraft\versions\HZYMTR\mods\lupai-0.1.0.jar
 
 - AGPL-3.0 全文：仓库根 `LICENSE`（34 KB，来自 gnu.org）
 - 资源 ARR 说明：仓库根 `LICENSE-ASSETS.md`
+
+## 📦📦 构建产物命名（**铁律**，2026-12-12 定，改之前先读完这一节）
+
+### 唯一正确的文件名
+
+```
+HRoadSIGN-0.1.0-1.20.1forge.jar
+```
+
+结构是：`<产品名>-<mod语义版本>-<MC版本><加载器>`
+
+| 段 | 值 | 说明 |
+|---|---|---|
+| 产品名 | `HRoadSIGN` | 固定，不要改 |
+| mod 语义版本 | `0.1.0` | 功能版本，改动 jar 内容就考虑 +1 |
+| MC 版本 | `1.20.1` | **必须和 `minecraft_version` 一致** |
+| 加载器 | `forge` | 本工程是 Forge |
+
+### 三个字段各管一段，谁都别越界
+
+```properties
+mod_archive_name=HRoadSIGN-0.1.0-1.20.1forge   # 只决定 jar 文件名
+mod_version=0.1.0                              # 只决定 mods.toml 的 version 字段
+mod_name=HRoadSIGN                             # 只决定 mods.toml 的 displayName
+```
+
+`build.gradle` 里对应两行（**第二行不能省**）：
+
+```groovy
+base { archivesName = findProperty('mod_archive_name') ?: mod_id }
+jar  { archiveFileName = "${findProperty('mod_archive_name') ?: mod_id}.jar" }
+```
+
+没有 `archiveFileName` 那行，gradle 会把 version 再拼一次，产物变成
+`HRoadSIGN-0.1.0-1.20.1forge-0.1.0.jar`（版本重复），部署脚本和别的团队会拷错文件。
+
+### 🚫 绝对不要做的事
+
+1. **不要把游戏版本塞进 `mod_version`。**
+   写 `mod_version=0.1.0-1.20.1forge` 会让 `mods.toml` 里出现
+   `version="0.1.0-1.20.1forge"` —— 那是「mod 版本」字段，塞游戏版本语义就错了。
+   （这个错犯过一次，已改回来。）
+
+2. **不要手改 `build/libs` 里的文件名。**
+   名字由 `gradle.properties` 决定；手改会在下次构建时消失，还会让部署拷到旧文件。
+
+3. **不要在 mods 目录留多个 HRoadSIGN jar。**
+   `.bak` / 旧名必须挪出 mods 目录。同一个 modId 有两个 jar 会被 Forge 判
+   duplicate modId 而**启动失败**。
+
+4. **不要用 `+mc1.20.1-forge` 这种写法。**
+   已统一为 `-1.20.1forge`。别的团队若产出 `+mc` 风格，一律改名成本工程格式再进 mods。
+
+### 换 MC 版本时改哪里
+
+```
+gradle.properties:  minecraft_version=1.20.1
+                    mod_archive_name=HRoadSIGN-0.1.0-<新版本><加载器>
+build.gradle:       minecraft { ... } 里的 forge 版本
+```
+
+**`mod_version` 不需要跟着动**，除非功能版本也变了。
+
+### 部署检查清单（每次都过一遍）
+
+1. `gradlew build` → `BUILD SUCCESSFUL`，且 `build/libs` 里**只有一个** jar
+2. 核对产物名 == `HRoadSIGN-<版本>-<MC><加载器>.jar`
+3. `mods` 目录里**删掉**所有旧名 / `.bak` / `+mc` 风格的 HRoadSIGN jar
+4. 拷入新 jar
+5. 校验 `mods.toml` 的 `version` 是干净语义版本（`0.1.0`，不是 `0.1.0-1.20.1forge`）
+6. **看游戏进程的 `StartTime`**：比 jar 新才说明已加载新版，否则提醒用户重启
+
+
+---
+
+## 📦 项目状态（2026-12-14 · 0.1.1）
+
+> 这一节是**当前现状的唯一权威**。改代码前先看这里，别信旧文档里的历史描述。
+
+### 版本与产物
+
+- **版本**：`mod_version=0.1.1`（六格统一）；1.20.1-Forge 的 `mod_archive_name=HRoadSIGN-0.1.1-1.20.1forge`
+- **BUILD_VER = 68**（牌面缓存签名 `|v68`，六格一致）
+- **六格**：1.19.2 / 1.20.1 / 1.21.1 × Forge / Fabric
+  - 1.20.1-Forge = `HZY Road Signs`（活源，不编译共享源）
+  - 1.20.1-Fabric = `hrsign-1201-fabric`（core + src/1201）
+  - 1.19.2 双端 = `hrsign-1192-*`（core + src/1192，**生成产物**）
+  - 1.21.1 双端 = `hrsign-1211-*`（core + src/1211，**生成产物**）
+
+### 第三方集成现状（2026-12-14 核实）
+
+| 集成 | 1.19.2-F | 1.19.2-Fab | 1.20.1-F | 1.20.1-Fab | 1.21.1-F | 1.21.1-Fab |
+|---|---|---|---|---|---|---|
+| **MTR 桥接** | ❌ | ❌ | ✅ 3.x | ❌ | ❌ | ❌ |
+| **黑山车流** | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ |
+
+- **MTR 必须是 3.x**（4.x 包名迁到 `org.mtr.*`，`mtr.data.TrainServer` 不存在）
+- **1.21.1 有车流 Fabric 版但没有 Forge 版**（车流 1.21.1 只发 Fabric/NeoForge）
+
+### 近期重大改动（0.1.1）
+
+1. **MTR 列车拦截重写**（`TrainServerSignalMixin` + `TrainStopLineMixin`）
+   - 旧实现从未生效：`TrainServer` 在集成服务器进程内加载，但 5 个历史会话里**没触发到**（没有已发车列车）
+   - 注入点从 `isRailBlocked` 扩展到 `Train#simulateTrain`（MTR 3.6.7.1 没有 `tick()`/`stopped`）
+   - 停车点 = 灯在轨道段上的投影；绿灯恢复 + 20s 超时兜底；`claimStop` 防前后车穿模
+   - 配置从 `ModConfig.Type.CLIENT` 改成 `LupaiConfig.mtrXxx()`（专用服务器 `.get()` 会抛异常）
+   - 实机证据：`[Server thread] Mixing TrainServerSignalMixin into mtr.data.TrainServer`
+2. **灯箱贴图修复**（`TrafficLightRenderer` + `ObjModel`）
+   - 根因：`drawPendingBodies()` 的 `drawWithShader` **漏设纹理 uniform** → 灯箱拿了杆件的浅灰贴图
+   - 次因：`light_body.obj` 12-12 改版后丢了 `vn`（法线），`bake()` 兜底 `(0,1,0)` 导致所有面按"朝上"受光
+   - 修法：补 `setShaderTexture`；`ObjModel.bake()` 面缺 vn 时用叉积算面法线 + **朝外修正**（52.9% 面绕序朝内）
+3. **车流相位上报 → 服务端**（`TrafficPhaseCache` + `PhaseReportNet` + `PhaseReporter`）
+   - 客户端（装了车流的）每 20 tick 上报路口相位；服务端缓存 TTL 5s
+   - `activeColorFor` 服务端分支：缓存 → 车流桥 → 四相位；MTR 列车与灯同源
+   - 坐标兜底 20 格同轴最近邻；多客户端「最近看到的赢」
+4. **警示立牌** `warning_sign`（新方块，六格全含）
+5. **临时文件治理**：字体改 File 加载（零产生）+ 按量清理（>200 个或 >2GB）+ 退出清理 + 60s 重设 `setImageIO.useCache(false)`
+   - 根因是 **MTR 的字体缓存**（`mtr/Patreon.class` 会覆盖全局 `setUseCache`）
+6. **快照漂移修复 D1-D5**：幽灵清理 `purgeDead`、灯杆路名 `roadNameAt`、缓存签名 `|v`、LOD 粗模包围盒、灯箱黑壳
+
+### 发布
+
+- GitHub：`hzyzhzy/HRoadSIGN`，tag `v0.1.0`（0.1.1 待发）
+- 本地发布包：`C:\Users\hzy\mcstudio\release\`（六 jar + SHA256SUMS + RELEASE.md + DEPLOY）
+
+### 已知限制
+
+- 1.19.2-Fabric 无创造标签（`field_7921` 是 final）→ 用 `/give`
+- 1.21.1-Forge 标 beta
+- 灯箱白边框（`frame_round.png`）是设计，不是 bug
+- 车流红灯拦车已代码验证，**「停准 + 绿灯起步 + 不穿模」三项需在真实 MTR 存档确认**

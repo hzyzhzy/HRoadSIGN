@@ -502,11 +502,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // ---- 灯箱：贴在竖杆外侧（+Z，模型正面朝这一侧）
         float zCenterWorld = radius + barHalfT * 2f + backHalf;
 
-        // 黑底 + 白边框<b>直接画在贴图上</b>（traffic_dark.png），用 normalizeUV=true
-        // 让贴图正好铺满模型的一个面。
-        // ⚠ 以前这里是「同一个模型放大 1.012 铺一遍纯白、再盖正常尺寸的黑灯箱」——
+        // 灯箱外壳 = DARK_TEX（traffic_dark.png，32×32 **纯色近黑** (18,19,21)，没有白边），
+        // 用 normalizeUV=true 让这张纯色图铺满整个模型；白边框<b>不在这张贴图里</b>，
+        // 是下面 frameZ() 用 frame_round.png（78% 透明 + 20.6% 纯白，靠 cutout 抠出圆角框）
+        // 单独画的一圈实体框 —— 见 :561 那段。
+        // ⚠ 历史（别再走回去）：以前是「同一个模型放大 1.012 铺一遍纯白、再盖正常尺寸的黑灯箱」，
         //   那个做法根本出不来白边：白模在外侧、深度更近，直接把黑模全遮住，整个灯箱变成纯白。
-        //   同心双模型做不出描边，描边只能靠贴图。
+        //   同心双模型做不出描边，描边只能靠贴图或独立几何。
         // ---- 横灯外壳：用烘焙模型 + 独立 pose（在灯箱块之前画，避免叠加灯箱块的 rotateZ）
         boolean bodyDrawnOutside = horiz && bodyModelH != null && lodDetailed(be);
         if (bodyDrawnOutside) {
@@ -1145,6 +1147,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             if (!bodyBufReady) { BODY_PENDING.clear(); return; }
             RenderType rt = cutout(DARK_TEX);
             rt.setupRenderState();
+            // ⚠ 显式再绑一次 Sampler0。drawWithShader 只补 ModelViewMat / ProjectionMat，
+            //   **不补纹理 uniform**；而这条管线是在「杆件（AGED_TEX / metal_aged.png，浅灰金属）」
+            //   之后跑的，某些驱动 + 渲染优化 mod 的组合下 ShaderInstance.apply 会读到残留的 sampler，
+            //   于是整个灯箱外壳采样到杆件那张浅灰图 —— 表现正是「外壳显示成灯杆的浅灰金属色」。
+            //   setupRenderState() 本该设好，这里再设一次是幂等的（同一个 ResourceLocation → 同一个 id），
+            //   代价接近零，但能挡住这条环境相关的路径。
+            com.mojang.blaze3d.systems.RenderSystem.setShaderTexture(0, lampBodyTex());
 
             BODY_BUF.bind();
             // 用原版 entity shader（14:09 那版实测开光影也能画出来）。
@@ -1333,8 +1342,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     /**
      * 灯箱材质色。
      * <p>
-     * 贴图本身就是近黑底 + 边缘白线（lamp_body.png），所以这里统一给满亮度系数，
-     * 让贴图的对比原样出来 —— 之前按材质压暗，白边也会被一起压成灰的。
+     * 灯箱外壳贴图是 {@link #DARK_TEX}（traffic_dark.png，32×32 <b>纯色近黑</b> (18,19,21)），
+     * 所以这里统一给满亮度系数，颜色完全由贴图决定（黑就是黑）。
+     * <p>
+     * ⚠ 这里以前写「贴图是近黑底 + 边缘白线（lamp_body.png）」—— 那张图<b>已经不存在</b>
+     * （`assets/lupai/textures/sign/lamp_body.png` 缺失，全仓库只在注释里出现过）。
+     * 白边现在不是贴图内容，而是 {@code frameZ()} 用 frame_round.png 单独画的实体框；
+     * 也正因为贴图是纯黑，之前按材质压暗的做法会把整块压得更死，所以改成给满。
      */
     private static int[] bodyColor(String mat) {
         return new int[]{255, 255, 255};

@@ -115,7 +115,7 @@
 | 功能 | 1.21.1 状态 | 原因 |
 |---|---|---|
 | MTR 信号桥接 | **UNSUPPORTED**（两个加载器都关） | 1.21.1 只有 `FABRIC-4.1.0-beta.2`，无 Forge 版；且 MTR 4.x 迁到 `org.mtr.*`、没有 `mtr.data.TrainServer` ⇒ 现有 mixin 无目标 |
-| 黑山车流（TrafficPulse） | 关闭 | 上游只有 forge 1.20.1 |
+| 黑山车流（TrafficPulse） | 1.21.1-Fabric ✅ 启用；1.21.1-Forge ❌ 无 | 上游 1.21.1 只有 Fabric/NeoForge，没有 Forge 版（2026-12-12 更正） |
 | 混合 mixin 配置 | **不需要**：Forge 侧零 mixin（全走原生事件），Fabric 侧 2 个 MC mixin | —— |
 | 光影（Iris/Oculus） | 未测（不阻塞） | 1.21.1 无对应光影包环境 |
 

@@ -13,3 +13,13 @@ PreviewSlot.java
 libs/*.jar
 
 backup-deploy/
+.gradle-home/
+.lupai-backup/
+tools/__pycache__/
+tools/_conv*.txt
+docs/test-evidence/*.png
+docs/test-evidence/*.log
+docs/smoke-evidence/*.png
+docs/smoke-evidence/*.log
+.mcstudio/
+run-server/

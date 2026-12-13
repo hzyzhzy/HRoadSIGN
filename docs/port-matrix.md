@@ -42,23 +42,33 @@
 2. **OBJ 是自研解析器，不是 Forge 的 OBJ loader**（`render/ObjModel.java` 头部注释 + 只 import `PoseStack/VertexConsumer/LightTexture/RenderType/OverlayTexture`）。这意味着六版本**不需要**处理 `ModelLoaderRegistry` / `ObjModel` 的 Forge 专属 API——这是本次移植最大的运气。【读码：`ObjModel.java:1-30`】
 3. **真正要平台化的表面只有 6 处**：注册、网络、配置、命令、客户端事件、路径（外加 GUI 签名与 Mixin 配置两条版本差异）。C 桶 7 个文件、1467 行，是全部重写量的上限。
 
-### 1.1 ⚠ 设计口径 vs 实现口径（2026-12-12 t23 修正，读下面的章节前先看这张表）
+### 1.1 ⚠ 设计口径 vs 实现口径（2026-12-12 t23 修正；同日晚黑山车流 Fabric 落地后再次更新，读下面的章节前先看这张表）
 
 本文 §3–§7 是**设计态**（「这个版本按理需要改什么」）。**实际交付的 0.1.0 只启用了其中一部分第三方桥接**，
 下面的表才是 `hrsign-*/build.gradle` 与各工程 `*mixins.json` 的真实状态（逐项实测）：
 
-| 版本 | MTR 列车拦截 | 黑山车流相位桥 | 该版本实际加载的 mixin |
+| 版本 | MTR 列车拦截 | 黑山车流联动（相位桥 + 红灯拦车） | 该版本实际加载的 mixin |
 |---|:-:|:-:|---|
 | 1.20.1 Forge | ✅ **启用** | ✅ **启用** | `lupai.mixins.json`(client: JunctionSignalMixin, LampRendererGuardMixin) + `lupai-mtr.mixins.json`(TrainServerSignalMixin) |
-| 1.20.1 Fabric | ❌ 不启用 | ❌ 不启用 | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) —— 只有自有 mixin |
-| 1.19.2 Forge | ❌ 不启用（Mixin AP 两头堵，见 §4.1） | ❌ 不启用 | `lupai.mixins.json` = `mixins: []` / `client: []`（**空配置**） |
-| 1.19.2 Fabric | ❌ 不启用 | ❌ 不启用 | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) |
-| 1.21.1 Forge | ❌ 不启用 | ❌ 不启用 | 无 mixin 配置（manifest 不声明 `MixinConfigs`） |
-| 1.21.1 Fabric | ❌ 不启用 | ❌ 不启用 | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) |
+| 1.20.1 Fabric | ❌ 不启用 | ✅ **启用**（2026-12-12 新增，mixin 注入，不改第三方 jar） | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) + `lupai-heishan.mixins.json`(client: HeishanVehicleStopMixin, HeishanTrafficRangeMixin, JunctionSignalMixin；`required:false` + plugin 守门) |
+| 1.19.2 Forge | ❌ 不启用（Mixin AP 两头堵，见 §4.1） | ❌ 不启用（车流无 1.19.2 构建） | `lupai.mixins.json` = `mixins: []` / `client: []`（**空配置**） |
+| 1.19.2 Fabric | ❌ 不启用 | ❌ 不启用（车流无 1.19.2 构建） | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) |
+| 1.21.1 Forge | ❌ 不启用 | ❌ 不启用（车流 1.21.1 只发 Fabric / NeoForge，**无 Forge 版**） | 无 mixin 配置（manifest 不声明 `MixinConfigs`） |
+| 1.21.1 Fabric | ❌ 不启用 | ✅ **启用**（2026-12-12 新增，mixin 注入，不改第三方 jar） | `lupai.mixins.json`(client: LevelRendererMixin, CameraMixin) + `lupai-heishan.mixins.json`(client: HeishanVehicleStopMixin, HeishanTrafficRangeMixin, JunctionSignalMixin；`required:false` + plugin 守门) |
 
-**一句话**：**只有 1.20.1-Forge 这一格带第三方桥接，其余五格的红绿灯一律走模组自带的本地四相位**（`VANILLA`）。
-依据：`hrsign-1192-forge/build.gradle:69-78`（MTR 编译期不可行）、`hrsign-1201-fabric/build.gradle:40-46`（4.0.5 实测无 `TrainServer`）、
-`hrsign-1211-fabric/build.gradle:40-43`（1.21.1 只有 4.1.0-beta 且包名已变）、`hrsign-1211-forge/build.gradle:132-134`、`docs/t9-fix-report.md`。
+**一句话**：**MTR 桥接只在 1.20.1-Forge 启用；黑山车流联动在 3 格启用（1.20.1-Forge、1.20.1-Fabric、1.21.1-Fabric）**，
+其余格的红绿灯一律走模组自带的本地四相位（`VANILLA`）。
+黑山车流这 3 格的实现方式**不同**：Forge 侧是把 `JunctionSignalMixin` / `LampRendererGuardMixin` 声明进 `lupai.mixins.json`；
+Fabric 两格是**不改第三方 jar**，用独立配置 `lupai-heishan.mixins.json`（`required:false` + `IMixinConfigPlugin` 守门 ——
+车流不在 classpath 时整份配置一条都不应用，日志零噪音）。两格产物 jar 内 `heishan/**` 条目数 = 0（第三方类一个都不打包）。
+
+> ⚠ **本表 2026-12-12 更正过一处事实错误**：旧版这里写「只有 1.20.1-Forge 这一格带第三方桥接」「黑山车流只有 forge 1.20.1（1.20.1-Fabric 也没有）」。
+> 官方实际有 **三份** jar：`trafficpulse-heishan-forge-0.8.0-1.20.1`、`trafficpulse-heishan-fabric-0.8.1-1.20.1`、`trafficpulse-heishan-fabric-0.8.1-1.21.1`
+> （Fabric 线的 0.8.1 比 Forge 线的 0.8.0 还新一格）。详见 `docs/trafficpulse-fabric-integration.md` §0 与 §8。
+
+依据：`hrsign-1192-forge/build.gradle:69-78`（MTR 编译期不可行）、`hrsign-1201-fabric/build.gradle`（4.0.5 实测无 `TrainServer`）、
+`hrsign-1211-fabric/build.gradle`（1.21.1 只有 4.1.0-beta 且包名已变）、`hrsign-1211-forge/build.gradle:132-134`、`docs/t9-fix-report.md`；
+车流 Fabric 侧的接口实测、注入证据与两版差异见 `docs/trafficpulse-fabric-integration.md`。
 
 下面 §4/§5 里凡是写「✅/⚠ 可用」的，都是**依赖可得性**与**设计建议**，不代表 0.1.0 已启用——以本表为准。
 
@@ -76,7 +86,7 @@
 | 4 | `client/ClientScreens.java` | 24 | 0 | 2 | **A** | 只 `Minecraft.setScreen`，三版一致 |
 | 5 | `client/FontLibrary.java` | 107 | 0 | 0 | **A** | 纯 AWT/字体枚举 |
 | 6 | `client/IvrCompat.java` | 65 | 0 | 2 | **A** | 全反射注册 IVR 包围盒；IVR 只有 Forge ⇒ Fabric 版静默 `ClassNotFoundException`，天然降级 |
-| 7 | `client/traffic/TrafficPulseSignals.java` | 300 | 0 | 0 | **A** | 零 import 的纯数据桥；**第三方（黑山车流）只有 forge 1.20.1** ⇒ 只在 1201-forge 有数据写入方 |
+| 7 | `client/traffic/TrafficPulseSignals.java` | 300 | 0 | 0 | **A** | 零 import 的纯数据桥；**数据写入方 = 车流相位桥 `JunctionSignalMixin`**，2026-12-12 起 **3 格都有**（1.20.1-Forge / 1.20.1-Fabric / 1.21.1-Fabric）；1.19.2 双端与 1.21.1-Forge 无写入方 |
 | 8 | `data/JunctionDump.java` | 63 | 0 | 0 | **A** | 离线排查工具 |
 | 9 | `data/JunctionFinder.java` | 1279 | 0 | 0 | **A** | 路网几何核心，纯 `java.util` |
 | 10 | `data/RoadNet.java` | 200 | 0 | 0 | **A** | gson 解析 howtogo JSON |
@@ -110,8 +120,8 @@
 | 38 | `config/LupaiConfig.java` | 58 | 1 | 1 | **B** | `ForgeConfigSpec`；Fabric 用 `forgeconfigapiport`（三版本都有 Fabric 版，见 §5）⇒ **SPEC 定义可共享**，只换注册方式 |
 | 39 | `data/RoadNames.java` | 83 | 1 | 1 | **B** | `FMLPaths`(:55) ⇒ `GameDirs` |
 | 40 | `poster/PosterLibrary.java` | 211 | 1 | 1 | **B** | `FMLPaths`(:62) ⇒ `GameDirs` |
-| 41 | `mixin/JunctionSignalMixin.java` | 132 | 0 | 0 | **B** | `@Pseudo` 打黑山车流 `heishan.traffic.TrafficLanes$Junction`；**目标 jar 只有 forge 1.20.1** ⇒ 实现上只有 1201-forge 的 `lupai.mixins.json` 声明它（其余五格配置里根本没有这条） |
-| 42 | `mixin/LampRendererGuardMixin.java` | 58 | 0 | 0 | **B** | 同上（`heishan.traffic.LampRenderer`），含完整描述符注入 |
+| 41 | `mixin/JunctionSignalMixin.java` | 132 | 0 | 0 | **B** | `@Pseudo` 打黑山车流 `heishan.traffic.TrafficLanes$Junction`；**目标 jar 有 3 份**（forge 0.8.0-1.20.1 / fabric 0.8.1-1.20.1 / fabric 0.8.1-1.21.1）⇒ 实现上 **3 格都声明它**：1201-Forge 在 `lupai.mixins.json`，两个 Fabric 格在 `lupai-heishan.mixins.json`；1.19.2 双端与 1.21.1-Forge 的配置里没有这条 |
+| 42 | `mixin/LampRendererGuardMixin.java` | 58 | 0 | 0 | **B** | 打 `heishan.traffic.LampRenderer`，含完整描述符注入。**只有 1201-Forge 声明**：Fabric 侧描述符写的是 named 名（`RenderTarget`），而 Fabric 生产环境是 `class_276`，注册会注入失败 ⇒ 两个 Fabric 格有意不声明 |
 | 43 | `mixin/TrainServerSignalMixin.java` | 89 | 0 | 1 | **B** | 打 `mtr.data.TrainServer`——**实测 MTR 4.x 已迁到 `org.mtr.*` 且无此类**（见 §5.1）；且 1.19.2 的 Mixin AP 不可行 ⇒ **实现上只有 1201-forge 声明它**（`lupai-mtr.mixins.json`） |
 | 44 | `Lupai.java` | 82 | 3(+4 全限定) | 3 | **C** | 入口：`@Mod` + `FMLJavaModLoadingContext` + `MinecraftForge.EVENT_BUS.addListener` + `ModLoadingContext.registerConfig`（另有 `ImageIO` 全局修复，**这段逻辑必须原样搬进 core**） |
 | 45 | `block/ModBlocks.java` | 140 | 4 | 14 | **C** | `DeferredRegister`×4 + `ForgeRegistries` + `Registries.CREATIVE_MODE_TAB`（**1.19.2 没有这个 registry**，1.19.3 才引入） |
@@ -134,8 +144,8 @@
 
 | 文件 | 行 | 处理 |
 |---|---:|---|
-| `heishan/traffic/LupaiBridge.java` | 39 | 只能针对**目标第三方 jar** 重编；目标 jar 只有 forge 1.20.1 ⇒ 只在 1201-forge 编 |
-| `heishan/traffic/LupaiStopFilter.java` | 139 | 同上 |
+| `heishan/traffic/LupaiBridge.java` | 39 | 只能针对**目标第三方 jar** 重编。目标 jar 实有 3 份（forge 1.20.1 + fabric 1.20.1/1.21.1），但**Fabric 两格改用 mixin 注入、不改第三方 jar** ⇒ 这两个补丁类仍只在 1201-forge 编 |
+| `heishan/traffic/LupaiStopFilter.java` | 139 | 同上（Fabric 侧的等价逻辑是 `LupaiStopSignals`，走 mixin 不改 jar） |
 | `tools/PatchTraffic.java` | 79 | ASM 补丁脚本，jar 变了就得重打；与六版本无关 |
 
 ---
@@ -220,7 +230,7 @@
 | Screen | `GuiGraphics` 已有 ⇒ **与当前 Forge 代码 1:1，`=`** |
 | 事件总线 | 同 4.4；`WorldRenderEvents` 1.20.1 有 |
 | ⚠ 相机/视场 | 仍需 mixin（Fabric 无 ViewportEvent） |
-| Mixin | `fabric.mod.json` 声明；第三方目标（黑山车流只有 forge 版）在该版本**不存在** ⇒ `required:false` 跳过 |
+| Mixin | `fabric.mod.json` 声明**两份**配置：`lupai.mixins.json`（自有）+ `lupai-heishan.mixins.json`（第三方车流，`required:false` + `IMixinConfigPlugin` 守门）。**车流 1.20.1 有 Fabric 版**（0.8.1，2026-12-12 已接）⇒ 装了车流就生效；不装时整份配置一条不应用，零噪音 |
 | MTR | ❌ **本格不启用（实现口径，见 §1.1）**。`FABRIC-4.0.5+1.20.1` 确实存在，但实测该 jar **没有 `mtr/data/TrainServer`**（10342 个条目里 0 命中，4.x 已迁 `org.mtr.*`），且 jar 内自带一份 `mtr/libraries/...` 重定位库，直接进 compile classpath 会污染共享源 ⇒ `hrsign-1201-fabric/build.gradle:40-46` 决定不挂 classpath；共享源对 MTR 全走反射，没有编译期引用 |
 
 ### 4.6 1.21.1 Fabric（Fabric API 0.116.19 / Java 21）
@@ -234,7 +244,7 @@
 | BER | ⚠ `BlockEntityRendererRegistry` 在 1.21+ 换成 `BlockEntityRendererFactories.register(type, provider)`【待验】 |
 | OBJ | `=` |
 | 事件总线 | `WorldRenderEvents` 1.21.1 仍在；client tick / 连接事件类名不变 |
-| 本模组 mixin | `compatibilityLevel JAVA_21`；**实现口径：1.21.1 双端都不带任何第三方 mixin**（`mtr.*`/`heishan.*` 在 1.21.1 都没有可用的 jar：MTR 只有 4.1.0-beta 且包名已变、黑山车流无 1.21.1 版）⇒ `lupai.mixins.json` 里只剩自有 `LevelRendererMixin` / `CameraMixin`，1.21.1-Forge 更是完全不声明 `MixinConfigs`（`hrsign-1211-forge/build.gradle:132-134`） |
+| 本模组 mixin | `compatibilityLevel JAVA_21`；**实现口径：1.21.1 的第三方 mixin 只落在 Fabric 侧**——`hrsign-1211-fabric/src/main/resources/lupai-heishan.mixins.json`（`required:false` + plugin 守门，2026-12-12 新增）承载 `HeishanVehicleStopMixin` / `HeishanTrafficRangeMixin` / `JunctionSignalMixin`，因为**车流 1.21.1 有 Fabric 版**（0.8.1，已接）；MTR 在 1.21.1 双端都不可用（Fabric 只有 4.1.0-beta 且包名已变、Forge 无），车流 **Forge 侧无 1.21.1 版** ⇒ **1.21.1-Forge 完全不声明 `MixinConfigs`**（`hrsign-1211-forge/build.gradle:132-134`），自有 mixin 仍只有 `LevelRendererMixin` / `CameraMixin` |
 | ⚠ 渲染特殊 API | 同 4.3（shader getter / GlStateManager / `debugQuads`） |
 
 ---
@@ -256,7 +266,7 @@
 **⚠ 致命细节（实测证据）**：MTR 4.x **把包名从 `mtr.*` 改成了 `org.mtr.*`**，并且 3.x 的 `mtr.data.TrainServer` 在 4.0.5 里**不存在**（已核实 4.0.5 forge 1.19.2 jar 的类清单：有 `org/mtr/core/data/PathData.class`，无任何 `TrainServer.class`，新增 `org/mtr/core/simulation/Simulator`、`VehiclePosition$BlockedSegment`、`SignalBlockUpdate`）。
 ⇒ 现工程的 `@Mixin(targets = "mtr.data.TrainServer")` 在 MTR 4.x 上**必然找不到目标**（`required:false` 所以不崩，但功能静默失效）。
 
-**最终实现口径（0.1.0 实际交付，见 §1.1）**：**只有 1.20.1-Forge 一格带 MTR 桥接**（`lupai-mtr.mixins.json` + 本地 `libs/MTR-forge-1.20.1-3.6.7.1.jar`，实测含 `mtr/data/TrainServer`、`mtr/path/PathData`）；其余五格**一律不启用**，红绿灯走模组自带本地四相位：
+**最终实现口径（0.1.0 实际交付，见 §1.1）**：**只有 1.20.1-Forge 一格带 MTR 桥接**（`lupai-mtr.mixins.json` + 本地 `libs/MTR-forge-1.20.1-3.6.7.1.jar`，实测含 `mtr/data/TrainServer`、`mtr/path/PathData`）；其余五格**MTR 一律不启用**，红绿灯走模组自带本地四相位（⚠ 这条只说 MTR；**黑山车流是另一回事**，2026-12-12 起 1.20.1-Fabric / 1.21.1-Fabric 也已接上，见 §1.1 与 `docs/trafficpulse-fabric-integration.md`）：
 
 | 版本 | MTR 桥接 | 为什么 |
 |---|:-:|---|
@@ -293,7 +303,7 @@
 | forgeconfigapiport（Fabric 侧的 `ForgeConfigSpec`） | `4.2.11` | `v8.0.3-1.20.1-Fabric` | `v21.1.6-1.21.1-Fabric` | 【实测】Modrinth：**三版本 Fabric 都有** ⇒ 配置代码可共享 |
 | Mixin AP | `org.spongepowered:mixin:0.8.5:processor` | 同 | 同（JDK21 若报错升 0.8.7） | 【待验】 |
 | MTR | 3.2.2 jar 存在但**桥接不启用**（Mixin AP 两头堵） | 3.6.7.1（本地 `libs/`）**桥接启用** | Fabric 4.1.0-beta（不兼容）/ Forge 无 ⇒ **双端都不启用** | 得 ≠ 用：见 §5.1 的「最终实现口径」表 |
-| 黑山车流 TrafficPulse | ❌ 无该版本 | ✅ `trafficpulse-heishan-forge-0.8.0-1.20.1`（本地 `libs/`）**且只有 Forge 侧**（1.20.1-Fabric 也没有） | ❌ | 六个 jar 里只有 1201-forge 的 manifest 声明 `JunctionSignalMixin`/`LampRendererGuardMixin` |
+| 黑山车流 TrafficPulse | ❌ 无该版本（官方只发了 1.20.1 Forge + 1.20.1/1.21.1 Fabric） | ✅ 两份都有：Forge `trafficpulse-heishan-forge-0.8.0-1.20.1`、Fabric `trafficpulse-heishan-fabric-0.8.1-1.20.1`（本地 `libs/`） | Fabric ✅ `trafficpulse-heishan-fabric-0.8.1-1.21.1`；**Forge 侧没有**（1.21.1 只发 Fabric / NeoForge） | 1201-Forge 走 manifest 声明 `JunctionSignalMixin`/`LampRendererGuardMixin`；两个 Fabric 格走独立配置 `lupai-heishan.mixins.json`（**不改第三方 jar**） |
 | Oculus / Iris | Oculus（Forge 专属）/ Iris（Fabric） | 同 | 同 | 代码里是**反射探测** `net.irisshaders.iris.api.v0.IrisApi`（Oculus 内嵌同名）⇒ 两侧都能用，`=` |
 | IVR | ❌ | ✅（Forge） | ? | 全反射注册，缺席即跳过 |
 
@@ -307,7 +317,8 @@
 | 1.19.2 的 MTR（jar 有、Mixin AP 不可行） | ✅已落地：1.19.2 发布 jar 不带 MTR mixin，`lupai.mixins.json` 为空配置 | 少一个功能，不崩 |
 | 1.20.1-Fabric 的 MTR（4.0.5 无 TrainServer） | ✅已落地：不挂 classpath、无 mtr mixin | 少一个功能，不崩 |
 | Architectury 1.21.1-Forge | 不引入 Architectury，用自建 6 个适配器（本来就是首选） | 0 |
-| 黑山车流 1.19.2 / 1.20.1-Fabric / 1.21.1 | ✅已落地：五格都没有车流 mixin，相位退回模组自带四相位 | 灯色与车流不一致（视觉差异） |
+| 黑山车流 1.19.2（两端）/ 1.21.1-Forge | ✅已落地：这 3 格都没有车流 mixin，相位退回模组自带四相位 | 灯色与车流不一致（视觉差异） |
+| — 黑山车流 1.20.1-Fabric / 1.21.1-Fabric | ✅已落地（2026-12-12）：mixin 注入接管 `WorldVehicleRenderer.draw` 里的 `TrafficNetwork.visit` + 相位桥，玩家装官方车流即生效 | 不装车流时整份配置一条不应用（`required:false` + plugin 守门），日志零噪音 |
 | forgeconfigapiport 某版本拿不到 | 自写 JSON 配置（3 个字段，~120 行），Forge 侧仍用 `ForgeConfigSpec` | 配置文件格式分叉（`.toml` vs `.json`） |
 | ForgeGradle 对 1.21.1 失败 | 该版本 Forge 先出「能加载、不崩、基础放置/编辑可用」的最小版，1.21.1 只发 Fabric 正式版 | 版本覆盖少一格 |
 

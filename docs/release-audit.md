@@ -154,7 +154,7 @@ release/1.20.1-forge/HRoadSIGN-0.1.0+mc1.20.1-forge.jar   ← 内容与 build/li
 | 功能 | port-matrix 的说法 | 实现事实（本次实测/读码） | 判定 |
 |---|---|---|---|
 | MTR 桥接（红绿灯拦列车） | §4.1：1.19.2 用 `1.19.2-3.2.2-hotfix-1`，"若玩家装 4.x 则静默失效"；§5.1 同 | **只有 1.20.1-Forge 声明了 `lupai-mtr.mixins.json`**。1.19.2 双端无此配置、`hrsign-1192-forge/build.gradle` 第 69–78 行明确写"1.19.2 的发布 jar 不带 MTR 桥接 mixin（编译期两头堵）"；1.20.1-Fabric 的 mixin 类在 jar 里但**未在 mixins.json 声明**；1.21.1 双端关闭 | **文档错**（MJ-7）。实现的选择是有意且有理由的，文档没跟上 |
-| 黑山车流（TrafficPulse 相位） | §5.3：只有 forge 1.20.1 有 | `JunctionSignalMixin` / `LampRendererGuardMixin` 只在 1.20.1-Forge 的 `lupai.mixins.json` 声明 | ✅ 一致 |
+| 黑山车流（TrafficPulse 相位） | 2026-12-12 更新：forge 1.20.1 + fabric 1.20.1/1.21.1 | Forge 侧 `JunctionSignalMixin` 在 1.20.1-Forge；Fabric 侧 `lupai-heishan.mixins.json`（3 个 mixin，required:false）在 1.20.1/1.21.1-Fabric | ✅ 已按实际更正 |
 | 1.19.2 创造标签页 | §4.1：`Registries.CREATIVE_MODE_TAB` 不存在 ⇒ "该版本不做创造标签，物品走 `/give`" | 代码走了备选路线（`compat/CreativeTabs1192` 反射挂 vanilla `TABS` 静态数组）。**dev 环境成功、发布 jar 必然失败**（见 §7 的 `f_40748_` 证据）⇒ 最终结果与文档一致，但**过程与文档描述不同**，且 dev 日志会给出"已挂载"的假象 | ⚠ 结果对、描述不完整（MJ-7 附条） |
 | 1.20.1 / 1.21.1 创造标签页 | §4.2/§4.3/§4.5/§4.6：走 registry / `FabricItemGroup.builder()` | 1.20.1 双端 `DeferredRegister<CreativeModeTab>` + `CreativeModeTab.builder()`；1.21.1 双端分别为 `DeferredRegister` 与 `FabricItemGroup.builder()` ⇒ **生产环境正常，不依赖反射** | ✅ 一致 |
 | 1.21.1 MTR / 黑山 | §5.4：1.21.1 关闭 | 双端均无这两份集成 | ✅ 一致 |

@@ -466,7 +466,7 @@ public abstract class LupaiScreen extends Screen {
 | 牌照面 AWT 绘制 + 磁盘缓存 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 纯 core |
 | 自动算出路口版面（JunctionFinder） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 纯 core |
 | LOD 远景（2D 牌面） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | `SignLodRenderer` |
-| **黑山车流相位桥**（`JunctionSignalMixin`） | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | 第三方 jar 仅 forge 1.20.1；`required:false` 自动跳过 ⇒ 退回四相位 |
+| **黑山车流相位桥**（`JunctionSignalMixin`） | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | 2026-12-12 更正：车流官方有 forge 1.20.1 + fabric 1.20.1/1.21.1（1.21.1-Forge 无）；Fabric 侧用 mixin 注入官方 jar，不装车流时 `required:false` 跳过 |
 | **黑山车流护栏**（`LampRendererGuardMixin`） | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | 同上 |
 | **MTR 列车拦截** | ⚠ 锁 MTR 3.2.2 | ⚠ 锁 3.2.2-Fabric | ✅ 锁 3.6.7.1/3.2.2 | ⚠ 需 Fabric 3.x | ❌ **关闭** | ❌ **关闭** | MTR 4.x 已 `org.mtr.*` 且无 `TrainServer`（实测）；1.21.1-Forge 无 MTR |
 | **光影（Oculus/Iris）自适应** | ✅ 反射探测 | ✅ 反射探测 | ✅ | ✅ | ⚠ 待验 | ⚠ 待验 | 只探测 `net.irisshaders.iris.api.v0.IrisApi`，缺席即走非光影路径 |
@@ -487,7 +487,7 @@ public abstract class LupaiScreen extends Screen {
 | # | 风险 | 判据（怎么判它发生了） | 缓解 |
 |---|---|---|---|
 | **R1** | MTR 4.x 包名迁移导致拦截静默失效 | `ZipFile.OpenRead(mtr-4*.jar).Entries \| ? FullName -match 'mtr/data/TrainServer'` 返回空 | 锁 MTR 3.x（1.19.2:3.2.2 / 1.20.1:3.6.7.1）；文档写明 4.x 不支持；1.21.1 关闭 |
-| **R2** | 黑山车流只有 forge 1.20.1 | 在 1192/1211 工程里 `grep -r heishan` 有引用但运行时类不在 ⇒ mixin 日志无 `Mixing … into heishan` | 三份 mixin 配置拆开（`lupai-traffic.mixins.json` 只在 1201-forge 的 manifest/fabric.mod.json 里声明），其余版本不加载 |
+| **R2** | 黑山车流此前只在 1.20.1-Forge 验证（2026-12-12 已补 Fabric 1.20.1/1.21.1） | 在 1192/1211 工程里 `grep -r heishan` 有引用但运行时类不在 ⇒ mixin 日志无 `Mixing … into heishan` | 三份 mixin 配置拆开（`lupai-traffic.mixins.json` 只在 1201-forge 的 manifest/fabric.mod.json 里声明），其余版本不加载 |
 | **R3** | Forge 52 的 `SimpleChannel` 可能已移除 | `javap -cp forge-1.21.1-52.1.21_mapped_official_1.21.1.jar net.minecraftforge.network.simple.SimpleChannel` 报 `找不到类` | 保留则零改动；否则 7+2 包改 `CustomPacketPayload` + `StreamCodec`（语义等价，`FriendlyByteBuf` 逻辑照旧） |
 | **R4** | Fabric 1.21.1 网络 API 是全新一套 | 编译期报 `PayloadTypeRegistry` 不存在（说明用错了版本），或运行时 `registerGlobalReceiver` 签名不匹配 | 直接用 1.20.5+ 新 API（`PayloadTypeRegistry` + `CustomPacketPayload`），不要试图复用 1.20.1 Fabric 写法 |
 | **R5** | 1.21.1 `renderBackground` 签名（4 参） | 编译报 `方法 renderBackground 无法应用于给定类型`（4 处） | 已在 `src/1211` 的 Screen 里改成 4 参；`LupaiScreen` 基类收敛这一处差异 |
@@ -514,7 +514,7 @@ public abstract class LupaiScreen extends Screen {
 | jar 文件名 | `HRoadSIGN-0.1.0+mc1.20.1-forge.jar` | 沿用 `mod_archive_name`，避免历史上 `lupai-0.1.0.jar` 与 `HZYRoadSIGN-0.1.0.jar` 并存 |
 | 后续修 bug | **改 core → 六版本同升**（`0.1.1`）；只影响单版本 → 只升该版本（`0.1.1+mc1.21.1-fabric`） | 判据：改动落在 `src/core` ⇒ 六个 `mod_version` 一起改；改动落在 `src/<ver>` 或平台工程 ⇒ 只改那一两个 |
 | 首发建议 | 六版本同时发 `0.1.0`，**1.21.1-Forge 标 `beta`**（受 R3/R7/R9 影响） | 不让一个不确定的格子拖住其余五格 |
-| 发布页必写 | MTR 需 3.x（4.x 不崩但拦截失效）；黑山车流仅 1.20.1-Forge | 避免「装了不生效」的投诉 |
+| 发布页必写 | MTR 需 3.x（4.x 不崩但拦截失效）；黑山车流 1.20.1-Forge/Fabric、1.21.1-Fabric 可用（1.21.1-Forge 无） | 避免「装了不生效」的投诉 |
 | 缓存 | `SignContent.BUILD_VER` 与 `big|L<n>|` 版本号**随牌面逻辑改动同步 +1** | 沿用 AGENTS.md 第 6 节铁律；六版本共用 core ⇒ 一次生效 |
 
 ---

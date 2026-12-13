@@ -12,6 +12,14 @@ group = mod_group_id
 // 也就不会再出现「lupai-xxx.jar 和 HZYRoadSIGN-xxx.jar 同时躺在 mods 里」的重复加载崩溃。
 base { archivesName = findProperty('mod_archive_name') ?: mod_id }
 
+// ⚠⚠ 让 jar 文件名<b>精确等于</b> <mod_archive_name>.jar，不追加 -。
+//   否则产物会是 HRoadSIGN-0.1.0-1.20.1forge-0.1.0.jar（版本被拼两次），
+//   和 AGENTS.md 里约定的名字对不上，部署脚本/别的团队会拷错文件。
+//   ⚠ version 仍然参与 mods.toml 的 version 字段（那是「mod 版本」，保持干净语义版本）。
+jar {
+    archiveFileName = "${findProperty('mod_archive_name') ?: mod_id}.jar"
+}
+
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {

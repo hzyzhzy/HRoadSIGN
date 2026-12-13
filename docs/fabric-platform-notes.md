@@ -221,7 +221,7 @@ TAIL 处的 PoseStack 状态与 Forge 的 AFTER_BLOCK_ENTITIES 一致（中间�
 | 配置（SignalSource / MTR enable / radius） | ✅ | forgeconfigapiport 8.0.3，`config/lupai-client.toml`，**LupaiConfig.java 一字未改** |
 | 相机运镜 / FOV 预览 | ✅ | CameraMixin（**判据**：进信号杆编辑界面视角被抬到杆前；若不动 = mixin 未挂） |
 | 光影（Iris/Oculus）自适应 | ✅ 反射探测 | 缺席即走非光影路径 |
-| **黑山车流相位桥 / 护栏**（2 个 mixin） | ❌ **不加载** | 第三方 jar 只有 forge 1.20.1。类仍在共享源（`src/1201/mixin/`），但 `lupai.mixins.json` 不列它们 ⇒ 运行时不会被应用，也不报错。**退回本模组四相位** |
+| **黑山车流相位桥 / 护栏**（2 个 mixin） | ❌ **不加载** | 2026-12-12 更新：车流官方已有 fabric 1.20.1 / 1.21.1（0.8.1），Fabric 侧改为 **mixin 注入官方 jar**（`lupai-heishan.mixins.json`，`required:false`）；详见 `docs/trafficpulse-fabric-integration.md`。 |
 | **MTR 列车拦截** | ❌ **不生效** | 实测 MTR **Fabric 4.0.5 里没有 `mtr/data/TrainServer`**（jar 共 10342 项，命中 0）⇒ `TrainServerSignalMixin` 的 `targets` 找不到，`required:false` 自动跳过 |
 | dev 性能基准（BenchClient/BenchHarness） | ❌ 桩 | `BenchHarness.ENABLED = false`（static final ⇒ 8 处分支被 javac 内联消除，零开销） |
 | IVR 误剔除兼容 | ❌ 无 IVR | 全反射，缺席即跳过 |

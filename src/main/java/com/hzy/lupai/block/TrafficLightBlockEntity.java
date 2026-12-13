@@ -348,9 +348,17 @@ public class TrafficLightBlockEntity extends BlockEntity {
         double[] jn = com.hzy.lupai.data.SignContent.nearestJunction(
                 getBlockPos().getX() + 0.5, getBlockPos().getZ() + 0.5, getFacing(),
                 getBlockPos().getY());
+        boolean nsAxis = isNorthSouthGroup();
         if (jn != null) {
+            // ① 服务端：优先用客户端上报的车流相位（专用服上服务端自己拿不到车流数据）。
+            //    没装车流 ⇒ 缓存永远是空的 ⇒ 这一步直接 -1，行为与以前完全一致。
+            if (!lv.isClientSide) {
+                int reported = com.hzy.lupai.data.TrafficPhaseCache.lookup(jn[0], jn[1], nsAxis, gameTime);
+                if (reported >= 0) return reported == 0 ? "g" : reported == 1 ? "y" : "r";
+            }
+            // ② 同进程（单人 / 集成服务器）或客户端渲染：直接问车流的相位桥
             int tp = com.hzy.lupai.client.traffic.TrafficPulseSignals.resolve(
-                    jn[0], jn[1], isNorthSouthGroup(), gameTime);
+                    jn[0], jn[1], nsAxis, gameTime);
             if (tp >= 0) return tp == 0 ? "g" : tp == 1 ? "y" : "r";
         }
 
@@ -367,7 +375,7 @@ public class TrafficLightBlockEntity extends BlockEntity {
         final long ewLeftStart = ewThroughEnd + y, ewLeftEnd = ewLeftStart + lg;
 
         boolean isLeft = (kind == SLOT_LIGHT_LEFT);
-        boolean ns = isNorthSouthGroup();
+        boolean ns = nsAxis;
 
         long greenStart = ns ? (isLeft ? nsLeftStart : nsThroughStart)
                              : (isLeft ? ewLeftStart : ewThroughStart);

@@ -70,6 +70,8 @@ public final class PosterCommand {
                 + Math.round(x) + "," + Math.round(z) + ")"), false);
         src.sendSuccess(() -> Component.literal("  南北向: " + ns), false);
         src.sendSuccess(() -> Component.literal("  东西向: " + ew), false);
+        src.sendSuccess(() -> Component.literal("  §6相位来源: §r"
+                + com.hzy.lupai.data.TrafficPhaseCache.describe()), false);
         return 1;
     }
 
@@ -98,36 +100,69 @@ public final class PosterCommand {
     }
 
     /**
-     * {@code /lupai mtr} —— 自检用：打印服务端灯表规模，并主动触发 MTR 的
-     * {@code mtr.data.TrainServer} 类加载，好让 debug.log 里出现
-     * {@code Mixing TrainServerSignalMixin ... into mtr.data.TrainServer}，
-     * 用来确认「列车拦停」那个 mixin 到底注进去了没有。
+     * {@code /lupai mtr} —— 自检用。三件事：
+     * <ol>
+     *   <li>打印服务端灯表规模 / 其中几盏是红的 / 当前有几列车正被拦；</li>
+     *   <li>主动触发 {@code mtr.data.Train} 和 {@code mtr.data.TrainServer} 的类加载，
+     *       好让 debug.log 里出现 {@code Mixing ... into mtr.data.Train}；</li>
+     *   <li><b>直接验证 mixin 到底注进去没有</b>：mixin 会把注入方法以 {@code lupai$xxx}
+     *       的私有方法挂到目标类上，扫一遍 {@code getDeclaredMethods()} 就知道 ——
+     *       不用去翻 debug.log，也不用猜。</li>
+     * </ol>
+     * 这一条是 2026-12-13 加的：之前 debug.log 里只有 {@code Preparing lupai-mtr.mixins.json (1)}、
+     * 没有 {@code Mixing ...}，谁都说不清是「没注入」还是「目标类根本没加载」。
      */
     private static int mtrStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
         int lights = com.hzy.lupai.mtr.MtrSignalRegistry.size();
+        int reds = com.hzy.lupai.mtr.MtrSignalRegistry.redCount();
+        int holding = com.hzy.lupai.mtr.MtrSignalRegistry.holdingCount();
         src.sendSuccess(() -> Component.literal("§e[lupai] MTR 自检"), false);
-        src.sendSuccess(() -> Component.literal("  服务端登记的红绿灯: §b" + lights + "§r 盏"), false);
+        src.sendSuccess(() -> Component.literal("  服务端登记的红绿灯: §b" + lights
+                + "§r 盏（此刻红: §c" + reds + "§r，正被拦的列车: §b" + holding + "§r）"), false);
+        src.sendSuccess(() -> Component.literal("  相位来源: §b"
+                + com.hzy.lupai.data.TrafficPhaseCache.describe()), false);
 
-        String cls;
-        try {
-            Class<?> c = Class.forName("mtr.data.TrainServer", false, PosterCommand.class.getClassLoader());
-            cls = "已加载 " + c.getSimpleName() + "（类加载成功）";
-        } catch (Throwable t) {
-            cls = "未安装或加载失败: " + t.getClass().getSimpleName();
-        }
-        final String clsMsg = cls;
-        src.sendSuccess(() -> Component.literal("  mtr.data.TrainServer: §b" + clsMsg), false);
+        src.sendSuccess(() -> Component.literal("  " + probe("mtr.data.Train", "TrainStopLineMixin")), false);
+        src.sendSuccess(() -> Component.literal("  " + probe("mtr.data.TrainServer", "TrainServerSignalMixin")), false);
 
-        boolean cfg;
-        try {
-            cfg = com.hzy.lupai.config.LupaiConfig.MTR_ENABLE.get();
-        } catch (Throwable t) {
-            cfg = false;
-        }
-        final boolean cfgMsg = cfg;
-        src.sendSuccess(() -> Component.literal("  配置 mtr.enable: §b" + cfgMsg), false);
+        boolean en = com.hzy.lupai.config.LupaiConfig.mtrEnable();
+        boolean precise = com.hzy.lupai.config.LupaiConfig.mtrPrecise();
+        double perp = com.hzy.lupai.config.LupaiConfig.mtrPerp();
+        double look = com.hzy.lupai.config.LupaiConfig.mtrLookahead();
+        src.sendSuccess(() -> Component.literal("  配置: enable=§b" + en + "§r precise_stop=§b" + precise
+                + "§r perp=§b" + perp + "§r lookahead=§b" + look), false);
         return 1;
+    }
+
+    /**
+     * 加载目标类并检查它身上有没有本模组的注入方法。
+     *
+     * @param className  目标类
+     * @param mixinShort 只用来拼给人看的名字
+     */
+    private static String probe(String className, String mixinShort) {
+        try {
+            Class<?> c = Class.forName(className, false, PosterCommand.class.getClassLoader());
+            StringBuilder found = new StringBuilder();
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                // ⚠ 用 contains 不能用 startsWith：Mixin 给注入方法加了 handler$xxx$ 前缀，
+                //   实际名字是 handler$zbc000$lupai$blockAtRedLight。踩过一次。
+                String mn = m.getName();
+                // ⚠ 别用 startsWith("lupai$")：Mixin 会给注入方法加 handler$xxx$ 前缀，
+                //   实际可能是 handler$zbc000$lupai$blockAtRedLight。三个 token 都认。
+                if (mn.contains("lupai") || mn.contains("blockAtRedLight") || mn.contains("planStopAtSignal")) {
+                    if (found.length() > 0) found.append(',');
+                    found.append(m.getName());
+                }
+            }
+            if (found.length() == 0) {
+                return className + ": §c未看到 lupai$ 注入方法 —— " + mixinShort + " 没挂上";
+            }
+            return className + ": §a已注入 §7(" + found + ")";
+        } catch (Throwable t) {
+            return className + ": §7未安装/加载失败（" + t.getClass().getSimpleName() + "）";
+        }
     }
 
     /** 玩家视线指到的牌子；没指到就在 24 格内找视线最正的一块 */
