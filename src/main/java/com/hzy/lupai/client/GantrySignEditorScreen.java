@@ -39,6 +39,8 @@ public class GantrySignEditorScreen extends Screen {
     private static final int[] SHAPE_COLORS = {0xFF101010, 0xFFFFFFFF, 0xFFD7263D, 0xFF0054A6, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFF8E8E93};
     private static final String[] SHAPE_COLOR_NAMES = {"黑", "白", "红", "蓝", "绿", "黄", "橙", "灰"};
     private static final String[] DYN_NAMES = {"前方路名", "左侧路名", "右侧路名", "当前路名", "方向字"};
+    private static final int[] TEXT_COLORS = {0, 0xFFFFFFFF, 0xFF101010, 0xFFD7263D, 0xFF0054A6, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21};
+    private static final String[] TEXT_COLOR_NAMES = {"自动", "白", "黑", "红", "蓝", "绿", "黄", "橙"};
 
     private static final class Item {
         String text = "";
@@ -78,7 +80,7 @@ public class GantrySignEditorScreen extends Screen {
     private int px, py, pw, ph;
     private int chipX, chipY, chipS, chipGap;
     private EditBox textBox;
-    private Btn bSave, bCancel, bDel, bAddShape, bAddDyn, bShapeColor, bWarn;
+    private Btn bSave, bCancel, bDel, bAddShape, bAddDyn, bShapeColor, bWarn, bTextColor;
 
     private boolean dragging;
     private int dragIdx = -1;
@@ -146,6 +148,7 @@ public class GantrySignEditorScreen extends Screen {
                         Item it = new Item();
                         it.x = Float.parseFloat(a[1]); it.y = Float.parseFloat(a[2]); it.size = Float.parseFloat(a[3]);
                         it.text = a[4];
+                        if (a.length >= 6) { try { it.color = Integer.parseInt(a[5]); } catch (Throwable ignored) { } }
                         ld.items.add(it);
                     }
                     case "I" -> {
@@ -160,6 +163,7 @@ public class GantrySignEditorScreen extends Screen {
                         Item it = new Item();
                         it.x = Float.parseFloat(a[1]); it.y = Float.parseFloat(a[2]); it.size = Float.parseFloat(a[3]);
                         it.dyn = Math.max(0, Integer.parseInt(a[4]));
+                        if (a.length >= 6) { try { it.color = Integer.parseInt(a[5]); } catch (Throwable ignored) { } }
                         ld.items.add(it);
                     }
                     case "S" -> {
@@ -230,12 +234,12 @@ public class GantrySignEditorScreen extends Screen {
                     sb.append('\n');
                 }
             } else if (it.dyn >= 0) {
-                sb.append("D\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.dyn).append('\n');
+                sb.append("D\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.dyn).append('\t').append(it.color).append('\n');
             } else if (it.icon >= 0) {
                 sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\n');
             } else {
                 String txt = it.text == null ? "" : it.text.replace("\t", " ").replace("\n", " ");
-                sb.append("T\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(txt).append('\n');
+                sb.append("T\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(txt).append('\t').append(it.color).append('\n');
             }
         }
         return sb.toString();
@@ -398,7 +402,8 @@ public class GantrySignEditorScreen extends Screen {
                 java.awt.Font fn = fb != null ? fb.deriveFont(pxs) : f.deriveFont(java.awt.Font.BOLD);
                 java.awt.FontMetrics fm = g.getFontMetrics(f);
                 float baseY = it.y * H + (fm.getAscent() - fm.getDescent()) / 2f;
-                drawMixedText(g, txt, f, fn, W, it, fg, baseY, pxs);
+                java.awt.Color tcol = it.color == 0 ? fg : new java.awt.Color(it.color, true);
+                drawMixedText(g, txt, f, fn, W, it, tcol, baseY, pxs);
             }
         }
         g.setClip(oldClip);
@@ -436,7 +441,7 @@ public class GantrySignEditorScreen extends Screen {
                 java.awt.font.GlyphVector gv = ff.createGlyphVector(g.getFontRenderContext(), sub);
                 java.awt.Shape shp = gv.getOutline(x, baseY);
                 g.fill(shp);
-                g.setStroke(new java.awt.BasicStroke(Math.max(1f, px * 0.035f), java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                g.setStroke(new java.awt.BasicStroke(Math.max(0.5f, px * 0.016f), java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                 g.draw(shp);
             } else {
                 g.drawString(sub, x, baseY);
@@ -509,6 +514,8 @@ public class GantrySignEditorScreen extends Screen {
         y += 22;
         bShapeColor = addBtn(sx, y, sw, 18, this::shapeColorText, this::cycleShapeColor);
         y += 22;
+        bTextColor = addBtn(sx, y, sw, 18, this::textColorText, this::cycleTextColor);
+        y += 22;
         addBtn(sx, y, sw, 18, () -> "＋ 图标…", this::openIconPicker);
         y += 22;
         bDel = addBtn(sx, y, sw, 18, () -> "删除所选", this::delItem);
@@ -565,6 +572,25 @@ public class GantrySignEditorScreen extends Screen {
         int idx = 0;
         for (int i = 0; i < SHAPE_COLORS.length; i++) if (SHAPE_COLORS[i] == c) { idx = i; break; }
         return "颜色：" + SHAPE_COLOR_NAMES[idx] + " ↻";
+    }
+
+    private String textColorText() {
+        if (selected < 0 || selected >= items.size()) return "文字颜色";
+        Item it = items.get(selected);
+        if (it.icon >= 0 || it.shape >= 0) return "文字颜色";
+        int idx = 0;
+        for (int i = 0; i < TEXT_COLORS.length; i++) if (TEXT_COLORS[i] == it.color) { idx = i; break; }
+        return "文字颜色：" + TEXT_COLOR_NAMES[idx] + " ↻";
+    }
+
+    private void cycleTextColor() {
+        if (selected < 0 || selected >= items.size()) return;
+        Item it = items.get(selected);
+        if (it.icon >= 0 || it.shape >= 0) return;
+        int idx = 0;
+        for (int i = 0; i < TEXT_COLORS.length; i++) if (TEXT_COLORS[i] == it.color) { idx = i; break; }
+        it.color = TEXT_COLORS[(idx + 1) % TEXT_COLORS.length];
+        previewDirty = true;
     }
 
     private void cycleShapeColor() {
@@ -650,6 +676,7 @@ public class GantrySignEditorScreen extends Screen {
             textBox.setFocused(false);
         }
         if (bShapeColor != null) bShapeColor.visible = it != null && it.shape >= 0;
+        if (bTextColor != null) bTextColor.visible = it != null && it.shape < 0 && it.icon < 0;
     }
 
     private void placeTextBox(Item it) {

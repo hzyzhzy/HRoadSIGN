@@ -172,7 +172,10 @@ public class PosterSelectScreen extends Screen {
         int l = left();
         int t = top();
 
-        this.pathBox = new EditBox(this.font, l + 6, t + 22, panelW() - 130, 18,
+        int rowAvail = Math.max(120, panelW() - 130);
+        int pW = Math.max(70, (int) (rowAvail * 0.40));
+        int uW = Math.max(80, rowAvail - pW - 6 - 4 - 86);
+        this.pathBox = new EditBox(this.font, l + 6, t + 22, pW, 18,
                 Component.literal("路径"));
         this.pathBox.setMaxLength(512);
         this.pathBox.setValue(currentDirectory.toString());
@@ -247,14 +250,15 @@ public class PosterSelectScreen extends Screen {
         }
 
         // ---- 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调 ----
-        int uy = t + panelH() - (onPick == null ? 114 : 86);
-        this.urlBox = new EditBox(this.font, l + 6, uy, panelW() - 100, 18,
+        // 直链输入框：直接放在路径框同一行右侧（不再压在缩略图/出口编号上）
+        int ux = l + 6 + pW + 6;
+        this.urlBox = new EditBox(this.font, ux, t + 22, uW, 18,
                 Component.literal("网络图片直链 URL（http/https）"));
         this.urlBox.setMaxLength(2048);
-        this.urlBox.setHint(Component.literal("粘贴图片直链后点『应用在线图片』（在线显示，不下载）"));
+        this.urlBox.setHint(Component.literal("图片直链 https://..."));
         this.addRenderableWidget(this.urlBox);
         this.urlBtn = Button.builder(Component.literal("应用在线图片"), b -> downloadUrl())
-                .bounds(l + panelW() - 92, uy, 86, 18).build();
+                .bounds(ux + uW + 4, t + 22, 86, 18).build();
         this.addRenderableWidget(this.urlBtn);
         if (onPick == null) {
             // 自定义路牌 / 双面自定义路牌：选图界面里直接进入类 PPT 牌面编辑器
