@@ -247,12 +247,13 @@ public class PosterSelectScreen extends Screen {
         }
 
         // ---- 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调 ----
-        this.urlBox = new EditBox(this.font, l + 6, t + panelH() - 86, panelW() - 70, 18,
+        this.urlBox = new EditBox(this.font, l + 6, t + panelH() - 86, panelW() - 100, 18,
                 Component.literal("网络图片直链 URL（http/https）"));
         this.urlBox.setMaxLength(2048);
+        this.urlBox.setHint(Component.literal("粘贴图片直链 https://... ，然后点右边『应用在线图片』（直接在线显示，不下载）"));
         this.addRenderableWidget(this.urlBox);
-        this.urlBtn = Button.builder(Component.literal("下载"), b -> downloadUrl())
-                .bounds(l + panelW() - 62, t + panelH() - 86, 56, 18).build();
+        this.urlBtn = Button.builder(Component.literal("应用在线图片"), b -> downloadUrl())
+                .bounds(l + panelW() - 92, t + panelH() - 86, 86, 18).build();
         this.addRenderableWidget(this.urlBtn);
 
         refresh();
@@ -266,7 +267,12 @@ public class PosterSelectScreen extends Screen {
             return;
         }
         if (onPick == null) {
-            status = "直链图片仅支持龙门架槽位选图";
+            try {
+                com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(new com.hzy.lupai.net.PosterNet.SetPoster(pos, u, side, ratio));
+                status = "已应用在线图片（直链）";
+            } catch (Throwable t) {
+                status = "应用失败：" + t.getMessage();
+            }
             return;
         }
         try {

@@ -62,6 +62,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private final BlockPos gantryPos;
+    private final boolean signMode;
     private final float aspect;
     private final String initialName;
     private final Consumer<String> onPick;
@@ -102,8 +103,13 @@ public class GantrySignEditorScreen extends Screen {
     private boolean previewDirty = true;
 
     public GantrySignEditorScreen(BlockPos gantryPos, float aspect, String currentName, Consumer<String> onPick) {
+        this(gantryPos, aspect, currentName, onPick, false);
+    }
+
+    public GantrySignEditorScreen(BlockPos gantryPos, float aspect, String currentName, Consumer<String> onPick, boolean signMode) {
         super(Component.literal("牌面编辑器"));
         this.gantryPos = gantryPos;
+        this.signMode = signMode;
         this.aspect = Math.max(0.5f, aspect);
         this.initialName = currentName == null ? "" : currentName;
         this.onPick = onPick;
@@ -1137,7 +1143,7 @@ public class GantrySignEditorScreen extends Screen {
 
     private void backToGantry() {
         // 退出编辑器 → 回到龙门架编辑界面（真正退出世界由它的「完成」/Esc 的 CameraRig.leave 负责，另有客户端 tick 兜底）
-        Minecraft.getInstance().setScreen(new GantryEditScreen(gantryPos));
+        Minecraft.getInstance().setScreen(signMode ? new SignEditScreen(gantryPos) : new GantryEditScreen(gantryPos));
     }
 
     @Override

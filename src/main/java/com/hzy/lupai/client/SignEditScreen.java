@@ -187,6 +187,21 @@ public class SignEditScreen extends Screen {
             addRenderableWidget(sideButton);
         }
 
+        if (sbe != null && sbe.getBlockState().getBlock() instanceof com.hzy.lupai.block.SignBlock sbk
+                && (sbk.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER || sbk.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER2)) {
+            addRenderableWidget(Button.builder(Component.literal("在线图片"), b ->
+                    Minecraft.getInstance().setScreen(new PosterSelectScreen(pos, this, null)))
+                    .bounds(pvX() + 118, barY, 84, 18).build());
+            addRenderableWidget(Button.builder(Component.literal("牌面编辑"), b -> {
+                final int ratioCode = sbe.getPosterRatio(0);
+                float aspect = ratioCode == 0 ? 1.5f : (float) com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioCode);
+                Minecraft.getInstance().setScreen(new GantrySignEditorScreen(pos, aspect, sbe.getPosterName(), nm -> {
+                    com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                            new com.hzy.lupai.net.PosterNet.SetPoster(pos, nm, 0, ratioCode));
+                }, true));
+            }).bounds(pvX() + 206, barY, 84, 18).build());
+        }
+
         input = new EditBox(this.font, pvX(), barY + 22,
                 Math.max(80, previewW - 78), 18, Component.literal("文字"));
         input.setMaxLength(120);

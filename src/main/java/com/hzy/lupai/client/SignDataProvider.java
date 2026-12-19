@@ -609,6 +609,18 @@ public final class SignDataProvider {
      * 右侧没选图（posterName2 为空）时返回 <b>null</b>，调用方会回退成左图 ——
      * 这样只选了左图的牌两面显示同一张，而不是右边空着/蓝底。
      */
+    /** 把任意比例图片按 cover 方式裁切铺满 cw×ch 画布 */
+    private static BufferedImage scaleCanvas(BufferedImage src, int cw, int ch) {
+        BufferedImage out = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = out.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        double s = Math.max((double) cw / src.getWidth(), (double) ch / src.getHeight());
+        int dw = (int) Math.round(src.getWidth() * s), dh = (int) Math.round(src.getHeight() * s);
+        g.drawImage(src, (cw - dw) / 2, (ch - dh) / 2, dw, dh, null);
+        g.dispose();
+        return out;
+    }
+
     public static BufferedImage posterTexture(SignBlockEntity be, int side) {
         ensureAssets();
         // 牌面高度像素不变，宽度按该侧的比例算（6:4=1.5 用原来的 2268，5:4/4:3 按 ch 推）
@@ -620,6 +632,11 @@ public final class SignDataProvider {
         String name = side == 1 ? be.getPosterName2() : be.getPosterName();
         int idx = side == 1 ? be.getPosterIndex2() : be.getPosterIndex();
         if (side == 1 && name.isEmpty() && idx < 0) return null;
+        if (name != null && (name.startsWith("http://") || name.startsWith("https://"))) {
+            BufferedImage remote = com.hzy.lupai.client.PosterRemote.get(name);
+            if (remote == null) return null;
+            return scaleCanvas(remote, cw, ch);
+        }
 
         // ⚠ 不要回落到 at(0)：那会让「没选过图」的牌也显示库里第一张 ——
         //   表现出来就是「每放一块新海报牌都是之前的图片」。
@@ -629,6 +646,15 @@ public final class SignDataProvider {
         //   其他玩家的本地图库文件不一定一样多/次序不同，byName 找不到时回落 at(idx)
         //   会显示成完全不同的一张错图（看起来像同步了，其实张冠李戴）。
         if (e == null && name.isEmpty() && idx >= 0) e = PosterLibrary.at(idx);
+        if (e == null && name != null && !name.isEmpty()) {
+            try {
+                java.nio.file.Path pf = PosterLibrary.dir().resolve(name);
+                if (java.nio.file.Files.isRegularFile(pf)) {
+                    BufferedImage raw = javax.imageio.ImageIO.read(pf.toFile());
+                    if (raw != null) return scaleCanvas(raw, cw, ch);
+                }
+            } catch (Throwable ignored) { }
+        }
         if (e == null) {
             // 跨玩家同步缺口：BE 已经把文件名同步过来了，但本地还没有这个文件
             // （别人刚上传的图、或自己还没拉过）→ 主动向服务端 Request，否则会一直停在占位。
