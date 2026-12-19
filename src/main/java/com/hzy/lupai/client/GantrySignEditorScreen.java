@@ -80,7 +80,7 @@ public class GantrySignEditorScreen extends Screen {
     private int px, py, pw, ph;
     private int chipX, chipY, chipS, chipGap;
     private EditBox textBox;
-    private Btn bSave, bCancel, bDel, bAddShape, bAddDyn, bShapeColor, bWarn, bTextColor;
+    private Btn bSave, bCancel, bDel, bAddShape, bAddDyn, bColor, bWarn;
 
     private boolean dragging;
     private int dragIdx = -1;
@@ -99,6 +99,10 @@ public class GantrySignEditorScreen extends Screen {
     private int popup = 0;
     private int popupX, popupY;
 
+    private static String CLIP = "";
+    private final java.util.ArrayDeque<String> undoStack = new java.util.ArrayDeque<>();
+    private final java.util.ArrayDeque<String> redoStack = new java.util.ArrayDeque<>();
+    private boolean textEditSnap;
     private DynamicTexture previewTex;
     private ResourceLocation previewId;
     private int previewW = PREVIEW_W, previewH = 1;
@@ -245,6 +249,98 @@ public class GantrySignEditorScreen extends Screen {
         return sb.toString();
     }
 
+    private String serializeItem(Item it) {
+        StringBuilder sb = new StringBuilder();
+        if (it.shape >= 0) {
+            if (it.shape == 3 && it.circ != null) {
+                sb.append("C\t0x").append(Integer.toHexString(it.color)).append('\t')
+                        .append(it.circ[0]).append('\t').append(it.circ[1]).append('\t').append(it.circ[2]).append('\t').append(it.circ[3]).append('\n');
+            } else if (it.poly != null) {
+                sb.append("S\t").append(it.shape).append("\t0x").append(Integer.toHexString(it.color)).append('\t').append(it.poly.length / 2);
+                for (float v : it.poly) sb.append('\t').append(v);
+                sb.append('\n');
+            }
+        } else if (it.dyn >= 0) {
+            sb.append("D\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.dyn).append('\t').append(it.color).append('\n');
+        } else if (it.icon >= 0) {
+            sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\n');
+        } else {
+            String txt = it.text == null ? "" : it.text.replace("\t", " ").replace("\n", " ");
+            sb.append("T\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(txt).append('\t').append(it.color).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private void restoreFrom(String state) {
+        try {
+            Loaded ld = new Loaded();
+            parseInto(ld, java.util.Arrays.asList(state.split("\n")));
+            if (ld.items.isEmpty()) return;
+            items.clear(); items.addAll(ld.items);
+            bg = ld.bg; fontFamily = ld.font; warn = ld.warn;
+            selected = Math.max(0, Math.min(selected, items.size() - 1));
+            previewDirty = true;
+            syncControls();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void pushUndo() {
+        String cur = serializeData();
+        if (undoStack.isEmpty() || !undoStack.peek().equals(cur)) {
+            undoStack.push(cur);
+            if (undoStack.size() > 80) undoStack.removeLast();
+            redoStack.clear();
+        }
+        textEditSnap = false;
+    }
+
+    private void undo() {
+        if (undoStack.isEmpty()) return;
+        redoStack.push(serializeData());
+        restoreFrom(undoStack.pop());
+    }
+
+    private void redo() {
+        if (redoStack.isEmpty()) return;
+        undoStack.push(serializeData());
+        restoreFrom(redoStack.pop());
+    }
+
+    private void copySelected() {
+        if (selected >= 0 && selected < items.size()) {
+            CLIP = serializeItem(items.get(selected));
+            templateMsg = "已复制选中元素";
+        }
+    }
+
+    private void pasteClip() {
+        if (CLIP == null || CLIP.isEmpty()) return;
+        try {
+            Loaded ld = new Loaded();
+            parseInto(ld, java.util.Arrays.asList(CLIP.split("\n")));
+            if (ld.items.isEmpty()) return;
+            pushUndo();
+            Item it = ld.items.get(0);
+            if (it.shape >= 0) {
+                if (it.shape == 3 && it.circ != null) {
+                    it.circ[0] += 0.03f; it.circ[2] += 0.03f; it.circ[1] += 0.03f; it.circ[3] += 0.03f;
+                } else if (it.poly != null) {
+                    for (int i = 0; i + 1 < it.poly.length; i += 2) { it.poly[i] += 0.03f; it.poly[i + 1] += 0.03f; }
+                }
+                centerOf(it);
+            } else {
+                it.x += 0.03f; it.y += 0.03f;
+            }
+            items.add(it);
+            selected = items.size() - 1;
+            previewDirty = true;
+            syncControls();
+            templateMsg = "已粘贴";
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void saveData(String pngName) {
         try {
             Files.writeString(dataFile(pngName), serializeData(), StandardCharsets.UTF_8);
@@ -280,6 +376,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private void addShape(int type) {
+        pushUndo();
         Item it = new Item();
         it.shape = type;
         it.color = SHAPE_COLORS[0];
@@ -303,6 +400,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private void addDynamic(int kind) {
+        pushUndo();
         Item it = new Item();
         it.dyn = kind; it.x = 0.5f; it.y = 0.5f; it.size = 0.20f;
         items.add(it);
@@ -512,9 +610,7 @@ public class GantrySignEditorScreen extends Screen {
         y += 22;
         bAddShape = addBtn(sx, y, sw, 18, () -> "＋ 基本图形", () -> openPopup(1));
         y += 22;
-        bShapeColor = addBtn(sx, y, sw, 18, this::shapeColorText, this::cycleShapeColor);
-        y += 22;
-        bTextColor = addBtn(sx, y, sw, 18, this::textColorText, this::cycleTextColor);
+        bColor = addBtn(sx, y, sw, 18, this::colorBtnText, this::cycleColorBtn);
         y += 22;
         addBtn(sx, y, sw, 18, () -> "＋ 图标…", this::openIconPicker);
         y += 22;
@@ -574,6 +670,21 @@ public class GantrySignEditorScreen extends Screen {
         return "颜色：" + SHAPE_COLOR_NAMES[idx] + " ↻";
     }
 
+    /** 合并后的「颜色」按钮：图形 → 图形颜色；文字/动态文字 → 文字颜色 */
+    private String colorBtnText() {
+        if (selected < 0 || selected >= items.size()) return "颜色";
+        Item it = items.get(selected);
+        if (it.shape >= 0) return shapeColorText();
+        if (it.icon < 0) return textColorText();
+        return "颜色";
+    }
+
+    private void cycleColorBtn() {
+        if (selected < 0 || selected >= items.size()) return;
+        Item it = items.get(selected);
+        if (it.shape >= 0) cycleShapeColor(); else cycleTextColor();
+    }
+
     private String textColorText() {
         if (selected < 0 || selected >= items.size()) return "文字颜色";
         Item it = items.get(selected);
@@ -587,6 +698,7 @@ public class GantrySignEditorScreen extends Screen {
         if (selected < 0 || selected >= items.size()) return;
         Item it = items.get(selected);
         if (it.icon >= 0 || it.shape >= 0) return;
+        pushUndo();
         int idx = 0;
         for (int i = 0; i < TEXT_COLORS.length; i++) if (TEXT_COLORS[i] == it.color) { idx = i; break; }
         it.color = TEXT_COLORS[(idx + 1) % TEXT_COLORS.length];
@@ -597,6 +709,7 @@ public class GantrySignEditorScreen extends Screen {
         if (selected < 0 || selected >= items.size()) return;
         Item it = items.get(selected);
         if (it.shape < 0) return;
+        pushUndo();
         int idx = 0;
         for (int i = 0; i < SHAPE_COLORS.length; i++) if (SHAPE_COLORS[i] == it.color) { idx = i; break; }
         it.color = SHAPE_COLORS[(idx + 1) % SHAPE_COLORS.length];
@@ -605,6 +718,7 @@ public class GantrySignEditorScreen extends Screen {
 
     private void stepSize(float d) {
         if (selected < 0 || selected >= items.size()) return;
+        pushUndo();
         Item it = items.get(selected);
         if (it.shape >= 0) {
             // 图形缩放：围绕中心按比例缩放所有顶点/包围盒
@@ -628,6 +742,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private void addItem(boolean icon) {
+        pushUndo();
         Item it = new Item();
         it.x = 0.5f; it.y = 0.5f; it.size = 0.2f;
         it.text = "新文字";
@@ -649,6 +764,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private void delItem() {
+        pushUndo();
         if (items.size() > 1 && selected >= 0 && selected < items.size()) {
             items.remove(selected);
             selected = Math.max(0, selected - 1);
@@ -675,8 +791,7 @@ public class GantrySignEditorScreen extends Screen {
             if (this.getFocused() == textBox) this.setFocused(null);
             textBox.setFocused(false);
         }
-        if (bShapeColor != null) bShapeColor.visible = it != null && it.shape >= 0;
-        if (bTextColor != null) bTextColor.visible = it != null && it.shape < 0 && it.icon < 0;
+        if (bColor != null) bColor.visible = it != null && (it.shape >= 0 || it.icon < 0);
     }
 
     private void placeTextBox(Item it) {
@@ -828,7 +943,7 @@ public class GantrySignEditorScreen extends Screen {
         }
         for (int i = 0; i < BG.length; i++) {
             int cx = chipX + i * (chipS + chipGap);
-            if (LupaiUi.hit(mx, my, cx, chipY, chipS, chipS)) { bg = i; previewDirty = true; return true; }
+            if (LupaiUi.hit(mx, my, cx, chipY, chipS, chipS)) { pushUndo(); bg = i; previewDirty = true; return true; }
         }
         if (mx >= px && mx < px + pw && my >= py && my < py + ph) {
             // 选中图形 → 先看顶点手柄
@@ -837,6 +952,7 @@ public class GantrySignEditorScreen extends Screen {
                 for (int k = 0; k < hs.length; k++) {
                     if (Math.abs(mx - hs[k][0]) <= 6 && Math.abs(my - hs[k][1]) <= 6) {
                         vertexDrag = k;
+                        pushUndo();
                         Item sit = items.get(selected);
                         vStartPoly = sit.poly == null ? null : sit.poly.clone();
                         vStartCirc = sit.circ == null ? null : sit.circ.clone();
@@ -888,6 +1004,7 @@ public class GantrySignEditorScreen extends Screen {
         if (!moved) {
             if (Math.abs(mx - pressX) < 4 && Math.abs(my - pressY) < 4) return true;
             moved = true;
+            pushUndo();
         }
         guideV = guideH = false;
         // 顶点拖动（图形可编辑顶点）
@@ -986,6 +1103,7 @@ public class GantrySignEditorScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         if (layerDragFrom >= 0 && layerDragTo >= 0) {
+            pushUndo();
             int n = items.size();
             int from = layerDragFrom;
             int toRow = Math.max(0, Math.min(n - 1, layerDragTo));
@@ -1004,8 +1122,25 @@ public class GantrySignEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if ((modifiers & 2) != 0) {  // Ctrl
+            if (keyCode == 67) { copySelected(); return true; }          // Ctrl+C
+            if (keyCode == 88) { copySelected(); pushUndo(); delItem(); return true; }  // Ctrl+X
+            if (keyCode == 86) { pasteClip(); return true; }            // Ctrl+V
+            if (keyCode == 90) { undo(); return true; }                 // Ctrl+Z
+            if (keyCode == 89) { redo(); return true; }                 // Ctrl+Y
+        }
         if (keyCode == 261 && (textBox == null || !textBox.isFocused())) { delItem(); return true; }
+        if (keyCode == 259 && textBox != null && textBox.isFocused() && !textEditSnap) { pushUndo(); textEditSnap = true; }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (textBox != null && textBox.isFocused() && !textEditSnap) {
+            pushUndo();
+            textEditSnap = true;
+        }
+        return super.charTyped(codePoint, modifiers);
     }
 
     // ------------------------------------------------------------------ 绘制
@@ -1177,5 +1312,8 @@ public class GantrySignEditorScreen extends Screen {
     public boolean isPauseScreen() { return false; }
 
     @Override
-    public void onClose() { backToGantry(); }
+    public void onClose() {
+        // 意外退出（Esc/关闭界面）：自动保存当前牌面并回填槽位/路牌，不丢编辑
+        save();
+    }
 }
