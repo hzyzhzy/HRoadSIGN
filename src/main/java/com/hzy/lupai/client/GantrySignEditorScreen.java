@@ -36,8 +36,8 @@ public class GantrySignEditorScreen extends Screen {
     private static final int FG_LIGHT = 0xFFFFFFFF, FG_DARK = 0xFF101010;
     private static final int PREVIEW_W = 800;
     private static final String[] SHAPE_NAMES = {"矩形", "三角形", "平行四边形", "圆形"};
-    private static final int[] SHAPE_COLORS = {0xFF101010, 0xFFFFFFFF, 0xFFD7263D, 0xFF0054A6, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFF8E8E93};
-    private static final String[] SHAPE_COLOR_NAMES = {"黑", "白", "红", "蓝", "绿", "黄", "橙", "灰"};
+    private static final int[] SHAPE_COLORS = {0, 0xFF101010, 0xFFFFFFFF, 0xFFD7263D, 0xFF0054A6, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFF8E8E93};
+    private static final String[] SHAPE_COLOR_NAMES = {"自动", "黑", "白", "红", "蓝", "绿", "黄", "橙", "灰"};
     private static final String[] DYN_NAMES = {"前方路名", "左侧路名", "右侧路名", "当前路名", "方向字"};
     private static final int[] TEXT_COLORS = {0, 0xFFFFFFFF, 0xFF101010, 0xFFD7263D, 0xFF0054A6, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21};
     private static final String[] TEXT_COLOR_NAMES = {"自动", "白", "黑", "红", "蓝", "绿", "黄", "橙"};
@@ -47,7 +47,7 @@ public class GantrySignEditorScreen extends Screen {
         int icon = -1;      // >=0 图标库下标（仅当 shape<0 且 dyn<0）
         int shape = -1;     // >=0: 0 矩形 1 三角形 2 平行四边形 3 圆形
         int dyn = -1;       // >=0 动态文字种类
-        int color = 0xFF101010;
+        int color = 0;   // 0 = 自动：文字/动态文字跟随边框色；图形在 addShape 里显式设默认色
         float x = 0.5f, y = 0.5f, size = 0.24f;
         float[] poly;       // 多边形（0..2）：绝对归一化坐标 [x0,y0,...]
         float[] circ;       // 圆形：绝对归一化包围盒 [x0,y0,x1,y1]
@@ -475,7 +475,7 @@ public class GantrySignEditorScreen extends Screen {
 
         for (Item it : items) {
             if (it.shape >= 0) {
-                g.setColor(new java.awt.Color(it.color, true));
+                g.setColor(new java.awt.Color(it.color == 0 ? fgColor() : it.color, true));   // 0=自动跟随边框色
                 if (it.shape == 3 && it.circ != null) {
                     double x0 = it.circ[0] * W, y0 = it.circ[1] * H, x1 = it.circ[2] * W, y1 = it.circ[3] * H;
                     g.fill(new java.awt.geom.Ellipse2D.Double(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)));
