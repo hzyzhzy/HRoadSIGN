@@ -247,16 +247,39 @@ public class PosterSelectScreen extends Screen {
         }
 
         // ---- 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调 ----
-        this.urlBox = new EditBox(this.font, l + 6, t + panelH() - 86, panelW() - 100, 18,
+        int uy = t + panelH() - (onPick == null ? 114 : 86);
+        this.urlBox = new EditBox(this.font, l + 6, uy, panelW() - 100, 18,
                 Component.literal("网络图片直链 URL（http/https）"));
         this.urlBox.setMaxLength(2048);
-        this.urlBox.setHint(Component.literal("粘贴图片直链 https://... ，然后点右边『应用在线图片』（直接在线显示，不下载）"));
+        this.urlBox.setHint(Component.literal("粘贴图片直链后点『应用在线图片』（在线显示，不下载）"));
         this.addRenderableWidget(this.urlBox);
         this.urlBtn = Button.builder(Component.literal("应用在线图片"), b -> downloadUrl())
-                .bounds(l + panelW() - 92, t + panelH() - 86, 86, 18).build();
+                .bounds(l + panelW() - 92, uy, 86, 18).build();
         this.addRenderableWidget(this.urlBtn);
+        if (onPick == null) {
+            // 自定义路牌 / 双面自定义路牌：选图界面里直接进入类 PPT 牌面编辑器
+            this.addRenderableWidget(Button.builder(Component.literal("牌面编辑"), b -> openSignEditor())
+                    .bounds(l + panelW() / 2 - 226, t + panelH() - 26, 84, 20).build());
+        }
 
         refresh();
+    }
+
+    /** 打开类 PPT 牌面编辑器（自定义路牌 / 双面自定义路牌）；保存后把生成的牌面图套到该侧 */
+    private void openSignEditor() {
+        Minecraft mc = Minecraft.getInstance();
+        String name = "";
+        int rc = this.ratio;
+        if (mc.level != null && mc.level.getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe) {
+            name = this.side == 1 ? (sbe.getPosterName2() == null ? "" : sbe.getPosterName2()) : (sbe.getPosterName() == null ? "" : sbe.getPosterName());
+            rc = sbe.getPosterRatio(this.side);
+        }
+        float aspect = rc == 0 ? 1.5f : (float) com.hzy.lupai.block.SignBlockEntity.ratioWH(rc);
+        final int sendSide = this.side, sendRatio = rc;
+        Minecraft.getInstance().setScreen(new GantrySignEditorScreen(pos, aspect, name, nm -> {
+            com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                    new com.hzy.lupai.net.PosterNet.SetPoster(pos, nm, sendSide, sendRatio));
+        }, true));
     }
 
     /** 网络直链图片：直接把 URL 作为图片名交给调用方（龙门架槽位），渲染端按 URL 在线加载并缓存，不再下载到本地。 */

@@ -1143,7 +1143,7 @@ public class GantrySignEditorScreen extends Screen {
 
     private void backToGantry() {
         // 退出编辑器 → 回到龙门架编辑界面（真正退出世界由它的「完成」/Esc 的 CameraRig.leave 负责，另有客户端 tick 兜底）
-        Minecraft.getInstance().setScreen(signMode ? new SignEditScreen(gantryPos) : new GantryEditScreen(gantryPos));
+        Minecraft.getInstance().setScreen(signMode ? new PosterSelectScreen(gantryPos, null, null) : new GantryEditScreen(gantryPos));
     }
 
     @Override
