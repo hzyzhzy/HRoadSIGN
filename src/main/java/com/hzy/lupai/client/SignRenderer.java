@@ -558,7 +558,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
         int corner = side == 1 ? be.getExitCorner2() : be.getExitCorner();
         float W = panelRight - panelLeft;
-        float bw = W * EXIT_BADGE_W_RATIO;
+        float bw = Math.max(W, 6.0f) * EXIT_BADGE_W_RATIO;   // 高度 4 时 6:4 宽=6，小牌保持 6:4 下的大小
         float bh = bw * 0.5f;               // 小牌贴图 2:1
         float y0 = EXIT_PANEL_TOP;
         float y1 = y0 + bh;

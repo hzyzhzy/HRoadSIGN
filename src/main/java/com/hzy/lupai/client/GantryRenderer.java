@@ -518,7 +518,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
         if (code.isEmpty() || exitBadgeModel == null) return;
         ObjModel badgeM = TrafficLightRenderer.shadowPassNow() ? shadowSub(exitBadgeModel) : exitBadgeModel;
         ObjModel ribM = TrafficLightRenderer.shadowPassNow() ? shadowSub(exitRibModel) : exitRibModel;
-        float bw = w * EXIT_BADGE_W_RATIO;
+        float bw = Math.max(w, h * 1.5f) * EXIT_BADGE_W_RATIO;   // 不随牌面变窄而缩小：按 6:4 宽度参考
         float bh = bw * 0.5f;
         float topY = ARM_Y + h * 0.5f;
         float x0 = corner == 1 ? (xc - w * 0.5f) : (xc + w * 0.5f - bw);
