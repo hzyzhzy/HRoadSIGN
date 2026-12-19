@@ -3,6 +3,10 @@ package com.hzy.lupai.data;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 中文路名 → 拼音英文（<b>离线通用兜底</b>）。
@@ -67,9 +71,18 @@ public final class Pinyin {
                     + "贸mao 易yi 庆qing 贺he 兆zhao 祥xiang 瑞rui 寿shou 春chun 夏xia 秋qiu 冬dong 初chu "
                     + "源yuan 流liu 派pai 汇hui 墙qiang 门men 窗chuang 房fang 屋wu 舍she 厦sha 苑yuan 圃pu "
                     // 序数 / 数字
-                    + "一yi 二er 三san 四si 五wu 六liu 七qi 八ba 九jiu 十shi 百bai 千qian 万wan 亿yi";
+                    + "一yi 二er 三san 四si 五wu 六liu 七qi 八ba 九jiu 十shi 百bai 千qian 万wan 亿yi "
+                    // 经纬路网 / 互通 / 收费站 / 立交 / 街道等地名里常见的字
+                    + "经jing 纬wei 互hu 收shou 费fei 速su 足zu 都du 服fu 街jie 桥qiao 立li "
+                    + "津jin 架jia 刻ke 沼zhao 巷xiang 环huan 路lu 道dao 方fang 机ji 圆yuan";
 
     private static final Map<Character, String> HAN = new HashMap<>();
+    /**
+     * 全量拼音表：构建期由 pypinyin 生成的 {@code assets/lupai/pinyin.tsv}
+     * （U+4E00–U+9FFF 基本汉字区 20924 字）。{@link #HAN} 里的手写条目优先，
+     * 用来纠正多音字/路名习惯读法（长=chang、行=hang 等）。
+     */
+    private static final Map<Character, String> FULL = new HashMap<>();
 
     /**
      * 道路类型后缀 → 英文。
@@ -119,6 +132,22 @@ public final class Pinyin {
             if (item.length() < 2) continue;
             HAN.put(item.charAt(0), item.substring(1));
         }
+        // 加载全量拼音表（资源缺失时静默退回只有手写表，行为不变）
+        try (InputStream in = Pinyin.class.getResourceAsStream("/assets/lupai/pinyin.tsv")) {
+            if (in != null) {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        int tab = line.indexOf('\t');
+                        if (tab <= 0 || tab + 1 >= line.length()) continue;
+                        String py = line.substring(tab + 1).trim();
+                        if (!py.isEmpty()) FULL.put(line.charAt(0), py);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
         // 稳定排序（TimSort）：等长的后缀保持上面的书写顺序
         Arrays.sort(SUFFIX, (a, b) -> b[0].length() - a[0].length());
     }
@@ -157,8 +186,13 @@ public final class Pinyin {
         }
 
         String base = romanize(name);
+        // 一个拼音都转不出来（整条都是表外生僻字）→ 让调用方回退原中文，
+        // 不要只输出一个孤零零的 "Rd"/"Ave"
+        if (base.isEmpty()) {
+            return null;
+        }
         StringBuilder sb = new StringBuilder();
-        if (!base.isEmpty()) sb.append(base);
+        sb.append(base);
         if (suffixEn != null) {
             if (sb.length() > 0) sb.append(' ');
             sb.append(suffixEn);
@@ -167,18 +201,24 @@ public final class Pinyin {
     }
 
     /**
-     * 逐字转拼音，<b>每个字的拼音首字母大写、其余小写</b>（中央北 → Zhongyangbei）。
+     * 逐字转拼音拼成一串，<b>整串只大写第一个字母</b>（中央北 → Zhongyangbei、经一 → Jingyi），
+     * 与内置 roads_en.json 和拉丁转写的惯例一致。
      * <p>
-     * 遇到表里没有的字<b>保留原字符</b>，不整条放弃 —— 一条「龘路」也至少能出「龘 Rd.」，
-     * 比整行照抄中文强。
+     * ⚠ 以前是每个字的拼音都大写首字母（ZhongYangBei），和内置表 "Zhongyangbei" 不一致；
+     * 而且「经」不在字表里时会被原样留下，变成「经Yi Rd.」这种中英混杂 ——
+     * 用户实测「经一路 → 经YI Rd.」就是这个原因。
+     * <p>
+     * 遇到表里没有的字直接跳过（绝不把汉字混进英文路名）。只有整条都认不出时
+     * {@link #convert(String)} 才返回 null，由调用方回退原中文。
      */
     private static String romanize(String s) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             String py = HAN.get(c);
+            if (py == null) py = FULL.get(c);
             if (py != null) {
-                sb.append(Character.toUpperCase(py.charAt(0))).append(py.substring(1));
+                sb.append(py);
             } else if (c >= '0' && c <= '9') {
                 sb.append(c);
             } else if (c < 128) {
@@ -188,12 +228,27 @@ public final class Pinyin {
                 } else if (c == ' ') {
                     if (sb.length() > 0 && sb.charAt(sb.length() - 1) != ' ') sb.append(' ');
                 }
-            } else if (isHan(c)) {
-                sb.append(c);   // 表外的汉字：保留原字符
             }
             // 其余（全角标点等）直接丢弃
         }
-        return sb.toString().trim();
+        // 整串只大写第一个字母（空格后的下一个词首字母也大写，处理「S101 机场」这种混写）
+        String raw = sb.toString().trim();
+        StringBuilder out = new StringBuilder(raw.length());
+        boolean wordStart = true;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == ' ') {
+                out.append(ch);
+                wordStart = true;
+            } else if (wordStart && Character.isLetter(ch)) {
+                out.append(Character.toUpperCase(ch));
+                wordStart = false;
+            } else {
+                out.append(ch);
+                wordStart = false;
+            }
+        }
+        return out.toString();
     }
 
     private static boolean isHan(char c) {

@@ -53,6 +53,15 @@ public final class PosterLibrary {
 
     private static List<Entry> entries = new ArrayList<>();
     private static long scannedStamp = -1L;
+    /**
+     * 本地图库版本号：每次 {@link #rescan()} 都会自增。
+     * <p>
+     * ⚠ 跨玩家同步需要它：其他玩家收到服务端推来的图片、写盘并重扫后，本地的
+     * 文件列表才真正多出这一张；渲染器把版本号拼进贴图签名，签名一变才会
+     * 重新画「之前停在占位牌面」的那块牌。没有它的话签名不变，bigTexture
+     * 不会再被调用，牌面会一直卡在占位图直到重启游戏。
+     */
+    private static volatile long revision = 0L;
     private static final Map<String, BufferedImage> FULL_CACHE = new HashMap<>();
 
     private PosterLibrary() {
@@ -112,7 +121,14 @@ public final class PosterLibrary {
         }
         entries = list;
         FULL_CACHE.clear();
+        // 每次重扫都算一次「图库变了」：帖图签名靠它感知新图已落盘
+        revision++;
         Lupai.LOG.info("图片牌面库: {} 张（{}）", entries.size(), d);
+    }
+
+    /** 本地图库版本号（每次 rescan 自增），供渲染器做贴图签名失效用 */
+    public static long revision() {
+        return revision;
     }
 
     public static List<Entry> all() {

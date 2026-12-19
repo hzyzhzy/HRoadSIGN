@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/delineator_post"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/delineator_post"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/delineator_post"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/delineator_post"
+    }
+  }
+}

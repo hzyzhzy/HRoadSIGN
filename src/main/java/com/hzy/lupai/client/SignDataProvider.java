@@ -37,6 +37,8 @@ public final class SignDataProvider {
 
     /** 内置 sign.ttf 的 base font —— 默认就用它，用户没选字体或选了本机没有的字体都回退到这里 */
     private static Font builtinFont;
+    /** 交通 B 型字体（出口编号小牌的数字用），见 jtbz.ttf */
+    private static Font bTypeFont;
 
     /**
      * 按字体族名缓存的 painter。
@@ -58,6 +60,12 @@ public final class SignDataProvider {
         return f != null ? f : builtinFont;
     }
 
+    /** 交通 B 型字体（数字/编号用；jtbz.ttf）。供牌面编辑器把数字字符用 B 型加粗渲染。 */
+    public static Font bTypeFont() {
+        ensureAssets();
+        return bTypeFont;
+    }
+
     /** 取这个字体对应的大牌 painter（内置字体统一用 "" 作 key） */
     private static LargeSignPainter bigFor(String family) {
         ensureAssets();
@@ -73,6 +81,8 @@ public final class SignDataProvider {
         return SMALL_BY_FONT.computeIfAbsent(k, x -> new SmallSignPainter(fontFor(x), fontFor(x)));
     }
     private static BufferedImage smallTplEw, smallTplNs, bigBase;
+    /** 出口编号小牌底图（预制贴图：绿底白边 + 「出口」+ 白色椭圆，不带编号） */
+    private static BufferedImage exitBadge;
 
     private SignDataProvider() {
     }
@@ -96,11 +106,13 @@ public final class SignDataProvider {
         if (smallPainter != null) return;
         Font font = loadBuiltinFont();
         builtinFont = font;
+        bTypeFont = loadBTypeFont();
         smallPainter = new SmallSignPainter(font, font);
         bigPainter = new LargeSignPainter(font);
         smallTplEw = readRes("/assets/lupai/textures/sign/small_ew.png");
         smallTplNs = readRes("/assets/lupai/textures/sign/small_ns.png");
         bigBase = readRes("/assets/lupai/textures/sign/big_base.png");
+        exitBadge = readRes("/assets/lupai/textures/sign/exit_badge.png");
     }
 
     /**
@@ -142,6 +154,39 @@ public final class SignDataProvider {
 
     /** 内置字体在 jar 里的路径 */
     private static final String FONT_RES = "/assets/lupai/font/sign.ttf";
+
+    /** 交通 B 型字体在 jar 里的路径（编号数字用） */
+    private static final String FONT_B_RES = "/assets/lupai/font/jtbz.ttf";
+
+    /**
+     * 加载交通 B 型字体（jtbz.ttf，只有 ASCII/数字）。
+     * 和内置 A 型一样先解压到 config/lupai/fonts/ 再用 createFont(int, File)：
+     * 避免 Font.createFont(int, InputStream) 的临时文件坑。
+     */
+    private static Font loadBTypeFont() {
+        java.nio.file.Path fontFile = FMLPaths.CONFIGDIR.get()
+                .resolve("lupai").resolve("fonts").resolve("jtbz.ttf");
+        try {
+            boolean ok = java.nio.file.Files.exists(fontFile)
+                    && java.nio.file.Files.size(fontFile) > 0;
+            if (!ok) {
+                java.nio.file.Files.createDirectories(fontFile.getParent());
+                try (InputStream in = SignDataProvider.class.getResourceAsStream(FONT_B_RES)) {
+                    if (in != null) {
+                        java.nio.file.Files.copy(in, fontFile,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        ok = java.nio.file.Files.exists(fontFile)
+                                && java.nio.file.Files.size(fontFile) > 0;
+                    }
+                }
+            }
+            if (ok) return Font.createFont(Font.TRUETYPE_FONT, fontFile.toFile());
+            Lupai.LOG.error("B 型字体缺失（{} 解压失败），编号回退内置字体", FONT_B_RES);
+        } catch (Exception e) {
+            Lupai.LOG.error("加载 B 型字体失败，编号回退内置字体", e);
+        }
+        return null;
+    }
 
     // ---------------------------------------------------------------- 数据
 
@@ -224,7 +269,14 @@ public final class SignDataProvider {
         roots.add(FMLPaths.GAMEDIR.get().resolve("config").resolve("howtogo"));
         // 服务端没设探针时（比如专用服务器路径没走到）由客户端兜底，避免一直按牌子 y 判层
         SignContent.setSurfaceProbe(CLIENT_PROBE);
-        return SignContent.ensureLoaded(roots, worldKey);
+        // t13：把当前维度 id 传给数据源，howtogo-connect 共建时由内存路网（ServerRoads / RoadStore）优先供给
+        String dimensionId = null;
+        try {
+            var lvl = net.minecraft.client.Minecraft.getInstance().level;
+            if (lvl != null) dimensionId = lvl.dimension().location().toString();
+        } catch (Throwable ignored) {
+        }
+        return SignContent.ensureLoadedForDimension(roots, worldKey, dimensionId);
     }
 
     // ------------------------------------------------------------ 贴图生成
@@ -289,19 +341,22 @@ public final class SignDataProvider {
 
     /** 大牌贴图：内容优先取 BE（服务端 encode 的字符串），为空再本地算 */
     public static BufferedImage bigTexture(SignBlockEntity be, String theme) {
+        return bigTexture(be, theme, 0);
+    }
+
+    /** @param side 0=左侧牌面 1=右侧镜像牌面（海报牌双面用） */
+    public static BufferedImage bigTexture(SignBlockEntity be, String theme, int side) {
         ensureAssets();
         if (bigPainter == null || bigBase == null) return null;
 
         // 海报牌：牌面就是自定义图片，不走路网逻辑
         boolean isPoster = be.getBlockState().getBlock() instanceof com.hzy.lupai.block.SignBlock sb
-                && sb.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER;
+                && (sb.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER
+                    || sb.kind() == com.hzy.lupai.block.SignBlock.Kind.POSTER2);
         if (isPoster || be.getPosterIndex() >= 0 || !be.getPosterName().isEmpty()) {
-            Lupai.LOG.info("POSTER 诊断: isPoster={} block={} kind={} idx={} name='{}' lib={}",
-                    isPoster, be.getBlockState().getBlock(),
-                    (be.getBlockState().getBlock() instanceof com.hzy.lupai.block.SignBlock s2
-                            ? s2.kind() : "N/A"),
-                    be.getPosterIndex(), be.getPosterName(), PosterLibrary.size());
-            return posterTexture(be);
+            // ⚠ 这行别每次 bigTexture 都打：bigTexture 会被渲染线程反复调用，
+            //   一分钟能刷几百行（之前就是每帧刷屏）。只在第一次或改了图时打一条就够。
+            return posterTexture(be, side);
         }
 
         // 版本低于当前逻辑（旧存档/旧 jar 放的牌）→ 忽略 BE 里的旧内容，按新逻辑本地重算
@@ -544,17 +599,43 @@ public final class SignDataProvider {
      * 画布尺寸跟大牌底图一致，缩放居中、留白填牌面蓝。
      */
     public static BufferedImage posterTexture(SignBlockEntity be) {
+        return posterTexture(be, 0);
+    }
+
+    /**
+     * 海报牌贴图。
+     * @param side 0=左侧牌面（posterName），1=右侧镜像牌面（posterName2）
+     * <p>
+     * 右侧没选图（posterName2 为空）时返回 <b>null</b>，调用方会回退成左图 ——
+     * 这样只选了左图的牌两面显示同一张，而不是右边空着/蓝底。
+     */
+    public static BufferedImage posterTexture(SignBlockEntity be, int side) {
         ensureAssets();
-        int cw = (bigBase != null) ? bigBase.getWidth() : 2268;
+        // 牌面高度像素不变，宽度按该侧的比例算（6:4=1.5 用原来的 2268，5:4/4:3 按 ch 推）
         int ch = (bigBase != null) ? bigBase.getHeight() : 1513;
+        int ratioCode = be.getPosterRatio(side);
+        int cw = ratioCode == 0 ? ((bigBase != null) ? bigBase.getWidth() : 2268)
+                : Math.max(1, (int) Math.round(ch * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioCode)));
+
+        String name = side == 1 ? be.getPosterName2() : be.getPosterName();
+        int idx = side == 1 ? be.getPosterIndex2() : be.getPosterIndex();
+        if (side == 1 && name.isEmpty() && idx < 0) return null;
 
         // ⚠ 不要回落到 at(0)：那会让「没选过图」的牌也显示库里第一张 ——
         //   表现出来就是「每放一块新海报牌都是之前的图片」。
         //   只有明确指定了名字或序号才取图，否则走占位牌面。
-        PosterLibrary.Entry e = PosterLibrary.byName(be.getPosterName());
-        if (e == null && be.getPosterIndex() >= 0) e = PosterLibrary.at(be.getPosterIndex());
+        PosterLibrary.Entry e = PosterLibrary.byName(name);
+        // ⚠ 序号只在「没有文件名」的旧存档里兜底：posterIndex 是服务端按它自己图库算的序号，
+        //   其他玩家的本地图库文件不一定一样多/次序不同，byName 找不到时回落 at(idx)
+        //   会显示成完全不同的一张错图（看起来像同步了，其实张冠李戴）。
+        if (e == null && name.isEmpty() && idx >= 0) e = PosterLibrary.at(idx);
         if (e == null) {
-            // 图片库是空的：给一张占位牌面，别让整块牌子（连铁架）都不渲染
+            // 跨玩家同步缺口：BE 已经把文件名同步过来了，但本地还没有这个文件
+            // （别人刚上传的图、或自己还没拉过）→ 主动向服务端 Request，否则会一直停在占位。
+            if (!name.isEmpty()) {
+                com.hzy.lupai.net.PosterNet.ClientSync.requestMissing(name);
+            }
+            // 图片库是空的 / 图还没到：给一张占位牌面，别让整块牌子（连铁架）都不渲染
             String emptyKey = "poster|empty|" + cw + "x" + ch;
             final int fw = cw, fh = ch;
             return SignCache.getOrCreate(be.getBlockPos(), emptyKey, () -> emptyPoster(fw, fh));
@@ -563,6 +644,110 @@ public final class SignDataProvider {
         final PosterLibrary.Entry entry = e;
         String key = "poster|L1|" + entry.fileName + "|" + cw + "x" + ch;
         return SignCache.getOrCreate(be.getBlockPos(), key, () -> PosterLibrary.fitToCanvas(entry.index, cw, ch));
+    }
+
+    /**
+     * 龙门架海报牌用：按「发布文件名 + 目标宽高比」直接生成牌面贴图（不依赖 SignBlockEntity）。
+     * 画布高度沿用大牌底图高度（保证清晰度一致），宽度按比例推；找不到图时给占位牌面。
+     */
+    public static BufferedImage posterTextureFor(String name, float aspect) {
+        ensureAssets();
+        if (name != null && (name.startsWith("http://") || name.startsWith("https://"))) {
+            // 直链图片：直接在线取（异步缓存），加载中返回 null（先不画牌面）
+            return com.hzy.lupai.client.PosterRemote.get(name);
+        }
+        int ch = (bigBase != null) ? bigBase.getHeight() : 1513;
+        int cw = Math.max(1, (int) Math.round(ch * aspect));
+        PosterLibrary.Entry e = PosterLibrary.byName(name == null ? "" : name);
+        if (e == null) {
+            if (name != null && !name.isEmpty()) {
+                com.hzy.lupai.net.PosterNet.ClientSync.requestMissing(name);
+            }
+            return emptyPoster(cw, ch);
+        }
+        return PosterLibrary.fitToCanvas(e.index, cw, ch);
+    }
+
+    /** 安全区（相对小牌底图整幅，来自用户给的安全区示意图红框） */
+    private static final float EXIT_SAFE_X0 = 0.464f;
+    private static final float EXIT_SAFE_X1 = 0.870f;
+    private static final float EXIT_SAFE_Y0 = 0.229f;
+    private static final float EXIT_SAFE_Y1 = 0.774f;
+
+    /**
+     * 出口编号小牌的贴图（1024x512）：预制底图 + 编号数字（按安全区规则：字高顶满、超宽只压宽）。
+     * 编号为空 → 返回 null（该侧不显示小牌）。
+     */
+    public static BufferedImage exitBadgeTexture(SignBlockEntity be, int side) {
+        return exitBadgeTextureFor(be.getExitCode(side));
+    }
+
+    /**
+     * 龙门架出口编号小牌用：按编号直接生成（与路牌海报牌同一套底图 + B 型交通字体 + 安全区规则）。
+     * 编号为空 → 返回 null（不显示小牌）。
+     */
+    public static BufferedImage exitBadgeTextureFor(String code) {
+        ensureAssets();
+        if (code == null) return null;
+        code = code.trim();
+        if (code.isEmpty()) return null;
+        BufferedImage base = exitBadge;
+        if (base == null) return null;
+        BufferedImage img = new BufferedImage(base.getWidth(), base.getHeight(),
+                BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.drawImage(base, 0, 0, null);
+        int sx = Math.round(base.getWidth() * EXIT_SAFE_X0);
+        int sy = Math.round(base.getHeight() * EXIT_SAFE_Y0);
+        int sw = Math.max(1, Math.round(base.getWidth() * (EXIT_SAFE_X1 - EXIT_SAFE_X0)));
+        int sh = Math.max(1, Math.round(base.getHeight() * (EXIT_SAFE_Y1 - EXIT_SAFE_Y0)));
+        drawExitNumber(g, code, sx, sy, sw, sh);
+        g.dispose();
+        return img;
+    }
+
+    /**
+     * 把出口编号画进安全区（sx,sy,sw,sh）：
+     * - 字高顶满安全区高度（sh）
+     * - 宽度超过安全区 → 只压缩字宽（横向 scale），高度不变
+     * - 字体用模组默认的 sign.ttf（fontFor("")）
+     */
+    private static void drawExitNumber(java.awt.Graphics2D g, String code,
+                                       int sx, int sy, int sw, int sh) {
+        // 数字字体：交通 B 型（jtbz.ttf）；没有就回退默认字体
+        java.awt.Font f = bTypeFont != null ? bTypeFont : fontFor("");
+        if (f == null) return;
+        java.awt.font.FontRenderContext frc =
+                new java.awt.font.FontRenderContext(null, true, true);
+        java.awt.font.GlyphVector gv = f.deriveFont(200f).createGlyphVector(frc, code);
+        java.awt.Shape outline = gv.getOutline();
+        java.awt.geom.Rectangle2D b = outline.getBounds2D();
+        if (b.getWidth() <= 0 || b.getHeight() <= 0) return;
+        // B 型字体偏细 → 填 + 描边加粗。
+        // 先按「字高 - 描边宽」缩放：填完再描一圈，总高正好 = 安全区高（顶满）。
+        float strokeW = Math.max(1f, sh * 0.028f);   // 用户嫌太粗，0.055 → 0.028
+        double sY = (sh - strokeW) / b.getHeight();
+        double sX = sY;
+        double maxW = Math.max(1.0, sw - strokeW);
+        if (b.getWidth() * sX > maxW) sX = maxW / b.getWidth();   // 超宽只压字宽
+        double drawW = b.getWidth() * sX;
+        double drawH = b.getHeight() * sY;
+        double dx = sx + (sw - drawW) / 2.0 - b.getX() * sX;
+        double dy = sy + (sh - (drawH + strokeW)) / 2.0 - b.getY() * sY;
+        java.awt.Shape scaled = java.awt.geom.AffineTransform
+                .getTranslateInstance(dx, dy)
+                .createTransformedShape(
+                        java.awt.geom.AffineTransform.getScaleInstance(sX, sY)
+                                .createTransformedShape(outline));
+        g.setColor(new java.awt.Color(0x007936));
+        g.fill(scaled);
+        g.setStroke(new java.awt.BasicStroke(strokeW, java.awt.BasicStroke.CAP_ROUND,
+                java.awt.BasicStroke.JOIN_ROUND));
+        g.draw(scaled);
     }
 
     /** 空图库占位牌面：牌面蓝底 + 一行提示 */

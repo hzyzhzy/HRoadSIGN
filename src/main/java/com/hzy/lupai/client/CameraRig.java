@@ -9,6 +9,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * 编辑横杆时接管镜头：把相机飞到信号杆正前方偏上，FOV 固定 50。
@@ -171,6 +172,12 @@ public final class CameraRig {
 
     public static boolean isActive() {
         return active;
+    }
+
+    /** 兜底驱动：就算视口事件没派发到（界面遮罩/光影），退出缓动也会在 500ms 后完成、active 归位。 */
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && active) tick();
     }
 
     // ------------------------------------------------------------------ 事件

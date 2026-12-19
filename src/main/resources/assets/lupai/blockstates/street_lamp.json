@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/street_lamp"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/street_lamp"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/street_lamp"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/street_lamp"
+    }
+  }
+}

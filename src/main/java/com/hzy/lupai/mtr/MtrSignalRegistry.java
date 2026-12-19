@@ -50,15 +50,21 @@ public final class MtrSignalRegistry {
     /** 超时兜底放行的通行窗口（毫秒）——太短会变成一抖一抖地蹭过红灯。 */
     private static final long HOLD_GRACE_MS = 2500L;
 
+    /** 占位最长存活（毫秒）：到期无条件让给别人，防「占位泄漏 → 后车永远停不了 / 前车永远不走」。 */
+    private static final long CLAIM_MAX_MS = 10_000L;
+
     private static final class Claim {
         final Object owner;
         final double progress;
         final long expireMs;
+        /** 占位诞生的时刻：到期续期不会刷新它，靠它做「无条件释放」。 */
+        final long bornMs;
 
-        Claim(Object owner, double progress, long expireMs) {
+        Claim(Object owner, double progress, long expireMs, long bornMs) {
             this.owner = owner;
             this.progress = progress;
             this.expireMs = expireMs;
+            this.bornMs = bornMs;
         }
     }
 
@@ -176,14 +182,71 @@ public final class MtrSignalRegistry {
         long now = System.currentTimeMillis();
         synchronized (CLAIM) {
             Claim cur = CLAIM.get(lightKey);
-            if (cur == null || cur.expireMs < now || cur.owner == train || cur.progress < progress - 0.5) {
-                CLAIM.put(lightKey, new Claim(train, progress, now + 3000L));
+            // ⚠ 无条件释放：占位最长 CLAIM_MAX_MS。没有这条，前车若被拦住不走（或已消失但对象没回收），
+            //   这条停止线就永远归它，后面的车一个都停不了 / 或者反过来一直等不到 —— 用户实测的
+            //   「红灯拦了但绿灯不走」里有一半是这类占位泄漏。
+            boolean stale = cur != null && (now - cur.bornMs) > CLAIM_MAX_MS;
+            if (cur == null || stale || cur.expireMs < now || cur.owner == train
+                    || cur.progress < progress - 0.5) {
+                CLAIM.put(lightKey, new Claim(train, progress, now + 3000L, now));
                 return true;
             }
             return false;
         }
     }
 
+    // ------------------------------------------------------------------ 诊断计数（/lupai mtr 用）
+
+    /** 正在被「跳过的多节车」：train → 最近一次看到的毫秒。WeakHashMap 防泄漏。 */
+    private static final Map<Object, long[]> SKIPPED_CARS = new WeakHashMap<>();
+
+    /** 因「轨道与灯杆高度差过大」而放弃拦停的决策次数（累计，重启清零）。 */
+    private static long heightSkipped;
+
+    /** 记一辆「因为是单节以上而被放行」的车。 */
+    public static void noteMultiCar(Object train) {
+        if (train == null) return;
+        synchronized (SKIPPED_CARS) {
+            SKIPPED_CARS.put(train, new long[]{System.currentTimeMillis()});
+        }
+    }
+
+    /** 10 秒内还见过的被跳过多节车数量。 */
+    public static int multiCarSkipped() {
+        long now = System.currentTimeMillis();
+        int n = 0;
+        synchronized (SKIPPED_CARS) {
+            for (long[] v : SKIPPED_CARS.values()) {
+                if (v != null && now - v[0] < 10_000L) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 记一次「因为高度差（轨道 vs 灯杆）而没拦」。 */
+    public static void noteHeightSkip() {
+        synchronized (SKIPPED_CARS) {
+            heightSkipped++;
+        }
+    }
+
+    public static long heightSkipped() {
+        synchronized (SKIPPED_CARS) {
+            return heightSkipped;
+        }
+    }
+
+    /** 占位表里还活着的条数。 */
+    public static int claimCount() {
+        long now = System.currentTimeMillis();
+        int n = 0;
+        synchronized (CLAIM) {
+            for (Claim c : CLAIM.values()) {
+                if (c != null && c.expireMs >= now && (now - c.bornMs) <= CLAIM_MAX_MS) n++;
+            }
+        }
+        return n;
+    }
     // ------------------------------------------------------------------ 防卡死兜底
 
     /** 记一笔「本车这一 tick 被拦了」。第一次调用开始计时。 */
@@ -232,5 +295,20 @@ public final class MtrSignalRegistry {
         synchronized (HOLD) {
             return HOLD.size();
         }
+    }
+
+    // ------------------------------------------------------------------ 精停链路诊断（累计，/lupai mtr 显示）
+    private static long cStopCalls, cStopFound, cStopNoLight, cStopNoGeom, cStopClaimRejected, cStopTimeout, cStopSingleSeen;
+    public static void noteStopCall() { cStopCalls++; }
+    public static void noteStopFound() { cStopFound++; }
+    public static void noteStopNoLight() { cStopNoLight++; }
+    public static void noteStopNoGeom() { cStopNoGeom++; }
+    public static void noteStopClaimRejected() { cStopClaimRejected++; }
+    public static void noteStopTimeout() { cStopTimeout++; }
+    public static void noteSingleCarSeen() { cStopSingleSeen++; }
+    public static String stopStats() {
+        return "单节车计数=" + cStopSingleSeen + " 调用=" + cStopCalls + " 找到停止线=" + cStopFound
+                + " 无红灯=" + cStopNoLight + " 无投影=" + cStopNoGeom + " 占位被拒=" + cStopClaimRejected
+                + " 超时放行=" + cStopTimeout;
     }
 }

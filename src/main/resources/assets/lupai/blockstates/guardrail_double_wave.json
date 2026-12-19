@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/guardrail_double_wave"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/guardrail_double_wave"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/guardrail_double_wave"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/guardrail_double_wave"
+    }
+  }
+}

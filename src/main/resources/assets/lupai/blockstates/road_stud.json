@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "facing=up,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=up,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=up,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=up,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=down,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=down,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=down,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=down,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=north,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=north,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=north,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=north,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=south,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=south,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=south,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=south,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=east,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=east,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=east,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=east,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=west,rot=0": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=west,rot=1": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=west,rot=2": {
+      "model": "lupai:block/decor/road_stud"
+    },
+    "facing=west,rot=3": {
+      "model": "lupai:block/decor/road_stud"
+    }
+  }
+}

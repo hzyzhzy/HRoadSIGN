@@ -36,10 +36,16 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
     private static ObjModel smallModel;
     private static ObjModel bigModel;
+    /** 双面海报牌专用模型：整块牌外移 + 另一侧镜像一份（tools/gen_poster2_obj.py 生成） */
+    private static ObjModel poster2Model;
+    /** 出口编号小牌：面片 / 竖杆延伸 / 扣件 三个小模型（tools/gen_exit_models.py 生成） */
+    static ObjModel exitBadgeModel;
+    static ObjModel exitRibModel;
+    private static ObjModel exitClampModel;
     private static boolean modelsTried;
 
     /** 金属件固定贴图（jar 内静态资源） */
-    private static final ResourceLocation METAL_TEX =
+    static final ResourceLocation METAL_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
 
     /** key -> 已注册的纹理位置 */
@@ -49,6 +55,9 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     /** 方块位置 -> 内容签名 / 已上传纹理：每块牌只走一次生成+上传 */
     private static final Map<net.minecraft.core.BlockPos, String> SIG = new HashMap<>();
     private static final Map<net.minecraft.core.BlockPos, ResourceLocation> LOC = new HashMap<>();
+    /** 双面海报牌：右侧牌面（m_panel_r）的签名与已上传纹理 */
+    private static final Map<net.minecraft.core.BlockPos, String> SIG_R = new HashMap<>();
+    private static final Map<net.minecraft.core.BlockPos, ResourceLocation> LOC_R = new HashMap<>();
     private static int texSeq = 0;
 
     public SignRenderer(BlockEntityRendererProvider.Context ctx) {
@@ -59,6 +68,25 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         modelsTried = true;
         smallModel = loadObj("/assets/lupai/models/sign/small.obj");
         bigModel = loadObj("/assets/lupai/models/sign/big.obj");
+        poster2Model = loadObj("/assets/lupai/models/sign/poster2.obj");
+        exitBadgeModel = loadObj("/assets/lupai/models/sign/exit_badge.obj");
+        exitRibModel = loadObj("/assets/lupai/models/sign/exit_rib.obj");
+        exitClampModel = loadObj("/assets/lupai/models/sign/exit_clamp.obj");
+    }
+
+    /** 比例编码 → 文件名后缀：0=64（6:4）1=54（5:4）2=43（4:3） */
+    private static String ratioTag(int r) {
+        return r == 1 ? "54" : (r == 2 ? "43" : "64");
+    }
+
+    /** 按比例生成的模型缓存（big_54/big_43/poster2_<L>_<R>.obj） */
+    private static final Map<String, ObjModel> RATIO_MODELS = new HashMap<>();
+
+    private static ObjModel ratioModel(String name) {
+        if (RATIO_MODELS.containsKey(name)) return RATIO_MODELS.get(name);
+        ObjModel m = loadObj("/assets/lupai/models/sign/" + name);
+        RATIO_MODELS.put(name, m);
+        return m;
     }
 
     private static ObjModel loadObj(String path) {
@@ -72,6 +100,19 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             Lupai.LOG.error("OBJ 载入失败: {}", path, e);
             return null;
         }
+    }
+
+    /** shadow pass 专用的细分模型缓存（牌面大三角形在光影 shadow map 扭曲下会自阴影成弯曲条带，细分后消失） */
+    private static final Map<ObjModel, ObjModel> SHADOW_SUB = new java.util.IdentityHashMap<>();
+
+    static ObjModel shadowSub(ObjModel m) {
+        if (m == null) return null;
+        ObjModel s = SHADOW_SUB.get(m);
+        if (s == null) {
+            s = m.subdivided(0.55f);
+            SHADOW_SUB.put(m, s);
+        }
+        return s;
     }
 
     /** BufferedImage -> 注册为动态纹理，返回 ResourceLocation */
@@ -111,9 +152,30 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 记进远景索引：区块卸载后 afterEntities 那边还要靠它画低模
         SignLodIndex.remember(be);
         BlockState state = be.getBlockState();
+        // 双面海报牌（POSTER2）用 poster2.obj（左右各一块牌）；普通海报牌/大牌仍用 big.obj
+        boolean poster2Kind = state.getBlock() instanceof SignBlock sbp
+                && sbp.kind() == SignBlock.Kind.POSTER2;
         boolean big = state.getBlock() instanceof SignBlock sb
-                && (sb.kind() == SignBlock.Kind.BIG || sb.kind() == SignBlock.Kind.POSTER);
-        ObjModel model = big ? bigModel : smallModel;
+                && (sb.kind() == SignBlock.Kind.BIG || sb.kind() == SignBlock.Kind.POSTER
+                    || sb.kind() == SignBlock.Kind.POSTER2);
+        // 牌面比例（每块牌各自，双面牌左右可以不同）：按比例选模型
+        int ratioL = be.getPosterRatio();
+        int ratioR = poster2Kind ? be.getPosterRatio2() : 0;
+        boolean posterKind = state.getBlock() instanceof SignBlock sbk
+                && sbk.kind() == SignBlock.Kind.POSTER;
+        ObjModel model;
+        if (poster2Kind) {
+            // poster2_<左>_<右>.obj（9 种组合）；加载失败退回 6:4 的旧模型
+            model = ratioModel("poster2_" + ratioTag(ratioL) + "_" + ratioTag(ratioR) + ".obj");
+            if (model == null) model = poster2Model != null ? poster2Model : bigModel;
+        } else if (posterKind) {
+            // 单面海报牌：6:4 = big.obj（原样），5:4/4:3 = big_54/big_43.obj
+            model = ratioL == 0 ? bigModel
+                    : ratioModel("big_" + ratioTag(ratioL) + ".obj");
+            if (model == null) model = bigModel;
+        } else {
+            model = big ? bigModel : smallModel;
+        }
         if (model == null) return;
 
         // 自己做一次粗剔除：shouldRenderOffScreen=true 关掉了视锥剔除，
@@ -188,6 +250,12 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         String sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
                 + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
                 + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
+                + "|p2" + be.getPosterIndex2() + "|" + be.getPosterName2()
+                // 牌面比例也进签名：改了比例 → 模型和贴图尺寸都变，必须重画
+                + "|r" + be.getPosterRatio() + "|r2" + be.getPosterRatio2()
+                // 出口编号小牌：编号/位置变了要重画（贴图 key 里也带了）
+                + "|x" + be.getExitCode() + "|x2" + be.getExitCode2()
+                + "|xc" + be.getExitCorner() + "|xc2" + be.getExitCorner2()
                 + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
                 // 字体也必须进签名：换字体后要重新画贴图、重新上传，否则牌面还是旧字体
                 + "|f" + be.getFontFamily()
@@ -206,6 +274,18 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 //   「改完路名又卡一次」的来源。改名只需要让<b>被波及的那几块</b>重画，
                 //   而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
                 + "|v" + SignContent.BUILD_VER;
+        // 海报牌：把本地图库版本号拼进签名。
+        // 其他玩家从服务端拿到的图落盘后，PosterLibrary.rescan() 会让 revision 自增，
+        // 签名随之变化 → 之前停在「把 png/jpg 放进 posters/」占位图的牌会重新走
+        // bigTexture 画成真图。没有这一段的话，BE 里的 posterName 早就同步过来了、
+        // 签名一直不变，占位图会一直挂到重启游戏（这就是跨玩家换图不刷新的直接原因）。
+        // 只对海报牌加：普通路牌的贴图不依赖本地图片库，不该被无关的上传/下载牵动重画。
+        if (be.getPosterIndex() >= 0 || !be.getPosterName().isEmpty()
+                || be.getPosterIndex2() >= 0 || !be.getPosterName2().isEmpty()
+                || (state.getBlock() instanceof SignBlock sbk
+                    && (sbk.kind() == SignBlock.Kind.POSTER || sbk.kind() == SignBlock.Kind.POSTER2))) {
+            sig = sig + "|pr" + com.hzy.lupai.poster.PosterLibrary.revision();
+        }
         net.minecraft.core.BlockPos bp = be.getBlockPos();
         ResourceLocation loc = null;
         if (sig.equals(SIG.get(bp))) {
@@ -234,6 +314,39 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         }
 
         final ResourceLocation panelLoc = loc;
+        // 双面海报牌右侧牌面（m_panel_r）的贴图：没选图就回退成左图
+        // ⚠ 必须带 sig 缓存判断 —— 否则每帧都调 bigTexture（会刷「POSTER 诊断」日志、白算）
+        ResourceLocation locR = null;
+        if (poster2Kind) {
+            if (sig.equals(SIG_R.get(bp))) {
+                locR = LOC_R.get(bp);
+            }
+            if (locR == null) {
+                try {
+                    BufferedImage texR = SignDataProvider.bigTexture(be, theme, 1);
+                    if (texR != null) {
+                        locR = upload(sig + "|R", texR);
+                        if (locR != null) {
+                            SIG_R.put(bp, sig);
+                            LOC_R.put(bp, locR);
+                        }
+                    }
+                } catch (Throwable t) {
+                    Lupai.LOG.warn("海报右侧贴图失败: {}", t.toString());
+                }
+            }
+        }
+        final ResourceLocation panelLocR = (locR != null) ? locR : panelLoc;
+        // VBO 优化（与红绿灯灯箱同一套）：整块路牌（模型 + 出口牌 + 竖杆延伸）烘成静态 VertexBuffer，
+        // 帧末在 AFTER_BLOCK_ENTITIES 用 BER 的 pose（view×方块）矩阵 drawWithShader。
+        // 贴图/比例/出口编号/光照任一变化 → 签名变 → 只重建这一块牌；异常自动走下面逐顶点。
+        if (SignVbo.trySubmit(be, light, pose, model, panelLoc, panelLocR,
+                poster2Kind, posterKind, facing, ratioL, ratioR)) {
+            return;
+        }
+        // 走到这里 = 光影 shadow pass（VBO 让路）或 VBO 不可用回退：shadow pass 用细分牌面（≤0.55 格）写 shadow map，
+        // 否则靠近路牌时牌面会采到自己的深度，出现路牌自己的弯曲自阴影条带。
+        if (TrafficLightRenderer.shadowPassNow()) model = shadowSub(model);
         pose.pushPose();
         // 把模型原点从方块中心对齐，并按朝向旋转
         pose.translate(0.5, 0.0, 0.5);
@@ -247,7 +360,20 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // m_panel 用动态绘制的牌面。
         // light 用真实世界光照（不要 FULL_BRIGHT，否则阴天/夜里也发亮）
         model.render(pose, buf, 1.0f, light,
-                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX : panelLoc);
+                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX
+                        : ((mat != null && mat.contains("panel_r")) ? panelLocR : panelLoc));
+
+        // ---- 出口编号小牌（立在牌顶上方，独立小牌 + 竖杆延伸 + 扣件）----
+        if (poster2Kind) {
+            float wl = (float) (4.0 * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioL));
+            float wr = (float) (4.0 * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioR));
+            // 双面牌模型：左牌 x∈[-1.25-wl, -1.25]，右牌镜像 x∈[1.25, 1.25+wr]
+            renderExitSide(pose, buf, light, be, 0, -1.25f - wl, -1.25f);
+            renderExitSide(pose, buf, light, be, 1, 1.25f, 1.25f + wr);
+        } else if (posterKind) {
+            float wl = (float) (4.0 * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioL));
+            renderExitSide(pose, buf, light, be, 0, -0.75f - wl, -0.75f);
+        }
 
         pose.popPose();
     }
@@ -397,6 +523,76 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     }
 
     /** 给编辑界面用：拿模型 / 金属贴图 / 上传贴图的手段 */
+    /** 小牌宽占牌面宽的比例 */
+    static final float EXIT_BADGE_W_RATIO = 0.378f;   // 0.42 × 0.9（用户要求缩到 0.9 倍）
+    /** 牌面顶沿 Y（模型坐标） */
+    static final float EXIT_PANEL_TOP = 10.5f;
+    /** 竖杆在模型里的顶端 Y */
+    static final float EXIT_RIB_TOP = 10.45f;
+
+    /** 出口小牌贴图（按 pos+side+编号 缓存；编号没变不重画） */
+    static ResourceLocation exitBadgeTex(SignBlockEntity be, int side, String code) {
+        String key = "exitbadge|" + be.getBlockPos().asLong() + "|" + side + "|" + code;
+        ResourceLocation cached = TEX.get(key);
+        if (cached != null) return cached;
+        BufferedImage img = SignDataProvider.exitBadgeTexture(be, side);
+        if (img == null) return null;
+        ResourceLocation loc = upload(key, img);
+        return loc;
+    }
+
+    /**
+     * 在一个牌面（panelLeft~panelRight）上方画「出口编号小牌」：
+     * 小牌立在牌顶上方（高度按 2:1），盖住的竖杆向上延伸到小牌顶并加扣件。
+     */
+    private static void renderExitSide(PoseStack pose, MultiBufferSource buf, int light,
+                                       SignBlockEntity be, int side,
+                                       float panelLeft, float panelRight) {
+        String code = side == 1 ? be.getExitCode2() : be.getExitCode();
+        if (code == null) return;
+        code = code.trim();
+        if (code.isEmpty()) return;
+        if (exitBadgeModel == null) return;
+        ObjModel badgeM = TrafficLightRenderer.shadowPassNow() ? shadowSub(exitBadgeModel) : exitBadgeModel;
+        ObjModel ribM = TrafficLightRenderer.shadowPassNow() ? shadowSub(exitRibModel) : exitRibModel;
+
+        int corner = side == 1 ? be.getExitCorner2() : be.getExitCorner();
+        float W = panelRight - panelLeft;
+        float bw = W * EXIT_BADGE_W_RATIO;
+        float bh = bw * 0.5f;               // 小牌贴图 2:1
+        float y0 = EXIT_PANEL_TOP;
+        float y1 = y0 + bh;
+        float x0 = corner == 1 ? panelLeft : (panelRight - bw);
+
+        ResourceLocation tex = exitBadgeTex(be, side, code);
+
+        // 1) 小牌面片（贴在牌面同向，z=0.20）
+        pose.pushPose();
+        pose.translate(x0, y0, 0.20f);
+        pose.scale(bw / 2f, bh, 1f);        // 模型是 2.0 x 1.0
+        // 正面 m_exit 用编号贴图；背面/四周 m_metal 用金属贴图
+        badgeM.render(pose, buf, 1.0f, light,
+                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX : tex);
+        pose.popPose();
+
+        // 2) 竖杆延伸 + 扣件：小牌范围盖住的竖杆才延伸
+        int n = Math.max(2, Math.round(W));
+        for (int i = 0; i < n; i++) {
+            float cx = panelLeft + 0.5f + i * (W - 1f) / (n - 1);
+            if (cx < x0 - 0.05f || cx > x0 + bw + 0.05f) continue;
+            if (ribM != null) {
+                float len = y1 - EXIT_RIB_TOP;
+                if (len > 0.01f) {
+                    pose.pushPose();
+                    pose.translate(cx, EXIT_RIB_TOP, 0f);
+                    pose.scale(1f, len, 1f);
+                    ribM.render(pose, buf, 1.0f, light, mat -> METAL_TEX);
+                    pose.popPose();
+                }
+            }
+        }
+    }
+
     public static ObjModel modelFor(boolean big) {
         ensureModels();
         return big ? bigModel : smallModel;

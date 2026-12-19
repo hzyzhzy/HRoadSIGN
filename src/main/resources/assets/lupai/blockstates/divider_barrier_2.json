@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/divider_barrier_2"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/divider_barrier_2"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/divider_barrier_2"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/divider_barrier_2"
+    }
+  }
+}

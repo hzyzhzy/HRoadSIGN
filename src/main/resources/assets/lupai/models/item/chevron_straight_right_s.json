@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "lupai:item/chevron_straight_right_short"
+  }
+}

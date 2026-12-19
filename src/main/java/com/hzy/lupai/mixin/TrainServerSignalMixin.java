@@ -76,7 +76,18 @@ public class TrainServerSignalMixin {
         BlockPos to = end instanceof BlockPos b ? b : null;
 
         return MtrStopLine.blockAhead(from, to, LupaiConfig.mtrPerp(), HARD_STOP_LEAD,
-                train, LupaiConfig.mtrHoldTimeoutMs());
+                LupaiConfig.mtrMaxDy(), train, LupaiConfig.mtrHoldTimeoutMs());
+    }
+
+    /** 车厢数；读不到返回 -1（调用方按「放行」处理）。trainCars 是 public final int。 */
+    private static int trainCars(Object train) {
+        if (train == null) return -1;
+        try {
+            Field f = train.getClass().getField("trainCars");
+            return f.getInt(train);
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     private static void resolve(Class<?> trainClass) {

@@ -45,7 +45,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock {
 
-    public enum Kind {SMALL, BIG, POSTER}
+    public enum Kind {SMALL, BIG, POSTER, /** 双面海报牌：整块牌外移，另一侧镜像一份，左右可分别选图 */ POSTER2}
 
     /** 最近一次算牌面时所在的世界，供静态探针使用 */
     private static Level currentLevel;
@@ -220,7 +220,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
                 collectDataRoots(lvl, r2, w2);
                 currentLevel = lvl;
                 SignContent.setSurfaceProbe(PROBE);
-                SignContent.ensureLoaded(r2, w2[0]);
+                SignContent.ensureLoadedForDimension(r2, w2[0], dimensionIdOf(lvl));
             }
             // 节流：每 64 tick 检查一次，并带上位置偏移，避免同一 tick 里几百块牌一起重算造成尖峰
             if (((lvl.getGameTime() + pos.hashCode()) & 63L) != 0L) return;
@@ -275,6 +275,15 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         roots.add(FMLPaths.GAMEDIR.get().resolve("config").resolve("howtogo"));
     }
 
+    /** 当前 Level 的维度 id（如 minecraft:overworld）；howtogo-connect 的内存路网按维度存（t13）。 */
+    private static String dimensionIdOf(Level level) {
+        try {
+            return level == null ? null : level.dimension().location().toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /**
      * 在 <b>Server thread</b> 上真正重载路网。
      * <p>
@@ -290,7 +299,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         // ★ 计时：改名卡顿如果还出现，看这行就知道重载本身占了多少毫秒。
         //   这个值应该远小于 1000ms；如果几百毫秒以上，说明 findAll 里还有未缓存的热点。
         long t0 = System.nanoTime();
-        boolean ok = SignContent.ensureLoaded(roots, wk[0]);
+        boolean ok = SignContent.ensureLoadedForDimension(roots, wk[0], dimensionIdOf(level));
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         if (ok) {
             com.hzy.lupai.Lupai.LOG.info(
@@ -305,7 +314,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         // ⚠ 新放置的牌<b>不预填</b>「库里第一张」：原来这里取 PosterLibrary.at(0)，
         //   结果每放一块新牌都显示同一张图，看着像「继承了上一块的图片」。
         //   现在留空，等玩家用扳手自己选；牌面显示「未选择图片」占位。
-        if (state.getBlock() instanceof SignBlock sb0 && sb0.kind() == Kind.POSTER) {
+        if (state.getBlock() instanceof SignBlock sb0 && (sb0.kind() == Kind.POSTER || sb0.kind() == Kind.POSTER2)) {
             sbe.setFacing(facingOf(state));
             sbe.setBuildVer(SignContent.cacheTag());
             sbe.setRoad("自定义图片", "Custom Image");
@@ -322,7 +331,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         //   SignContent 用它判断「探针换了没有」，换了就会强制重载整个路网。
         currentLevel = level;
         SignContent.setSurfaceProbe(PROBE);
-        if (!SignContent.ensureLoaded(roots, worldKey)) {
+        if (!SignContent.ensureLoadedForDimension(roots, worldKey, dimensionIdOf(level))) {
             return;
         }
 
@@ -334,7 +343,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
             default -> 0;
         };
         boolean big = state.getBlock() instanceof SignBlock sb
-                && (sb.kind() == Kind.BIG || sb.kind() == Kind.POSTER);
+                && (sb.kind() == Kind.BIG || sb.kind() == Kind.POSTER || sb.kind() == Kind.POSTER2);
         double cx = pos.getX() + 0.5, cz = pos.getZ() + 0.5;
 
         sbe.setFacing(facing);
@@ -480,7 +489,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         for (BlockPos p : BlockPos.betweenClosed(base.offset(-radius, -radius, -radius),
                 base.offset(radius, radius, radius))) {
             BlockState st = level.getBlockState(p);
-            if (!(st.getBlock() instanceof SignBlock sb) || sb.kind() != Kind.POSTER) continue;
+            if (!(st.getBlock() instanceof SignBlock sb) || (sb.kind() != Kind.POSTER && sb.kind() != Kind.POSTER2)) continue;
             if (!(level.getBlockEntity(p) instanceof SignBlockEntity sbe)) continue;
             // 牌面大致在方块上方 5~11 格、水平 ±4 格的范围
             net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
@@ -541,7 +550,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
         if (sbe != null && holdsTool) {
             if (level.isClientSide) {
                 if (!player.isShiftKeyDown()) {
-                    if (kind == Kind.POSTER) {
+                    if (kind == Kind.POSTER || kind == Kind.POSTER2) {
                         net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
                                 net.minecraftforge.api.distmarker.Dist.CLIENT,
                                 () -> () -> com.hzy.lupai.client.ClientScreens.openPoster(pos));
@@ -552,7 +561,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
                     }
                 }
             } else if (player.isShiftKeyDown()) {
-                if (kind == Kind.POSTER) {
+                if (kind == Kind.POSTER || kind == Kind.POSTER2) {
                     cyclePoster(player, sbe, -1);
                 } else {
                     com.hzy.lupai.item.SignWrenchItem.resetTheme(player, level, pos, sbe);
@@ -584,7 +593,7 @@ public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock
 
         // 2) 普通右击 → 显示当前牌面信息
         if (!level.isClientSide && sbe != null) {
-            String kindName = (kind == Kind.SMALL) ? "§b小牌§r" : "§b大牌§r";
+            String kindName = (kind == Kind.SMALL) ? "§b小牌§r" : (kind == Kind.POSTER2 ? "§b双面海报牌§r" : "§b大牌§r");
             player.displayClientMessage(
                     net.minecraft.network.chat.Component.literal(
                             kindName + " §7主题=" + sbe.getTheme()

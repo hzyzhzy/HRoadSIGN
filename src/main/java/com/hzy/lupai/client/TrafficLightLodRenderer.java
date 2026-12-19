@@ -132,7 +132,7 @@ public final class TrafficLightLodRenderer {
         var camPos = cam.getPosition();
 
         // 口径必须和 TrafficLightRenderer 一致：用玩家设置的 renderDistance，不是 effective
-        double vd = Math.max(2, mc.options.renderDistance().get()) * 16.0;
+        double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
         double lod = SignRenderer.lodDistanceBlocks();
         // 起点 = 视距边缘（完整模型到这里为止）
         double from = vd;

@@ -83,6 +83,70 @@ public final class ObjModel {
         this.baked = bake();
     }
 
+    /** 细分副本专用构造（复用已烘焙的顶点，不保留原始面表） */
+    private ObjModel(Baked[] baked, float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        this.pos = new float[0];
+        this.uv = new float[0];
+        this.nrm = new float[0];
+        this.groups = java.util.Collections.emptyList();
+        this.baked = baked;
+        this.minX = minX; this.minY = minY; this.minZ = minZ;
+        this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
+    }
+
+    /**
+     * 返回细分副本：每个四边面沿较长的那条边切成 ≤ maxEdge 的小段（UV/法线/位置线性插值）。
+     * 只用于光影 shadow pass：阴影坐标的逐顶点畸变会把只有两端顶点的长杆影子拉弯，细分后影子近似直线。
+     */
+    public ObjModel subdivided(float maxEdge) {
+        float edge = Math.max(0.05f, maxEdge);
+        Baked[] out = new Baked[baked.length];
+        for (int gi = 0; gi < baked.length; gi++) {
+            Baked g = baked[gi];
+            float[] a = g.v;
+            int quads = a.length / 32;
+            java.util.List<float[]> verts = new java.util.ArrayList<>(quads * 4);
+            for (int q = 0; q < quads; q++) {
+                int o = q * 32;
+                // 两条参数方向的平均边长（取该方向两条对边的较大者）
+                double lenU = Math.max(len(a, o, o + 8), len(a, o + 24, o + 16));
+                double lenV = Math.max(len(a, o, o + 24), len(a, o + 8, o + 16));
+                boolean cutU = lenU >= lenV;
+                double len = cutU ? lenU : lenV;
+                int segs = Math.max(1, Math.min(48, (int) Math.ceil(len / edge)));
+                for (int sg = 0; sg < segs; sg++) {
+                    float t0 = sg / (float) segs, t1 = (sg + 1) / (float) segs;
+                    if (cutU) {
+                        verts.add(bilerp(a, o, t0, 0f)); verts.add(bilerp(a, o, t1, 0f));
+                        verts.add(bilerp(a, o, t1, 1f)); verts.add(bilerp(a, o, t0, 1f));
+                    } else {
+                        verts.add(bilerp(a, o, 0f, t0)); verts.add(bilerp(a, o, 1f, t0));
+                        verts.add(bilerp(a, o, 1f, t1)); verts.add(bilerp(a, o, 0f, t1));
+                    }
+                }
+            }
+            float[] flat = new float[verts.size() * 8];
+            for (int i = 0; i < verts.size(); i++) System.arraycopy(verts.get(i), 0, flat, i * 8, 8);
+            out[gi] = new Baked(g.material, flat);
+        }
+        return new ObjModel(out, minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private static double len(float[] a, int p, int q) {
+        double dx = a[p] - a[q], dy = a[p + 1] - a[q + 1], dz = a[p + 2] - a[q + 2];
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static float[] bilerp(float[] a, int o, float u, float v) {
+        float[] r = new float[8];
+        for (int k = 0; k < 8; k++) {
+            float e0 = a[o + k] * (1f - u) + a[o + 8 + k] * u;
+            float e1 = a[o + 24 + k] * (1f - u) + a[o + 16 + k] * u;
+            r[k] = e0 * (1f - v) + e1 * v;
+        }
+        return r;
+    }
+
     /** 把面表展开成扁平顶点流（载入时做一次，渲染时零解引用） */
     private Baked[] bake() {
         Baked[] out = new Baked[groups.size()];
@@ -414,6 +478,56 @@ public final class ObjModel {
         }
     }
     /**
+     * 同 {@link #feedWorld}，但只输出满足 {@code matFilter} 的材质组，并可指定顶点色（自发光层用）。
+     * 给「道路护栏与标线」的静态 VBO 烘焙用：一个模型按层（本体 / 自发光 / 反光膜）分别写进各自的 VBO。
+     */
+    public void feedWorldFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
+                                  float cr, float cg, float cb, float ca,
+                                  java.util.function.Predicate<String> matFilter) {
+        org.joml.Matrix3f nmat = new org.joml.Matrix3f(mat);
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            if (matFilter != null && !matFilter.test(g.material)) continue;
+            float[] a = g.v;
+            for (int i = 0; i + 8 <= a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(cr, cg, cb, ca)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+
+    /**
+     * 同 feedWorldFiltered，但按 BLOCK 顶点格式（position/color/uv0/uv2/normal）输出——给
+     * RenderType.beaconBeam 的加色发光 VBO 用（信标光束式发光：additive + 满亮 → 光影下产生同色泛光）。
+     */
+    public void feedWorldFilteredBlock(VertexConsumer vc, org.joml.Matrix4f mat, int light,
+                                       float cr, float cg, float cb, float ca,
+                                       java.util.function.Predicate<String> matFilter) {
+        org.joml.Matrix3f nmat = new org.joml.Matrix3f(mat);
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            if (matFilter != null && !matFilter.test(g.material)) continue;
+            float[] a = g.v;
+            for (int i = 0; i + 8 <= a.length; i += 8) {
+                // ⚠ 加色发光层与本体同模型同位置：沿法线外推 2mm，避免与 base 层同深度在光影下 z-fight 闪烁
+                float bx = a[i] + a[i + 5] * 0.002f;
+                float by = a[i + 1] + a[i + 6] * 0.002f;
+                float bz = a[i + 2] + a[i + 7] * 0.002f;
+                vc.vertex(mat, bx, by, bz)
+                        .color(cr, cg, cb, ca)
+                        .uv(a[i + 3], a[i + 4])
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+    /**
      * 以<b>三角形列表</b>写出烘焙顶点（每个四边形拆成 2 个三角形）。
      * <p>
      * 给自管 shader 管线用：那里用 {@code glDrawArrays(GL_TRIANGLES)}，
@@ -616,6 +730,105 @@ public final class ObjModel {
             // entityCutoutNoCull：不做背面剔除（手工画的圆柱/梯形板绕序不完全一致，
             // 用 entitySolid 时会有几个面被剔掉看不见），alpha test 对全不透明贴图无影响。
             VertexConsumer vc = buf.getBuffer(rt(tex, cullBackface));
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(1f, 1f, 1f, alpha)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(light)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+
+    /**
+     * 带自发光的渲染：对 emissiveTest(material) 为 true 的材质组（如路灯的 glow 材质）用
+     * 自发光 RenderType + 满亮度 + 暖白色，其它材质按普通光照渲染。
+     */
+    public void renderWithEmissive(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                                   float alpha, int light,
+                                   java.util.function.Function<String, ResourceLocation> texOf,
+                                   java.util.function.Predicate<String> emissiveTest) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            ResourceLocation tex = texOf.apply(g.material);
+            if (tex == null) continue;
+            boolean em = emissiveTest.test(g.material);
+            VertexConsumer vc;
+            int l;
+            float cr, cg, cb;
+            if (em) {
+                vc = buf.getBuffer(RenderType.entityTranslucentEmissive(tex));
+                l = LightTexture.FULL_BRIGHT;
+                cr = 1.0f; cg = 0.93f; cb = 0.75f;   // 暖白灯光
+            } else {
+                vc = buf.getBuffer(rt(tex, false));
+                l = light;
+                cr = cg = cb = 1.0f;
+            }
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(cr, cg, cb, alpha)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(l)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+
+    /**
+     * 自发光叠加层：用给定贴图（一般是 _e 发光贴图）把整个模型以自发光 RenderType + 满亮度再画一遍。
+     * 黑色区域不发光（乘出来是 0），所以只画有颜色的发光部分。
+     */
+    public void renderEmissiveOverlay(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                                      float alpha,
+                                      java.util.function.Function<String, ResourceLocation> texOf) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            ResourceLocation tex = texOf.apply(g.material);
+            if (tex == null) continue;
+            VertexConsumer vc = buf.getBuffer(RenderType.entityTranslucentEmissive(tex));
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(1f, 1f, 1f, alpha)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(LightTexture.FULL_BRIGHT)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+
+    /**
+     * 半透明叠加层渲染：translucentTest(material) 为 true 的材质组用 entityTranslucent（支持 alpha 混合与 PBR）
+     * 渲染，其余用普通的 cutout 渲染。用于诱导标正面盖一层透明反光膜（film 材质）。
+     */
+    public void renderTranslucentOverlay(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                                         float alpha, int light,
+                                         java.util.function.Function<String, ResourceLocation> texOf,
+                                         java.util.function.Predicate<String> translucentTest) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            ResourceLocation tex = texOf.apply(g.material);
+            if (tex == null) continue;
+            boolean tr = translucentTest.test(g.material);
+            VertexConsumer vc = buf.getBuffer(tr ? RenderType.entityTranslucent(tex) : rt(tex, false));
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
                 vc.vertex(mat, a[i], a[i + 1], a[i + 2])

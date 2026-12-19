@@ -42,8 +42,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PosterSelectScreen extends Screen {
 
     private static final int COLS = 5;
-    private static final int VISIBLE_ROWS = 4;
-    private static final int CELL = 46;
+    /** 行数 / 格子大小：由 init() 按屏幕大小重算（界面占屏比例可调） */
+    private int VISIBLE_ROWS = 4;
+    private int CELL = 46;
+    /** 缩略图像素：原来 34 太糊看不清，提到 160（显示时再缩到格子尺寸） */
+    private static final int THUMB_PX = 160;
 
     /** 认作图片的后缀 */
     private static final Set<String> IMAGE_EXT = Set.of("png", "jpg", "jpeg", "bmp", "gif", "webp");
@@ -55,7 +58,22 @@ public class PosterSelectScreen extends Screen {
     private int scrollRow;
 
     private EditBox pathBox;
+    private EditBox urlBox;
+    private Button urlBtn;
     private String status = "";
+
+    /** 选的是哪一块牌面：0=左侧，1=右侧（海报牌双面） */
+    private int side = 0;
+    private Button sideButton;
+    /** 当前这一侧牌面的比例编码：0=6:4（默认） 1=5:4 2=4:3，左右各自独立 */
+    private int ratio = 0;
+    private Button ratioButton;
+
+    /** 出口编号小牌（每侧独立）：编号文字（空 = 不显示）+ 位置 0=右上 1=左上 */
+    private String exitCode = "";
+    private int exitCorner = 0;
+    private EditBox exitBox;
+    private Button exitCornerButton;
 
     /** 一条列表项：目录或图片 */
     private record Entry(Path path, boolean directory) {
@@ -85,7 +103,35 @@ public class PosterSelectScreen extends Screen {
         this.pos = pos;
         this.parent = parent;
         this.onPick = onPick;
-        this.currentDirectory = PosterLibrary.dir();
+        this.currentDirectory = loadLastDir();
+    }
+
+    /** 上次选图时所在的目录（存在 config/lupai/ 下），下次打开直接回到那里 */
+    private static Path lastDirFile() {
+        return PosterLibrary.dir().getParent().resolve("poster_picker_last_dir.txt");
+    }
+
+    private static Path loadLastDir() {
+        try {
+            Path f = lastDirFile();
+            if (Files.isRegularFile(f)) {
+                String s = Files.readString(f, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!s.isEmpty()) {
+                    Path p = Path.of(s);
+                    if (Files.isDirectory(p)) return p;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return PosterLibrary.dir();
+    }
+
+    private static void saveLastDir(Path dir) {
+        try {
+            if (dir == null) return;
+            Files.writeString(lastDirFile(), dir.toString(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -104,7 +150,7 @@ public class PosterSelectScreen extends Screen {
     }
 
     private int panelH() {
-        return VISIBLE_ROWS * CELL + 96;
+        return VISIBLE_ROWS * CELL + 142;
     }
 
     private int left() {
@@ -117,6 +163,12 @@ public class PosterSelectScreen extends Screen {
 
     @Override
     protected void init() {
+        // ⚠ 界面占屏幕比例：宽约 86%、高约 88%（带上下限，随窗口自适应）。
+        //   原来固定 5×4×46 = 242×280 像素，在大窗上只占中间很小一块。
+        int targetW = Math.max(280, Math.min(Math.round(this.width * 0.86f), 1200));
+        int targetH = Math.max(240, Math.min(Math.round(this.height * 0.88f), 900));
+        this.CELL = Math.max(46, (targetW - 12) / COLS);
+        this.VISIBLE_ROWS = Math.max(2, (targetH - 142) / this.CELL);
         int l = left();
         int t = top();
 
@@ -133,10 +185,151 @@ public class PosterSelectScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("刷新"), b -> refresh())
                 .bounds(l + panelW() - 62, t + 22, 52, 18).build());
 
+        // 打开界面时读取当前这一侧已有的比例，保证按钮显示与方块实体一致（旧存档没有该字段 → 0）
+        this.ratio = readBeRatio(this.side);
+
+        // 底部要排三个按钮（取消 / 牌面 / 比例），整体居中，避免最小面板宽度下比例按钮溢出面板
         this.addRenderableWidget(Button.builder(Component.literal("取消"), b -> onClose())
-                .bounds(l + panelW() / 2 - 40, t + panelH() - 26, 80, 20).build());
+                .bounds(l + panelW() / 2 - 136, t + panelH() - 26, 80, 20).build());
+
+        // 海报牌双面：两张图分别选。点这个按钮在「左牌面 / 右牌面」之间切换
+        this.sideButton = Button.builder(sideLabel(), b -> {
+            this.side = this.side == 0 ? 1 : 0;
+            this.sideButton.setMessage(sideLabel());
+            // 左右牌面的比例各自独立：切侧后把该侧已存的比例读回来，比例按钮文字跟着刷新
+            this.ratio = readBeRatio(this.side);
+            if (this.ratioButton != null) this.ratioButton.setMessage(ratioLabel());
+            // 出口编号小牌也每侧独立：切侧后重读该侧的编号/位置
+            this.exitCode = readBeExitCode(this.side);
+            this.exitCorner = readBeExitCorner(this.side);
+            if (this.exitCornerButton != null) this.exitCornerButton.setMessage(exitCornerLabel());
+            if (this.exitBox != null) this.exitBox.setValue(this.exitCode);
+        }).bounds(l + panelW() / 2 - 52, t + panelH() - 26, 100, 20).build();
+        this.addRenderableWidget(this.sideButton);
+
+        // 比例按钮：点击在 0→1→2→0 之间循环，并把新比例发给服务端写进对应 side 的 BE
+        this.ratioButton = Button.builder(ratioLabel(), b -> {
+            this.ratio = (this.ratio + 1) % 3;
+            this.ratioButton.setMessage(ratioLabel());
+            com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                    new com.hzy.lupai.net.PosterNet.SetPosterRatio(pos, side, ratio));
+        }).bounds(l + panelW() / 2 + 52, t + panelH() - 26, 84, 20).build();
+        this.addRenderableWidget(this.ratioButton);
+
+        // ---- 出口编号小牌：编号输入框 + 位置（右上/左上）按钮，编号空 = 不显示小牌 ----
+        this.exitCode = readBeExitCode(this.side);
+        this.exitCorner = readBeExitCorner(this.side);
+        this.exitBox = new EditBox(this.font, l + 6, t + panelH() - 60, 130, 18,
+                Component.literal("出口编号"));
+        this.exitBox.setMaxLength(8);
+        this.exitBox.setValue(this.exitCode);
+        this.exitBox.setResponder(s -> {
+            if (!s.equals(this.exitCode)) {
+                this.exitCode = s;
+                sendExitToServer();
+            }
+        });
+        this.addRenderableWidget(this.exitBox);
+        this.exitCornerButton = Button.builder(exitCornerLabel(), b -> {
+            this.exitCorner = this.exitCorner == 0 ? 1 : 0;
+            this.exitCornerButton.setMessage(exitCornerLabel());
+            sendExitToServer();
+        }).bounds(l + 140, t + panelH() - 62, 90, 20).build();
+        this.addRenderableWidget(this.exitCornerButton);
+
+        if (onPick != null) {
+            // 「只选不设」模式（灯杆方向图 / 龙门架每槽图片）：只保留选图功能，
+            // 隐藏牌面/比例/出口编号这些属于路牌 SignBlockEntity 的控件，避免误改到别的方块。
+            this.sideButton.visible = false;
+            this.ratioButton.visible = false;
+            this.exitBox.setVisible(false);
+            this.exitCornerButton.visible = false;
+        }
+
+        // ---- 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调 ----
+        this.urlBox = new EditBox(this.font, l + 6, t + panelH() - 86, panelW() - 70, 18,
+                Component.literal("网络图片直链 URL（http/https）"));
+        this.urlBox.setMaxLength(2048);
+        this.addRenderableWidget(this.urlBox);
+        this.urlBtn = Button.builder(Component.literal("下载"), b -> downloadUrl())
+                .bounds(l + panelW() - 62, t + panelH() - 86, 56, 18).build();
+        this.addRenderableWidget(this.urlBtn);
 
         refresh();
+    }
+
+    /** 网络直链图片：直接把 URL 作为图片名交给调用方（龙门架槽位），渲染端按 URL 在线加载并缓存，不再下载到本地。 */
+    private void downloadUrl() {
+        String u = this.urlBox == null || this.urlBox.getValue() == null ? "" : this.urlBox.getValue().trim();
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            status = "直链必须以 http:// 或 https:// 开头";
+            return;
+        }
+        if (onPick == null) {
+            status = "直链图片仅支持龙门架槽位选图";
+            return;
+        }
+        try {
+            onPick.accept(u);
+            onClose();
+        } catch (Throwable t) {
+            status = "直链应用失败：" + t.getMessage();
+        }
+    }
+
+
+    private Component sideLabel() {
+        return Component.literal(side == 0 ? "牌面：左侧" : "牌面：右侧");
+    }
+
+    /** 比例按钮文字：编码 → 可读比例 */
+    private Component ratioLabel() {
+        String s = switch (ratio) {
+            case 1 -> "5:4";
+            case 2 -> "4:3";
+            default -> "6:4";
+        };
+        return Component.literal("比例：" + s);
+    }
+
+    /** 从方块实体读某一侧已有的比例；盒子不存在（如「只选不设」的方向图模式）就按默认 6:4 */
+    private int readBeRatio(int side) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null
+                && mc.level.getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe) {
+            return sbe.getPosterRatio(side);
+        }
+        return 0;
+    }
+
+    private Component exitCornerLabel() {
+        return Component.literal(exitCorner == 1 ? "位置：左上" : "位置：右上");
+    }
+
+    private String readBeExitCode(int side) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null
+                && mc.level.getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe) {
+            return sbe.getExitCode(side);
+        }
+        return "";
+    }
+
+    private int readBeExitCorner(int side) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null
+                && mc.level.getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe) {
+            return sbe.getExitCorner(side);
+        }
+        return 0;
+    }
+
+    /** 把出口编号/位置发给服务端（编号空 = 关闭该侧小牌） */
+    private void sendExitToServer() {
+        if (onPick != null) return;
+        com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
+                new com.hzy.lupai.net.PosterNet.SetExit(pos, side,
+                        exitCode == null ? "" : exitCode.trim(), exitCorner));
     }
 
     // ------------------------------------------------------------------ 目录
@@ -176,6 +369,7 @@ public class PosterSelectScreen extends Screen {
             status = "读不了这个目录：" + e.getMessage();
         }
         if (this.pathBox != null) this.pathBox.setValue(path.toString());
+        saveLastDir(path);
         int rows = Math.max(1, (entries.size() + COLS - 1) / COLS);
         scrollRow = Math.max(0, Math.min(scrollRow, Math.max(0, rows - VISIBLE_ROWS)));
         if (status.isBlank() || status.startsWith("路径无效")) {
@@ -224,7 +418,7 @@ public class PosterSelectScreen extends Screen {
                 return;
             }
             com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
-                    new com.hzy.lupai.net.PosterNet.SetPoster(pos, name));
+                    new com.hzy.lupai.net.PosterNet.SetPoster(pos, name, side, ratio));
             Lupai.LOG.info("[lupai] 选中牌面 {} → 牌子 {}", name, pos);
             onClose();
         } catch (Exception e) {
@@ -315,7 +509,7 @@ public class PosterSelectScreen extends Screen {
 
         g.drawString(this.font, "§f选择牌面图片", l + 6, t + 6, 0xFFFFFF);
         g.drawString(this.font, "§7双击目录进去 · 点图片直接用 · 路径框可键入后回车",
-                l + 6, t + ph - 40, 0x909090);
+                l + 6, t + ph - 92, 0x909090);
 
         int gx = l + 6;
         int gy = t + 48;
@@ -335,14 +529,34 @@ public class PosterSelectScreen extends Screen {
                     hover ? 0xFF3A5FA8 : (e.directory() ? 0xFF2A3444 : 0xFF2A2A2A));
 
             if (e.directory()) {
-                g.drawString(this.font, "§e▣", cx + 5, cy + 6, 0xFFCC55);
-                String nm = e.label();
-                if (nm.length() > 6) nm = nm.substring(0, 6) + "…";
-                g.drawString(this.font, "§f" + nm, cx + 3, cy + 26, 0xFFFFFF);
+                // 文件夹图标：用矩形拼一个黄色文件夹（别用字符 ▣ —— 默认字体没这个字形，
+                // 显示出来就是一个点/小方块，看不出是文件夹）
+                int fw = Math.min(30, Math.max(18, CELL / 3));
+                int fh = Math.max(14, fw * 3 / 4);
+                int ix = cx + (CELL - 4 - fw) / 2;
+                int iy = cy + 8 + fw / 8;
+                // 左上方凸起的标签
+                g.fill(ix, iy - fw / 6, ix + fw * 2 / 5, iy, 0xFFD9A520);
+                // 主体
+                g.fill(ix, iy, ix + fw, iy + fh, 0xFFE8B93A);
+                // 顶部高光 + 底部暗边，看着有厚度
+                g.fill(ix, iy, ix + fw, iy + 1, 0xFFFFE08A);
+                g.fill(ix, iy + fh - 1, ix + fw, iy + fh, 0xFFB78A1E);
+
+                // 名字按格子宽度自动换行（最多 3 行）：原来硬截 6 个字，长名字全被截成
+                // 「高速公路指示…」看不全
+                java.util.List<net.minecraft.util.FormattedCharSequence> lines =
+                        this.font.split(Component.literal(e.label()), CELL - 8);
+                int ty = iy + fh + 5;
+                for (int li = 0; li < lines.size() && li < 3; li++) {
+                    g.drawString(this.font, lines.get(li), cx + 4, ty, 0xFFFFFF);
+                    ty += 10;
+                }
             } else {
                 ResourceLocation tex = thumb(e.path());
                 if (tex != null) {
-                    g.blit(tex, cx + 4, cy + 4, 0, 0, 34, 34, 34, 34);
+                    int tw = CELL - 8;
+                    g.blit(tex, cx + 4, cy + 4, 0, 0, tw, tw, THUMB_PX, THUMB_PX);
                 } else {
                     g.drawString(this.font, "§8…", cx + 12, cy + 14, 0x808080);
                 }
@@ -353,7 +567,7 @@ public class PosterSelectScreen extends Screen {
         int hoverIdx = indexAt(mouseX, mouseY);
         if (hoverIdx >= 0) {
             Entry e = entries.get(hoverIdx);
-            g.drawString(this.font, "§e" + e.label(), l + 6, t + ph - 52, 0xFFFF80);
+            g.drawString(this.font, "§e" + e.label(), l + 6, t + ph - 76, 0xFFFF80);
         }
         if (!status.isBlank()) {
             g.drawString(this.font, "§c" + status, l + 6, t + ph - 16, 0xFF6666);
@@ -376,18 +590,21 @@ public class PosterSelectScreen extends Screen {
         return null;
     }
 
-    /** 后台线程：读盘 + 缩到 34×34 */
+    /** 后台线程：读盘 + 缩到 THUMB_PX（保持比例、居中，不拉伸） */
     private static BufferedImage readScaled(Path p) {
         try {
             BufferedImage src = ImageIO.read(p.toFile());
             if (src == null) return null;
             int w = src.getWidth(), h = src.getHeight();
             if (w <= 0 || h <= 0) return null;
-            BufferedImage out = new BufferedImage(34, 34, BufferedImage.TYPE_INT_ARGB);
+            BufferedImage out = new BufferedImage(THUMB_PX, THUMB_PX, BufferedImage.TYPE_INT_ARGB);
             java.awt.Graphics2D g2 = out.createGraphics();
             g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-                    java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.drawImage(src, 0, 0, 34, 34, null);
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            double sc = Math.min((double) THUMB_PX / w, (double) THUMB_PX / h);
+            int dw = Math.max(1, (int) Math.round(w * sc));
+            int dh = Math.max(1, (int) Math.round(h * sc));
+            g2.drawImage(src, (THUMB_PX - dw) / 2, (THUMB_PX - dh) / 2, dw, dh, null);
             g2.dispose();
             return out;
         } catch (Exception e) {

@@ -83,6 +83,14 @@ public final class PosterNet {
         CHANNEL.messageBuilder(SetPoster.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(SetPoster::encode).decoder(SetPoster::new)
                 .consumerMainThread(SetPoster::handle).add();
+        // 只改牌面比例、不改图：比例按钮点击时单独发这个包，避免把选图流程也牵进来
+        CHANNEL.messageBuilder(SetPosterRatio.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SetPosterRatio::encode).decoder(SetPosterRatio::new)
+                .consumerMainThread(SetPosterRatio::handle).add();
+        // 出口编号小牌：选图界面改编号/位置时发这个（每侧独立）
+        CHANNEL.messageBuilder(SetExit.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SetExit::encode).decoder(SetExit::new)
+                .consumerMainThread(SetExit::handle).add();
         CHANNEL.messageBuilder(SetFont.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(SetFont::encode).decoder(SetFont::new)
                 .consumerMainThread(SetFont::handle).add();
@@ -162,31 +170,61 @@ public final class PosterNet {
      * 就套用（那时 {@code PosterLibrary.indexOfName} 还是 -1，牌子会白掉）。
      * 这里记下来，等 {@link #handleUpload} 写完这个文件再补上 —— 不靠延时猜，大图慢也不会漏。
      */
-    private static final Map<UUID, Map<String, List<BlockPos>>> PENDING_SET = new ConcurrentHashMap<>();
-
-    private static void queuePending(UUID pid, String name, BlockPos pos) {
-        PENDING_SET.computeIfAbsent(pid, k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
-                .add(pos);
-        Lupai.LOG.info("图片 {} 还没到服务端，先记下牌子 {} 等上传完成", name, pos);
+    /** 待办的一项：哪块牌 + 哪一侧（0=左 1=右）+ 选图时带的比例编码 */
+    private record Pending(BlockPos pos, int side, int ratio) {
     }
 
-    private static List<BlockPos> takePending(UUID pid, String name) {
-        Map<String, List<BlockPos>> m = PENDING_SET.get(pid);
+    private static final Map<UUID, Map<String, List<Pending>>> PENDING_SET = new ConcurrentHashMap<>();
+
+    private static void queuePending(UUID pid, String name, BlockPos pos, int side, int ratio) {
+        PENDING_SET.computeIfAbsent(pid, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                .add(new Pending(pos, side, ratio));
+        Lupai.LOG.info("图片 {} 还没到服务端，先记下牌子 {} side={} ratio={} 等上传完成",
+                name, pos, side, ratio);
+    }
+
+    private static List<Pending> takePending(UUID pid, String name) {
+        Map<String, List<Pending>> m = PENDING_SET.get(pid);
         if (m == null) return List.of();
-        List<BlockPos> got = m.remove(name);
+        List<Pending> got = m.remove(name);
         if (m.isEmpty()) PENDING_SET.remove(pid);
         return got != null ? got : List.of();
     }
 
-    /** 真正把牌面套到方块实体上（原 SetPoster.handle 的主体，抽出来给待办复用） */
-    private static void applyPoster(ServerPlayer sp, BlockPos pos, String name) {
+    /**
+     * 真正把牌面套到方块实体上。
+     * @param side 0=左侧牌面（posterName），1=右侧镜像牌面（posterName2）
+     * @param ratio 牌面比例编码（0=6:4 1=5:4 2=4:3），一并写入，保证选图时设置的比例不丢
+     */
+    private static void applyPoster(ServerPlayer sp, BlockPos pos, String name, int side, int ratio) {
         if (!(sp.level().getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
-        sbe.setPosterName(name);
-        sbe.setPosterIndex(PosterLibrary.indexOfName(name));
+        sbe.setPosterRatio(side, ratio);
+        if (side == 1) {
+            sbe.setPosterName2(name);
+            sbe.setPosterIndex2(PosterLibrary.indexOfName(name));
+        } else {
+            sbe.setPosterName(name);
+            sbe.setPosterIndex(PosterLibrary.indexOfName(name));
+        }
         sbe.setManualEdit(false);
         sbe.setCacheKey("");
         sbe.sync();
+        // 跨玩家同步的关键一步：SetPoster 只把 posterName 写进 BE 并广播给客户端，
+        // 客户端本地不一定有这张图的文件（比如是别人刚上传的、或自己还没拉过）。
+        // 这里顺手把最新清单发给这块牌附近的玩家 —— 缺图的客户端收到 List 后会
+        // 主动发 Request 把图拉下来（以前 SetPoster 路径完全不发 List，B 永远不知道
+        // 服务端多了这张图，只能一直显示占位图）。
+        if (sp.server != null) {
+            double r2 = 256.0 * 256.0;
+            double cx = pos.getX() + 0.5, cy = pos.getY() + 0.5, cz = pos.getZ() + 0.5;
+            for (ServerPlayer other : sp.server.getPlayerList().getPlayers()) {
+                if (other == sp) continue;                 // 设置者自己刚上传/本来就有
+                if (other.level() != sp.level()) continue; // 不同维度看不到这块牌
+                if (other.distanceToSqr(cx, cy, cz) > r2) continue;
+                sendList(other);
+            }
+        }
     }
 
     private static final class Session {
@@ -233,6 +271,10 @@ public final class PosterNet {
         Path target = PosterLibrary.dir().resolve(name);
         try {
             Files.write(target, data);
+            // ⚠ 写完必须强制刷新服务端索引：rescanIfChanged 只看目录 mtime（毫秒），
+            //   若和上次扫描落在同一毫秒内，indexOfName 会误判「图不存在」→ SetPoster
+            //   被塞进 pending，而 handleUpload 已经走完不会再来补，牌子永远白着。
+            PosterLibrary.rescan();
             Lupai.LOG.info("收到图片牌面 {} （{} KB，来自 {}）",
                     name, data.length / 1024, player.getGameProfile().getName());
             // 通知所有人：清单变了（其他人按需拉取）
@@ -240,8 +282,8 @@ public final class PosterNet {
                 sendList(other);
             }
             // 有人先点了「用这张图」但当时字节还没到 → 现在落盘了，补上
-            for (BlockPos waiting : takePending(pid, name)) {
-                applyPoster(player, waiting, name);
+            for (Pending waiting : takePending(pid, name)) {
+                applyPoster(player, waiting.pos(), name, waiting.side(), waiting.ratio());
             }
         } catch (IOException e) {
             Lupai.LOG.error("保存图片牌面失败 {}", target, e);
@@ -285,8 +327,14 @@ public final class PosterNet {
         try {
             Files.write(target, out.toByteArray());
             Lupai.LOG.info("已同步图片牌面 {}（{} KB）", name, out.size() / 1024);
+            // 客户端图库版本在这里自增（rescan 里 revision++），渲染器的贴图签名会跟着变，
+            // 原先显示「把 png/jpg 放进 posters/」占位图的牌会自动重画成真图
             PosterLibrary.rescan();
+            // 这一张下完了，解除「下载中」标记，允许多久之后再请求别的/重试
+            ClientSync.onDownloadDone(name);
         } catch (IOException e) {
+            // 写盘失败也要解除标记，否则这个文件名会永远卡在「下载中」不再重试
+            ClientSync.onDownloadDone(name);
             Lupai.LOG.error("写入图片牌面失败 {}", target, e);
         }
     }
@@ -369,20 +417,39 @@ public final class PosterNet {
     public static final class SetPoster {
         final net.minecraft.core.BlockPos pos;
         final String name;
+        /** 0=左侧牌面，1=右侧镜像牌面（海报牌双面） */
+        final int side;
+        /** 牌面比例编码：0=6:4（默认） 1=5:4 2=4:3 */
+        final int ratio;
 
         public SetPoster(net.minecraft.core.BlockPos pos, String name) {
+            this(pos, name, 0, 0);
+        }
+
+        /** 兼容旧调用：只给左右侧，比例用默认 6:4 */
+        public SetPoster(net.minecraft.core.BlockPos pos, String name, int side) {
+            this(pos, name, side, 0);
+        }
+
+        public SetPoster(net.minecraft.core.BlockPos pos, String name, int side, int ratio) {
             this.pos = pos;
             this.name = name == null ? "" : name;
+            this.side = side == 1 ? 1 : 0;
+            this.ratio = ratio < 0 || ratio > 2 ? 0 : ratio;
         }
 
         static void encode(SetPoster m, FriendlyByteBuf buf) {
             buf.writeBlockPos(m.pos);
             buf.writeUtf(m.name, MAX_NAME);
+            buf.writeByte(m.side);
+            buf.writeByte(m.ratio);
         }
 
         SetPoster(FriendlyByteBuf buf) {
             this.pos = buf.readBlockPos();
             this.name = buf.readUtf(MAX_NAME);
+            this.side = buf.readByte() == 1 ? 1 : 0;
+            this.ratio = buf.readByte();
         }
 
         static void handle(SetPoster m, Supplier<NetworkEvent.Context> ctx) {
@@ -397,10 +464,56 @@ public final class PosterNet {
                 if (PosterLibrary.indexOfName(name) < 0) {
                     // 刚在文件浏览器里挑中的本地新图，字节还在上传路上
                     // → 先记下，等 handleUpload 落盘后补上
-                    queuePending(sp.getUUID(), name, m.pos);
+                    queuePending(sp.getUUID(), name, m.pos, m.side, m.ratio);
                     return;
                 }
-                applyPoster(sp, m.pos, name);
+                applyPoster(sp, m.pos, name, m.side, m.ratio);
+            });
+            c.setPacketHandled(true);
+        }
+    }
+
+    /**
+     * 客户端 → 服务端：只改某块海报牌某一侧的比例（不改图片）。
+     * <p>
+     * 比例是每块牌、每侧独立的，由界面上的「比例」按钮循环发送；
+     * 服务端改完 sync() 一次，其他客户端就能从 BE 同步看到新比例。
+     */
+    public static final class SetPosterRatio {
+        final net.minecraft.core.BlockPos pos;
+        /** 0=左侧/单面，1=右侧 */
+        final int side;
+        /** 0=6:4 1=5:4 2=4:3 */
+        final int ratio;
+
+        public SetPosterRatio(net.minecraft.core.BlockPos pos, int side, int ratio) {
+            this.pos = pos;
+            this.side = side == 1 ? 1 : 0;
+            this.ratio = ratio < 0 || ratio > 2 ? 0 : ratio;
+        }
+
+        static void encode(SetPosterRatio m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeByte(m.side);
+            buf.writeByte(m.ratio);
+        }
+
+        SetPosterRatio(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.side = buf.readByte() == 1 ? 1 : 0;
+            this.ratio = buf.readByte();
+        }
+
+        static void handle(SetPosterRatio m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+                // setPosterRatio(side, v) 内部会钳制非法值
+                sbe.setPosterRatio(m.side, m.ratio);
+                sbe.sync();
             });
             c.setPacketHandled(true);
         }
@@ -580,7 +693,74 @@ public final class PosterNet {
     /** 客户端行为：缺什么拉什么；把自己多出来的推上去 */
     public static final class ClientSync {
 
+        /**
+         * 正在向服务端请求/下载中的文件名。
+         * <p>
+         * ⚠ 必须去重：一份 List 可能短时间发两次（上传广播 + SetPoster 广播），
+         * 渲染器/方块实体同步也可能补发 Request。如果同一个文件名并发请求两遍，
+         * 服务端会 pushFile 两遍，而客户端的 DOWNLOADS 是「按文件名一个桶」，
+         * 两路分块交错写入会把图片写坏。
+         */
+        private static final java.util.Set<String> DOWNLOADING = ConcurrentHashMap.newKeySet();
+        /** 文件名 → 最近一次请求发出的时间（毫秒）；配合 DOWNLOADING 处理「服务端根本没有」的超时重试 */
+        private static final Map<String, Long> REQUEST_AT = new ConcurrentHashMap<>();
+        /** 超过这么久没下完就认为请求丢了（或服务端根本没有这张图），允许重发。
+         *  设大一些：16MB 的图在慢网下也可能传一分钟以上，超时太短会重发第二路请求，
+         *  Push 包里没有会话 id、两路分块交错会把图写坏。 */
+        private static final long DOWNLOAD_TIMEOUT_MS = 120_000L;
+
         private ClientSync() {
+        }
+
+        /** 一次下载写完（成功或失败）后调用：解除去重标记 */
+        static void onDownloadDone(String name) {
+            if (name == null) return;
+            DOWNLOADING.remove(name);
+            REQUEST_AT.remove(name);
+        }
+
+        /**
+         * 客户端发现本地没有某张图时主动向服务端要。
+         * <p>
+         * 这是跨玩家同步的兜底入口：以前只有收到 ListMsg 时才会发 Request，可
+         * 「玩家 A 选一张服务端已有的图 → SetPoster → BE 同步给 B」这条路完全不发 List，
+         * B 本地没有文件就只会一直画占位图，没人去拉。现在渲染器（SignDataProvider）
+         * 和方块实体同步（SignBlockEntity.load）发现缺图都会走这里。
+         */
+        public static void requestMissing(String rawName) {
+            if (rawName == null || rawName.isEmpty()) return;
+            // 专用服务器上绝不能碰 Minecraft 客户端类；这里再兜一层
+            if (net.minecraftforge.fml.loading.FMLEnvironment.dist
+                    != net.minecraftforge.api.distmarker.Dist.CLIENT) return;
+            String name = sanitize(rawName);
+            if (name.isEmpty()) return;
+            // 本地已经有（能解码出来的）文件，不用请求
+            if (PosterLibrary.byName(name) != null) return;
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            if (mc == null || mc.getConnection() == null || mc.player == null) return; // 还没进服
+            requestNames(List.of(name));
+        }
+
+        /**
+         * 发出一批缺图请求；已在下载中（且未超时）的名字会被跳过。
+         */
+        private static void requestNames(List<String> rawNames) {
+            List<String> ask = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            for (String raw : rawNames) {
+                String name = sanitize(raw);
+                if (name.isEmpty() || ask.contains(name)) continue;
+                Long startedAt = REQUEST_AT.get(name);
+                if (DOWNLOADING.contains(name) && startedAt != null
+                        && now - startedAt < DOWNLOAD_TIMEOUT_MS) {
+                    continue; // 这个文件正在下，别再发一遍（避免两路分块交错写坏）
+                }
+                DOWNLOADING.add(name);
+                REQUEST_AT.put(name, now);
+                ask.add(name);
+            }
+            if (ask.isEmpty()) return;
+            CHANNEL.sendToServer(new Request(ask));
         }
 
         public static void onList(List<String> serverNames) {
@@ -592,7 +772,7 @@ public final class PosterNet {
                 if (!Files.isRegularFile(p)) missing.add(name);
             }
             if (!missing.isEmpty()) {
-                CHANNEL.sendToServer(new Request(missing));
+                requestNames(missing);
             }
             // 本地有、服务端没有的 → 推上去（"丢进文件夹就同步"）
             List<String> push = new ArrayList<>();
@@ -624,4 +804,49 @@ public final class PosterNet {
         }
     }
 
+
+    /** 客户端 → 服务端：设置海报牌某侧的出口编号小牌（编号文字 + 位置 右上/左上） */
+    public static final class SetExit {
+        final net.minecraft.core.BlockPos pos;
+        final int side;
+        final String code;
+        final int corner;
+
+        public SetExit(net.minecraft.core.BlockPos pos, int side, String code, int corner) {
+            this.pos = pos;
+            this.side = side == 1 ? 1 : 0;
+            this.code = code == null ? "" : code;
+            this.corner = corner == 1 ? 1 : 0;
+        }
+
+        static void encode(SetExit m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeByte(m.side);
+            buf.writeUtf(m.code, 32);
+            buf.writeByte(m.corner);
+        }
+
+        SetExit(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.side = buf.readByte() == 1 ? 1 : 0;
+            this.code = buf.readUtf(32);
+            this.corner = buf.readByte() == 1 ? 1 : 0;
+        }
+
+        static void handle(SetExit m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            com.hzy.lupai.Lupai.LOG.debug("SetExit pos={} side={} code='{}' corner={}",
+                    m.pos, m.side, m.code, m.corner);
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (!(sp.level().getBlockEntity(m.pos)
+                        instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
+                sbe.setExitCode(m.side, m.code == null ? "" : m.code.trim());
+                sbe.setExitCorner(m.side, m.corner);
+                sbe.sync();
+            });
+            c.setPacketHandled(true);
+        }
+    }
 }

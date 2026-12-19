@@ -32,6 +32,7 @@ public final class LupaiConfig {
     public static final ForgeConfigSpec.DoubleValue MTR_LOOKAHEAD;
     public static final ForgeConfigSpec.DoubleValue MTR_BRAKE_TICKS;
     public static final ForgeConfigSpec.IntValue MTR_HOLD_TIMEOUT;
+    public static final ForgeConfigSpec.DoubleValue MTR_MAX_DY;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -84,6 +85,12 @@ public final class LupaiConfig {
                         "这一项是最后一道兜底：到点放它走，过一会儿再重新拦。",
                         "设 0 或负数 = 关闭兜底（不建议）。")
                 .defineInRange("hold_timeout_seconds", 20, 0, 600);
+        MTR_MAX_DY = b
+                .comment("轨道与灯杆的**高度差**上限（格），默认 3.0。",
+                        "公交在地面（Y 与灯接近），轻轨常在高架上 —— XZ 完全重合时只能靠 Y 分开。",
+                        "超过这个差值 ⇒ 这段轨道不算这个路口的停止线，不拦。",
+                        "拿不到车厢数时它是唯一判据；拿得到时它仍然生效（更保险）。")
+                .defineInRange("max_height_diff", 3.0, 0.5, 16.0);
         b.pop();
         SPEC = b.build();
     }
@@ -104,6 +111,7 @@ public final class LupaiConfig {
     private static volatile double snapLook = 24.0;
     private static volatile double snapBrake = 1.5;
     private static volatile long snapHoldMs = 20_000L;
+    private static volatile double snapMaxDy = 3.0;
 
     /** 最多每秒重读一次。读失败一律退回代码默认值。 */
     private static void refresh() {
@@ -113,6 +121,7 @@ public final class LupaiConfig {
         boolean en = true, pr = true;
         double pe = 14.0, lo = 24.0, br = 1.5;
         long hold = 20_000L;
+        double dy = 3.0;
         try {
             en = MTR_ENABLE.get();
             pr = MTR_PRECISE.get();
@@ -120,6 +129,7 @@ public final class LupaiConfig {
             lo = MTR_LOOKAHEAD.get();
             br = MTR_BRAKE_TICKS.get();
             hold = Math.max(0, MTR_HOLD_TIMEOUT.get()) * 1000L;
+            dy = MTR_MAX_DY.get();
         } catch (Throwable ignored) {
             // 配置没加载（专用服务器）—— 用上面的默认值
         }
@@ -129,6 +139,7 @@ public final class LupaiConfig {
         snapLook = lo;
         snapBrake = br;
         snapHoldMs = hold;
+        snapMaxDy = dy;
     }
 
     public static boolean mtrEnable() {
@@ -154,6 +165,11 @@ public final class LupaiConfig {
     public static double mtrBrakeTicks() {
         refresh();
         return snapBrake;
+    }
+
+    public static double mtrMaxDy() {
+        refresh();
+        return snapMaxDy;
     }
 
     /** 返回毫秒；≤0 表示关闭兜底。 */

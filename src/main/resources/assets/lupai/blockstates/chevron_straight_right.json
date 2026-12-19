@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/chevron_straight_right"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/chevron_straight_right"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/chevron_straight_right"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/chevron_straight_right"
+    }
+  }
+}

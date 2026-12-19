@@ -72,7 +72,7 @@ public final class SignContent {
  * {@code getBuildVer() < BUILD_VER} —— 不改就会一直判定「已是最新」，
  * 卡顿恢复后牌面还是旧名字（实测就是这个现象）。
  */
-public static final int BUILD_VER = 68;   // 68: 警示立牌(竖杆贴牌背/UV取内容区/朝向+180) + 性能(findDataFile TTL/退避/灯杆路名节流)
+public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外移 + 镜像另一侧 + 左右分别选图）
 
     /**
      * <b>路网数据版本</b> —— 和 {@link #BUILD_VER} 完全是两回事，别混。
@@ -511,18 +511,41 @@ public static final int BUILD_VER = 68;   // 68: 警示立牌(竖杆贴牌背/UV
     /** 确保数据已载入（数据变化会自动重载），并用给定探针重算路口高度 */
     public static synchronized boolean ensureLoaded(List<Path> roots, String worldKey,
                                                     JunctionFinder.SurfaceProbe probe) {
-        Path f = findDataFile(roots, worldKey);
-        if (f == null) {
-            if (!"none".equals(loadedFp)) {
-                loadedFp = "none";
-                roadNet = null;
-                junctions = null;
-                loadedFile = null;
-                Lupai.LOG.warn("未找到 howtogo 路网数据（候选目录 {} 个）", roots.size());
+        return ensureLoaded(roots, worldKey, probe, null);
+    }
+
+    /**
+     * 带「当前维度 id」的入口（供 howtogo-connect 共建模式的按维度内存路网路由用）。
+     * 旧的两参 / 三参入口原样保留（dimensionId = null）。
+     */
+    public static synchronized boolean ensureLoadedForDimension(List<Path> roots, String worldKey,
+                                                                String dimensionId) {
+        return ensureLoaded(roots, worldKey, surfaceProbe, dimensionId);
+    }
+
+    /** t13：内存路网（htg ServerRoads.LIVE → howtogo RoadStore）优先；都不可用时回退原文件路径。 */
+    public static synchronized boolean ensureLoaded(List<Path> roots, String worldKey,
+                                                    JunctionFinder.SurfaceProbe probe, String dimensionId) {
+        // ★ 内存路网优先（howtogo-connect 共建模式不再写本地 json）
+        HowtogoBridge.Snapshot mem = HowtogoBridge.snapshot(dimensionId);
+        Path f = null;
+        String fp;
+        if (mem != null) {
+            fp = mem.fingerprint;
+        } else {
+            f = findDataFile(roots, worldKey);
+            if (f == null) {
+                if (!"none".equals(loadedFp)) {
+                    loadedFp = "none";
+                    roadNet = null;
+                    junctions = null;
+                    loadedFile = null;
+                    Lupai.LOG.warn("未找到 howtogo 路网数据（候选目录 {} 个，内存路网源不可用）", roots.size());
+                }
+                return false;
             }
-            return false;
+            fp = fingerprint(f);
         }
-        String fp = fingerprint(f);
         if (probe == null) probe = surfaceProbe;
         // ⚠⚠ <b>BUILD_VER 必须参与缓存失效。</b>
         //   以前短路只看「路网文件指纹」（= 文件大小 + 修改时间），于是：
@@ -551,7 +574,7 @@ public static final int BUILD_VER = 68;   // 68: 警示立牌(竖杆贴牌背/UV
             return true;
         }
         try {
-            roadNet = RoadNet.load(f);
+            roadNet = mem != null ? mem.net : RoadNet.load(f);
             JunctionFinder finder = new JunctionFinder(roadNet);
             if (probe != null) finder.setSurfaceProbe(probe);
             junctions = finder.findAll();
@@ -578,7 +601,8 @@ public static final int BUILD_VER = 68;   // 68: 警示立牌(竖杆贴牌背/UV
                 if (Math.abs(j.y - j.rawY) > 0.5) recomputed++;
             }
             Lupai.LOG.info("路网已载入：{} 节点 / {} 路段 / {} 路口  来源={}",
-                    roadNet.nodes.size(), roadNet.segs.size(), junctions.size(), f);
+                    roadNet.nodes.size(), roadNet.segs.size(), junctions.size(),
+                    mem != null ? mem.source : String.valueOf(f));
             Lupai.LOG.info("[lupai] 路口高度：{} 个用沥青重算过 / 共 {} 个（探针={}）",
                     recomputed, junctions.size(),
                     probe == null ? "未装" : "已装");

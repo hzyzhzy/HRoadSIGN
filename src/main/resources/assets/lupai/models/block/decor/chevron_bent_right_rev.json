@@ -1,0 +1,21 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "lupai:sign/metal",
+    "tx": "lupai:sign/metal"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 16, 15],
+      "faces": {
+        "down":  { "texture": "#tx" },
+        "up":    { "texture": "#tx" },
+        "north": { "texture": "#tx" },
+        "south": { "texture": "#tx" },
+        "west":  { "texture": "#tx" },
+        "east":  { "texture": "#tx" }
+      }
+    }
+  ]
+}

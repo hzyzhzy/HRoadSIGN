@@ -58,6 +58,19 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
     }
 
     @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state,
+                            net.minecraft.world.entity.LivingEntity placer,
+                            net.minecraft.world.item.ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        // 新放下的杆沿用上次设置的横杆长度（每个世界单独记录；没记录过就用 BE 的默认值）
+        if (level instanceof net.minecraft.server.level.ServerLevel sl
+                && level.getBlockEntity(pos) instanceof TrafficLightBlockEntity tbe) {
+            int last = com.hzy.lupai.data.LastArm.pick(sl, com.hzy.lupai.data.LastArm.TRAFFIC);
+            if (last > 0) { tbe.setArmLength(last); tbe.sync(); }
+        }
+    }
+
+    @Override
     public RenderShape getRenderShape(BlockState state) {
         return RenderShape.ENTITYBLOCK_ANIMATED;
     }

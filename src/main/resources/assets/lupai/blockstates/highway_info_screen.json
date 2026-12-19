@@ -1,0 +1,1 @@
+{"variants": {"facing=north": {"model": "lupai:block/highway_info_screen"}, "facing=east": {"model": "lupai:block/highway_info_screen", "y": 90}, "facing=south": {"model": "lupai:block/highway_info_screen", "y": 180}, "facing=west": {"model": "lupai:block/highway_info_screen", "y": 270}}}

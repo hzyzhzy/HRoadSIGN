@@ -1,6 +1,8 @@
 package com.hzy.lupai.item;
 
 import com.hzy.lupai.block.ModBlocks;
+import com.hzy.lupai.block.GantryBlock;
+import com.hzy.lupai.block.GantryBlockEntity;
 import com.hzy.lupai.block.TrafficLightBlock;
 import com.hzy.lupai.block.TrafficLightBlockEntity;
 import net.minecraft.ChatFormatting;
@@ -39,6 +41,10 @@ public class TrafficLightCopierItem extends Item {
 
     /** 物品 NBT 里存复制数据的 key */
     public static final String TAG_COPIED = "Copied";
+    /** 复制的是哪种方块：light（灯杆，旧存档没有这个键时按灯杆处理）/ gantry（龙门架） */
+    public static final String TAG_KIND = "CopiedKind";
+    public static final String KIND_LIGHT = "light";
+    public static final String KIND_GANTRY = "gantry";
 
     public TrafficLightCopierItem(Properties props) {
         super(props);
@@ -127,16 +133,42 @@ public class TrafficLightCopierItem extends Item {
         //   客户端那边的 BE 不一定同步到位，用 BE 判断会出现「点了没反应」。
         BlockState clicked = level.getBlockState(pos);
         boolean isLight = clicked.getBlock() == ModBlocks.TRAFFIC_LIGHT.get();
+        boolean isGantry = clicked.getBlock() == ModBlocks.GANTRY.get();
         com.hzy.lupai.Lupai.LOG.info("[copier] useOn pos={} 服务端 shift={} 点中灯杆={} BE={} stackHasCopied={}",
                 pos, player != null && player.isShiftKeyDown(), isLight,
                 level.getBlockEntity(pos) == null ? "null" : level.getBlockEntity(pos).getClass().getSimpleName(),
                 hasCopied(stack));
+        // ---- 1b) 点在龙门架上 → 复制龙门架全部槽位配置（臂长/每槽类型/尺寸/图片/出口编号/位置）
+        if (isGantry) {
+            if (!(level.getBlockEntity(pos) instanceof GantryBlockEntity gbe)) {
+                return InteractionResult.PASS;
+            }
+            CompoundTag copied = gbe.saveWithoutMetadata();
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, copied);
+            root.putString(TAG_KIND, KIND_GANTRY);
+            int gslots = 0;
+            int gn = Math.min(GantryBlockEntity.MAX_SLOTS, gbe.getArmLength());
+            for (int i = 0; i < gn; i++) if (gbe.getKind(i) != GantryBlockEntity.KIND_EMPTY) gslots++;
+            if (player != null) {
+                player.displayClientMessage(Component.literal(
+                                "§b已复制龙门架 §7横杆 " + gbe.getArmLength() + " 格、挂件 " + gslots + " 个")
+                        .withStyle(ChatFormatting.WHITE), true);
+            }
+            if (player instanceof ServerPlayer sp) {
+                sp.inventoryMenu.broadcastChanges();
+                sp.containerMenu.broadcastChanges();
+            }
+            return InteractionResult.SUCCESS;
+        }
         if (isLight) {
             if (!(level.getBlockEntity(pos) instanceof TrafficLightBlockEntity tbe)) {
                 return InteractionResult.PASS;
             }
             CompoundTag copied = snapshot(tbe);
-            stack.getOrCreateTag().put(TAG_COPIED, copied);
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, copied);
+            root.putString(TAG_KIND, KIND_LIGHT);
             int slots = 0;
             for (int i = 0; i < tbe.getArmLength(); i++) {
                 if (tbe.getSlot(i) != TrafficLightBlockEntity.SLOT_EMPTY) slots++;
@@ -162,7 +194,7 @@ public class TrafficLightCopierItem extends Item {
         if (copied == null || copied.isEmpty()) {
             if (player != null) {
                 player.displayClientMessage(
-                        Component.literal("§e先用这个工具右键一个灯杆，取到数据再来放置"), true);
+                        Component.literal("§e先用这个工具右键一个灯杆或龙门架，取到数据再来放置"), true);
             }
             return InteractionResult.PASS;
         }
@@ -176,8 +208,27 @@ public class TrafficLightCopierItem extends Item {
         // （TrafficLightBlock.getStateForPlacement: FACING = 玩家水平朝向的反方向），
         // 不再沿用复制源那根杆的朝向 —— 从别的路口复制过来时朝向本来就该按当前位置定。
         Direction dir = ctx.getHorizontalDirection().getOpposite();
+        if (KIND_GANTRY.equals(tag.getString(TAG_KIND))) {
+            placeGantry(level, target, copied, dir, player);
+            return InteractionResult.SUCCESS;
+        }
         place(level, target, copied, dir, player);
         return InteractionResult.SUCCESS;
+    }
+
+    /** 在目标位置摆一座龙门架并灌入复制来的槽位配置（朝向按当前位置，不沿用复制源） */
+    private static void placeGantry(Level level, BlockPos target, CompoundTag d, Direction dir, Player player) {
+        BlockState state = ModBlocks.GANTRY.get().defaultBlockState()
+                .setValue(GantryBlock.FACING, dir);
+        level.setBlockAndUpdate(target, state);
+        if (level.getBlockEntity(target) instanceof GantryBlockEntity gbe) {
+            gbe.load(d.copy());
+            gbe.sync();
+        }
+        if (player != null) {
+            player.displayClientMessage(
+                    Component.literal("§b龙门架已摆放 §7（朝向按当前位置，槽位配置照搬）"), true);
+        }
     }
 
     /** 把一块灯杆的可复制部分打包（自动路名不打包） */

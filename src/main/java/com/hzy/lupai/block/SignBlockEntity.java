@@ -32,6 +32,27 @@ public class SignBlockEntity extends BlockEntity {
     private int posterIndex = -1;      // 图片在库里的序号（切换时的游标 / 兜底）
     private String posterName = "";     // 图片文件名 —— 真正用来取图，跨服/跨客户端更稳
     /**
+
+     * 海报牌<b>右侧</b>那张图（主杆另一侧镜像出来的那块牌面）。
+     * <p>
+     * 两张图各存各的：选图界面可以左右分别选，渲染时 m_panel 用左图、m_panel_r 用右图。
+     */
+    private int posterIndex2 = -1;
+    private String posterName2 = "";
+    /**
+     * 牌面比例编码（宽/高）：0 = 6:4（默认）、1 = 5:4、2 = 4:3。
+     * <p>
+     * 左右各存一份：双面海报牌的两块牌面可以各自设置不同比例，
+     * 所以不能只存一个字段（否则改一边会把另一边也改掉）。
+     */
+    private int posterRatio = 0;
+    private int posterRatio2 = 0;
+    /** 出口编号小牌：编号文字（空 = 不显示）；位置 0=右上角 1=左上角（每侧独立） */
+    private String exitCode = "";
+    private String exitCode2 = "";
+    private int exitCorner = 0;
+    private int exitCorner2 = 0;
+    /**
      * 牌面文字用的字体族名（系统字体名，见 {@code FontLibrary}）。
      * <p>
      * 空串 = 用模组自带的 {@code sign.ttf}。存在方块实体里而不是只存在客户端内存里，
@@ -121,6 +142,87 @@ public class SignBlockEntity extends BlockEntity {
 
     public void setPosterName(String n) { this.posterName = n == null ? "" : n; setChanged(); }
 
+    public int getPosterIndex2() { return posterIndex2; }
+
+    public void setPosterIndex2(int i) { this.posterIndex2 = i; setChanged(); }
+
+    public String getPosterName2() { return posterName2 == null ? "" : posterName2; }
+
+    public void setPosterName2(String n) { this.posterName2 = n == null ? "" : n; setChanged(); }
+
+    /** 选图界面按 side 取/设：side=0 左，side=1 右 */
+    public void setPosterName(int side, String n) {
+        if (side == 1) setPosterName2(n); else setPosterName(n);
+    }
+
+    public String getPosterName(int side) { return side == 1 ? getPosterName2() : getPosterName(); }
+
+    /**
+     * 牌面比例编码 → 实际宽/高。
+     * <p>
+     * 集中放在这里，渲染层和界面共用同一套换算，避免两处各写一份导致不一致。
+     * 越界编码按默认 6:4 处理。
+     */
+    public static double ratioWH(int code) {
+        switch (code) {
+            case 1: return 1.25;       // 5:4
+            case 2: return 4.0 / 3.0;  // 4:3
+            default: return 1.5;       // 6:4（默认）
+        }
+    }
+
+    /** 把任意值钳到合法的比例编码范围（0/1/2），非法值当默认 6:4 */
+    private static int clampRatio(int v) {
+        return v < 0 || v > 2 ? 0 : v;
+    }
+
+    /** 左侧（单面牌）牌面比例编码：0=6:4 1=5:4 2=4:3 */
+    public int getPosterRatio() { return posterRatio; }
+
+    public void setPosterRatio(int v) { this.posterRatio = clampRatio(v); setChanged(); }
+
+    /** 右侧（双面牌的镜像牌面）牌面比例编码 */
+    public int getPosterRatio2() { return posterRatio2; }
+
+    public void setPosterRatio2(int v) { this.posterRatio2 = clampRatio(v); setChanged(); }
+
+    /** 按 side 取/设比例：side=0 左/单面，side=1 右；与选图界面的左右对应 */
+    public int getPosterRatio(int side) { return side == 1 ? posterRatio2 : posterRatio; }
+
+    public void setPosterRatio(int side, int v) {
+        if (side == 1) setPosterRatio2(v); else setPosterRatio(v);
+    }
+
+    /** 出口编号（空串 = 该侧不显示小牌） */
+    public String getExitCode() { return exitCode == null ? "" : exitCode; }
+
+    public void setExitCode(String v) { this.exitCode = v == null ? "" : v; setChanged(); }
+
+    public String getExitCode2() { return exitCode2 == null ? "" : exitCode2; }
+
+    public void setExitCode2(String v) { this.exitCode2 = v == null ? "" : v; setChanged(); }
+
+    /** 出口小牌位置：0=右上角 1=左上角 */
+    public int getExitCorner() { return exitCorner == 0 ? 0 : 1; }
+
+    public void setExitCorner(int v) { this.exitCorner = v == 1 ? 1 : 0; setChanged(); }
+
+    public int getExitCorner2() { return exitCorner2 == 0 ? 0 : 1; }
+
+    public void setExitCorner2(int v) { this.exitCorner2 = v == 1 ? 1 : 0; setChanged(); }
+
+    public String getExitCode(int side) { return side == 1 ? getExitCode2() : getExitCode(); }
+
+    public void setExitCode(int side, String v) {
+        if (side == 1) setExitCode2(v); else setExitCode(v);
+    }
+
+    public int getExitCorner(int side) { return side == 1 ? getExitCorner2() : getExitCorner(); }
+
+    public void setExitCorner(int side, int v) {
+        if (side == 1) setExitCorner2(v); else setExitCorner(v);
+    }
+
     /** 牌面字体族名；空串 = 模组自带的 sign.ttf */
     public String getFontFamily() { return fontFamily == null ? "" : fontFamily; }
 
@@ -175,6 +277,15 @@ public class SignBlockEntity extends BlockEntity {
         tag.putInt("BuildVer", buildVer);
         tag.putInt("PosterIndex", posterIndex);
         tag.putString("PosterName", getPosterName());
+        tag.putInt("PosterIndex2", posterIndex2);
+        tag.putString("PosterName2", getPosterName2());
+        // 牌面比例：旧存档没有这两个键，读取时按默认 0（6:4）处理，不会崩
+        tag.putInt("PosterRatio", posterRatio);
+        tag.putInt("PosterRatio2", posterRatio2);
+        tag.putString("ExitCode", getExitCode());
+        tag.putString("ExitCode2", getExitCode2());
+        tag.putInt("ExitCorner", exitCorner);
+        tag.putInt("ExitCorner2", exitCorner2);
         tag.putString("FontFamily", getFontFamily());
         tag.putBoolean("ManualEdit", manualEdit);
         if (!customText.isEmpty()) {
@@ -199,6 +310,15 @@ public class SignBlockEntity extends BlockEntity {
         buildVer = tag.getInt("BuildVer");
         posterIndex = tag.contains("PosterIndex") ? tag.getInt("PosterIndex") : -1;
         posterName = tag.contains("PosterName") ? tag.getString("PosterName") : "";
+        posterIndex2 = tag.contains("PosterIndex2") ? tag.getInt("PosterIndex2") : -1;
+        posterName2 = tag.contains("PosterName2") ? tag.getString("PosterName2") : "";
+        // 旧存档缺省为 0（6:4）；非法值也钳回默认，防止外部写入越界编码
+        posterRatio = clampRatio(tag.contains("PosterRatio") ? tag.getInt("PosterRatio") : 0);
+        posterRatio2 = clampRatio(tag.contains("PosterRatio2") ? tag.getInt("PosterRatio2") : 0);
+        exitCode = tag.contains("ExitCode") ? tag.getString("ExitCode") : "";
+        exitCode2 = tag.contains("ExitCode2") ? tag.getString("ExitCode2") : "";
+        exitCorner = tag.contains("ExitCorner") && tag.getInt("ExitCorner") == 1 ? 1 : 0;
+        exitCorner2 = tag.contains("ExitCorner2") && tag.getInt("ExitCorner2") == 1 ? 1 : 0;
         fontFamily = tag.contains("FontFamily") ? tag.getString("FontFamily") : "";
         manualEdit = tag.contains("ManualEdit") && tag.getBoolean("ManualEdit");
         customText.clear();
@@ -209,6 +329,14 @@ public class SignBlockEntity extends BlockEntity {
             }
         }
         layoutJson = tag.getString("Layout");
+        // 客户端收到服务端同步过来的方块实体数据（或首次加载区块里的 BE）后，
+        // 如果这张海报牌的文件在本地图片库里还没有 → 立刻向服务端请求。
+        // 只走客户端分支；服务端加载存档时 level.isClientSide 为 false，不会碰客户端类。
+        // 两边都查：左面板 posterName、双面牌右面板 posterName2。
+        if (level != null && level.isClientSide) {
+            com.hzy.lupai.net.PosterNet.ClientSync.requestMissing(getPosterName());
+            com.hzy.lupai.net.PosterNet.ClientSync.requestMissing(getPosterName2());
+        }
     }
 
     @Override

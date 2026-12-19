@@ -1,0 +1,13 @@
+﻿roadNet=true  ensureLoaded(roots)=true
+facing=0=south
+    smallAt    -> 高穗大道辅路 / 高穗大道辅路
+    roadNameAt -> 东方红路 / Dongfanghong Rd.
+facing=1=west
+    smallAt    -> 东方红路 / Dongfanghong Rd.
+    roadNameAt -> 高穗大道辅路 / 高穗大道辅路
+facing=2=north
+    smallAt    -> 高穗大道辅路 / 高穗大道辅路
+    roadNameAt -> 东方红路 / Dongfanghong Rd.
+facing=3=east
+    smallAt    -> 东方红路 / Dongfanghong Rd.
+    roadNameAt -> 高穗大道辅路 / 高穗大道辅路

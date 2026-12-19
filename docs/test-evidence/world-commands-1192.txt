@@ -1,0 +1,9 @@
+gamemode creative Dev
+forceload add 150 -620 180 -580
+fill 155 60 -600 167 60 -594 minecraft:smooth_stone
+setblock 161 61 -596 lupai:sign_big[facing=south]
+setblock 156 61 -596 lupai:sign_big[facing=south]
+setblock 166 61 -596 lupai:sign_small[facing=south]
+setblock 161 61 -610 lupai:traffic_light
+save-all
+stop

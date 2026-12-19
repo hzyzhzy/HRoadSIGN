@@ -20,7 +20,10 @@ public final class ClientSetup {
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlocks.SIGN_BE.get(), SignRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.TRAFFIC_LIGHT_BE.get(), TrafficLightRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.HIGHWAY_INFO_SCREEN_BE.get(), HighwayInfoScreenRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.WARNING_SIGN_BE.get(), WarningSignRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.DECOR_BE.get(), DecorRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.GANTRY_BE.get(), GantryRenderer::new);
         Lupai.LOG.info("路牌渲染器已注册");
         // IVR 会给所有方块实体做一次按 8 格估算的剔除，路牌模型远大于这个尺寸，
         // 不注册真实包围盒就会被它误判成视野外直接 cancel。
@@ -68,6 +71,12 @@ public final class ClientSetup {
                         LampShaderRenderer.flush(TrafficLightRenderer.lampBodyTex());
                         TrafficLightRenderer.drawStaticPool();
                         TrafficLightRenderer.drawPendingBodies();
+                        // 道路护栏与标线（整栏装饰方块）的静态 VBO
+                        DecorVbo.drawPending();
+                        // 所有路牌（small/big/poster/poster2 + 出口编号牌）的静态 VBO
+                        SignVbo.drawPending();
+                        // 龙门架（骨架 + 槽位标牌）的静态 VBO
+                        GantryVbo.drawPending();
                     }
                 });
 

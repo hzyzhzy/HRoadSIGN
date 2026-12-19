@@ -160,6 +160,7 @@ public final class ArmNet {
                     return;
                 }
                 tbe.setArmLength(m.length);
+        com.hzy.lupai.data.LastArm.record(sp.serverLevel(), com.hzy.lupai.data.LastArm.TRAFFIC, m.length);
                 for (int i = 0; i < m.slots.length; i++) {
                     tbe.setSlot(i, m.slots[i]);
                 }

@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/fishbone_line_b"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/fishbone_line_b"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/fishbone_line_b"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/fishbone_line_b"
+    }
+  }
+}

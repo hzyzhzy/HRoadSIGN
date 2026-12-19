@@ -1,0 +1,16 @@
+{
+  "format": "heishan-traffic",
+  "version": 1,
+  "world": "example",
+  "dimension": "minecraft:overworld",
+  "routes": [
+    {
+      "id": "example-avenue",
+      "points": [[0, 64, 0], [240, 64, 0]],
+      "width": 12,
+      "speed_kmh": 50,
+      "vehicles_per_km": 35,
+      "lanes_per_direction": 2
+    }
+  ]
+}

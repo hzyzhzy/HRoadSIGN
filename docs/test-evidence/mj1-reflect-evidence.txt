@@ -1,0 +1,31 @@
+﻿# MJ-1 静态证据（t21 实测，2026-12-11 23:22:44)
+
+## A) Forge 生产映射 = forge-1.19.2-43.5.2-srg.jar
+
+public static net.minecraft.world.item.CreativeModeTab[] f_40748_;
+public static final net.minecraft.world.item.CreativeModeTab f_40749_;
+
+private net.minecraft.world.phys.Vec3 f_90552_;
+protected void m_90572_(float, float);
+
+## B) Fabric 生产映射 = loom 的 minecraft-merged-intermediary-1.19.2 jar
+（CreativeModeTab=class_1761，Camera=class_4184）
+
+class_1761: public static final net.minecraft.class_1761[] field_7921;
+class_4184: private net.minecraft.class_243 field_18712;
+class_4184: protected void method_19325(float, float);
+
+## C) 两个发布 jar 里的字符串常量（javap -c 反编译我们自己的类）
+
+1.19.2 Forge : CreativeTabs1192 -> TABS / f_40748_ / field_7921 ; CameraRig -> setRotation / m_90572_ / method_19325 / position / f_90552_ / field_18712
+1.19.2 Fabric: 同上（同一份源码）
+
+## D) SRG 映射表（build/createSrgToMcp/output.srg）原始行
+
+FD: net/minecraft/world/item/CreativeModeTab/f_40748_ net/minecraft/world/item/CreativeModeTab/TABS
+FD: net/minecraft/client/Camera/f_90552_ net/minecraft/client/Camera/position
+MD: net/minecraft/client/Camera/m_90572_ (FF)V net/minecraft/client/Camera/setRotation (FF)V
+
+## E) 运行时 jar（binpatched）里的同一字段
+public static net.minecraft.world.item.CreativeModeTab[] f_40748_;
+=> 非 final ⇒ Forge 生产环境 Field.set 可用（AT 生效）

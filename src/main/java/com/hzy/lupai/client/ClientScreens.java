@@ -21,4 +21,19 @@ public final class ClientScreens {
     public static void openArmEdit(BlockPos pos) {
         Minecraft.getInstance().setScreen(new ArmEditScreen(pos));
     }
+
+    /** 高速公路信息屏的编辑界面（横杆长度 / 页文字 / 翻页动画 / 颜色） */
+    public static void openInfoScreenEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new InfoScreenEditScreen(pos));
+    }
+
+    /** 线形诱导标的旋转角度调节（手持扳手右击） */
+    public static void openChevronEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new ChevronAngleEditScreen(pos));
+    }
+
+    /** 龙门架编辑界面（手持扳手右击） */
+    public static void openGantryEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new GantryEditScreen(pos));
+    }
 }

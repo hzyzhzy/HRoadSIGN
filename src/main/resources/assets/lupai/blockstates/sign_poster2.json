@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"lupai:block/sign_poster2"},"facing=east":{"model":"lupai:block/sign_poster2","y":90},"facing=south":{"model":"lupai:block/sign_poster2","y":180},"facing=west":{"model":"lupai:block/sign_poster2","y":270}}}

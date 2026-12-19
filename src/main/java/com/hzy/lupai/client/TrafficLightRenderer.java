@@ -44,6 +44,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final float FRAME_T = 0.020f;
 
     private static ObjModel poleModel;
+    /** 立杆的细分副本（仅 shadow pass 用：长竖杆只有两端顶点时影子会被逐顶点畸变拉弯） */
+    private static ObjModel poleModelSub;
     private static ObjModel bodyModel;
     /** 烘焙好的横式灯箱模型（主体已转 90°、遮光帽檐保持朝下）—— 横灯时直接用它，不再做 Z 轴旋转 */
     private static ObjModel bodyModelH;
@@ -257,7 +259,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         //   实测 shadow pass 每秒要多跑一遍 slot 段（65~120 ms/秒 里的近一半），跳过是纯赚。
         if (inShadowPass()) {
             if (poleModel != null) {
-                poleModel.render(pose, buf, 1.0f, light, m -> AGED_TEX);
+                if (poleModelSub == null) poleModelSub = poleModel.subdivided(0.6f);
+                poleModelSub.render(pose, buf, 1.0f, light, m -> AGED_TEX);
             }
             VertexConsumer vcShadow = buf.getBuffer(cutout(AGED_TEX));
             capYn(p, vcShadow, 8.90f, 0.22f, 1f, 8, light);
@@ -1132,8 +1135,21 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // ⚠ 不要用 m33：实测 MC 主画面的 m33 也是 1，那个判据会把主 pass 也判成 shadow。
         // ⚠ 也不要每帧去反射 IrisApi：getInstance() 实测约 1 ms/次，
         //   每个灯杆查一遍就是 9 ms/帧，比要省的东西还贵。
-        return Math.abs(com.mojang.blaze3d.systems.RenderSystem
-                .getProjectionMatrix().m00()) < 0.1f;
+        return shadowPassNow();
+    }
+
+    /**
+     * 当前是不是光影的 shadow pass：必须「光影包确实启用」+「投影是 shadow 正交」两条同时成立。
+     * ⚠ 不能只靠投影 m00：没有开光影时 RenderSystem 的投影可能取到 0（或未设置），
+     *   会被误判成 shadow pass —— 装饰会走进简化影子盒分支、VBO 也不会绘制（关光影后整片变成白盒子）。
+     */
+    static boolean shadowPassNow() {
+        if (!irisInUse()) return false;
+        try {
+            return Math.abs(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m00()) < 0.1f;
+        } catch (Throwable t) {
+            return false;
+        }
     }
     /** 上一帧的帧时间戳（MC 每帧更新），用来保证「一帧只画一次」 */
     private static long lastFrameNs = -1L;
@@ -1184,6 +1200,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
     private static boolean irisInUseCache;
     private static java.lang.reflect.Method mIrisInst, mShadow, mInUse;
+    /** Oculus/Iris 自己的「光影包正在使用」快速判断（比 IrisApi.isShaderPackInUse 可靠，实测后者恒 false） */
+    private static java.lang.reflect.Method mQuickPack, mGetPack;
 
     private static void probeIris() {
         try {
@@ -1194,19 +1212,56 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         } catch (Throwable ignored) {
             mIrisInst = null;
         }
+        try {
+            Class<?> iris = Class.forName("net.irisshaders.iris.Iris");
+            mQuickPack = iris.getMethod("isPackInUseQuick");
+            mGetPack = iris.getMethod("getCurrentPack");
+        } catch (Throwable ignored) {
+            mQuickPack = null;
+            mGetPack = null;
+        }
     }
 
-    private static boolean irisInUse() {
-        if (mIrisInst == null) return false;
+    static boolean irisInUse() {
+        if (!irisProbed) { irisProbed = true; probeIris(); Lupai.LOG.info("[lupai] IrisApi probe: {}", mIrisInst != null); }
         long now = System.currentTimeMillis();
-        if (now - irisCheckMs < 1000L) return irisInUseCache;
+        // ⚠ irisCheckMs 初值 Long.MIN_VALUE：直接 now - Long.MIN_VALUE 会 long 溢出成负数，
+        //   导致「距上次检查不足 1 秒」恒成立、永远返回初始缓存 false（光影永远检测不到）。
+        if (irisCheckMs != Long.MIN_VALUE && now - irisCheckMs < 1000L) return irisInUseCache;
         irisCheckMs = now;
+        boolean use = false;
+        // 1) Oculus 自己的配置文件：运行时切换光影（O 键/设置界面）也会写回这里
         try {
-            Object inst = mIrisInst.invoke(null);
-            irisInUseCache = mInUse != null && Boolean.TRUE.equals(mInUse.invoke(inst));
-        } catch (Throwable t) {
-            irisInUseCache = false;
+            java.nio.file.Path p = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("oculus.properties");
+            if (java.nio.file.Files.isRegularFile(p)) {
+                boolean en = false, hasPack = false;
+                for (String line : java.nio.file.Files.readAllLines(p)) {
+                    String t = line.trim();
+                    if (t.startsWith("enableShaders=")) {
+                        en = "true".equalsIgnoreCase(t.substring("enableShaders=".length()).trim());
+                    } else if (t.startsWith("shaderPack=")) {
+                        hasPack = !t.substring("shaderPack=".length()).trim().isEmpty();
+                    }
+                }
+                use = en && hasPack;
+            }
+        } catch (Throwable ignored) { }
+        // 2) 反射 Iris 内部状态作为补充
+        if (!use && irisProbed) {
+            try {
+                if (mGetPack != null) {
+                    Object opt = mGetPack.invoke(null);
+                    if (opt instanceof java.util.Optional<?> o && o.isPresent()) use = true;
+                } else if (mQuickPack != null) {
+                    use = Boolean.TRUE.equals(mQuickPack.invoke(null));
+                } else if (mIrisInst != null) {
+                    Object inst = mIrisInst.invoke(null);
+                    use = mInUse != null && Boolean.TRUE.equals(mInUse.invoke(inst));
+                }
+            } catch (Throwable ignored) { }
         }
+        if (use != irisInUseCache) Lupai.LOG.info("[lupai] irisInUse -> {}", use);
+        irisInUseCache = use;
         return irisInUseCache;
     }
 
@@ -1380,6 +1435,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     /** 沿 X 轴的圆台（中心轴在本地 Y=yc / Z=0），x0 → x1 */
     private static void coneX(PoseStack.Pose p, VertexConsumer vc,
                               float x0, float x1, float yc, float r0, float r1, int light) {
+        // 光影的 shadow pass 里，长杆只有两端顶点时阴影坐标的逐顶点畸变会把直杆的影子拉成弧线
+        // （弯度还跟着玩家位置变）。shadow pass 下把横杆沿 X 细分成 ≤0.35 格的小段，每段独立顶点，
+        // 影子就近似直线；主画面 segs=1，不加任何开销。
+        int segs = 1;
+        if (inShadowPass()) {
+            segs = Math.max(1, Math.min(64, (int) Math.ceil(Math.abs(x1 - x0) / 0.35f)));
+        }
         // UV：圆周 u=[0,1]，沿 X 的 v 也固定 [0,1] —— 贴图是纯色，不需要重复。
         for (int i = 0; i < SIDES; i++) {
             double a0 = i * 2.0 * Math.PI / SIDES;
@@ -1390,10 +1452,15 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             // ⚠ 顶点顺序必须是 x0 → x1 → x1 → x0（先沿轴向再绕圆周），
             //   否则三角形绕向反了，渲染器把外法线当背面翻转 → 每个面的明暗跳变，
             //   整根杆上排满「缝隙」（这就是之前那个查了很久的「横杆缝隙」）。
-            vtx(p, vc, x0, yc + r0 * c0, r0 * s0, u0, 0f, 0f, c0, s0, light);
-            vtx(p, vc, x1, yc + r1 * c0, r1 * s0, u0, 1f, 0f, c0, s0, light);
-            vtx(p, vc, x1, yc + r1 * c1, r1 * s1, u1, 1f, 0f, c1, s1, light);
-            vtx(p, vc, x0, yc + r0 * c1, r0 * s1, u1, 0f, 0f, c1, s1, light);
+            for (int sg = 0; sg < segs; sg++) {
+                float t0 = sg / (float) segs, t1 = (sg + 1) / (float) segs;
+                float xa = x0 + (x1 - x0) * t0, xb = x0 + (x1 - x0) * t1;
+                float ra = r0 + (r1 - r0) * t0, rb = r0 + (r1 - r0) * t1;
+                vtx(p, vc, xa, yc + ra * c0, ra * s0, u0, t0, 0f, c0, s0, light);
+                vtx(p, vc, xb, yc + rb * c0, rb * s0, u0, t1, 0f, c0, s0, light);
+                vtx(p, vc, xb, yc + rb * c1, rb * s1, u1, t1, 0f, c1, s1, light);
+                vtx(p, vc, xa, yc + ra * c1, ra * s1, u1, t0, 0f, c1, s1, light);
+            }
         }
     }
 

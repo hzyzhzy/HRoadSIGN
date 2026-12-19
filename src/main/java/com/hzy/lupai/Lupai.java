@@ -154,6 +154,9 @@ public class Lupai {
         ModBlocks.register(bus);
         com.hzy.lupai.net.PosterNet.register();
         com.hzy.lupai.net.ArmNet.register();
+        com.hzy.lupai.net.InfoScreenNet.register();
+        com.hzy.lupai.net.ChevronNet.register();
+        com.hzy.lupai.net.GantryNet.register();
         // 车流相位上报（C2S）：客户端每秒报一次，服务端存起来给灯和列车共用
         com.hzy.lupai.net.PhaseReportNet.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(

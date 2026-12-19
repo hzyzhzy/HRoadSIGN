@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/gantry"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/gantry"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/gantry"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/gantry"
+    }
+  }
+}

@@ -44,17 +44,20 @@ public final class MtrStopLine {
      */
     public static double stopProgressAhead(List<PathData> path, List<Double> distances,
                                            double railProgress, double perpTol, double lookahead,
-                                           Object trainKey, long timeoutMs) {
+                                           double maxDy, Object trainKey, long timeoutMs) {
         try {
+            MtrSignalRegistry.noteStopCall();
             if (path == null || distances == null) return Double.NaN;
             int n = Math.min(path.size(), distances.size());
             if (n < 2 || railProgress < 0) return Double.NaN;
             if (MtrSignalRegistry.size() == 0) {
+                MtrSignalRegistry.noteStopNoLight();
                 MtrSignalRegistry.clearHold(trainKey);
                 return Double.NaN;
             }
             if (MtrSignalRegistry.holdTimedOut(trainKey, timeoutMs)) {
                 // 兜底：已经连拦太久，这一 tick 放行
+                MtrSignalRegistry.noteStopTimeout();
                 return Double.NaN;
             }
 
@@ -94,6 +97,7 @@ public final class MtrStopLine {
             int found = MtrSignalRegistry.redLightsIn(
                     minX - perpTol, minZ - perpTol, maxX + perpTol, maxZ + perpTol, lights);
             if (found == 0) {
+                MtrSignalRegistry.noteStopNoLight();
                 MtrSignalRegistry.clearHold(trainKey);
                 return Double.NaN;
             }
@@ -132,6 +136,13 @@ public final class MtrStopLine {
                     double px = ax + ddx * t, pz = az + ddz * t;
                     double ex = lx - px, ez = lz - pz;
                     if (ex * ex + ez * ez > perpTol * perpTol) continue;
+                    // ② 高度差兜底（用户判据）：轨道段中点 Y 与灯杆 Y 相差 > maxDy ⇒ 这段不属于这个路口。
+                    //    MTR 的平行高架轨与地面道路在 XZ 上可能完全重合，光靠水平距离分不开。
+                    double segMidY = (a.getY() + (b == null ? a.getY() : b.getY())) * 0.5;
+                    if (Math.abs(lp.getY() - segMidY) > maxDy) {
+                        MtrSignalRegistry.noteHeightSkip();
+                        continue;
+                    }
 
                     double cand = s0 + segLen * t;
                     if (cand < railProgress - 0.3) continue;         // 已经在车尾后面了
@@ -145,15 +156,18 @@ public final class MtrStopLine {
             }
 
             if (Double.isNaN(bestP)) {
+                MtrSignalRegistry.noteStopNoGeom();
                 MtrSignalRegistry.clearHold(trainKey);
                 return Double.NaN;
             }
             if (!MtrSignalRegistry.claimStop(bestKey, trainKey, railProgress)) {
                 // 这条停止线已经被更靠前的那列车占了 —— 交给 MTR 自己的闭塞去保车距
+                MtrSignalRegistry.noteStopClaimRejected();
                 MtrSignalRegistry.clearHold(trainKey);
                 return Double.NaN;
             }
             MtrSignalRegistry.touchHold(trainKey);
+            MtrSignalRegistry.noteStopFound();
             return bestP;
         } catch (Throwable ignored) {
             // 结构变了就安静放行，绝不影响列车本身
@@ -170,7 +184,7 @@ public final class MtrStopLine {
      * index 天生早一个 spacing，所以这里<b>做不到精确</b>；它的作用只是 precise_stop=false 时的兜底。
      */
     public static boolean blockAhead(BlockPos from, BlockPos to, double perpTol, double lead,
-                                     Object trainKey, long timeoutMs) {
+                                     double maxDy, Object trainKey, long timeoutMs) {
         try {
             if (from == null) return false;
             if (MtrSignalRegistry.size() == 0) {
@@ -222,6 +236,12 @@ public final class MtrStopLine {
                     perp = Math.abs(vx * uz - vz * ux);
                 }
                 if (perp > perpTol) continue;
+                // ② 高度差兜底：判断这段轨道是不是「这个路口的高度」
+                double segMidY = (from.getY() + (to == null ? from.getY() : to.getY())) * 0.5;
+                if (Math.abs(lp.getY() - segMidY) > maxDy) {
+                    MtrSignalRegistry.noteHeightSkip();
+                    continue;
+                }
                 if (along < -lead || along > lead) continue;
                 double abs = Math.abs(along);
                 if (!hit || abs < bestAlong) {

@@ -78,7 +78,7 @@ public final class SignLodRenderer {
 
         // ⚠ 视距口径必须和 SignRenderer 一致：用玩家设置值 renderDistance()，
         //   不要 getEffectiveRenderDistance() —— 后者会被 Embeddium/光影砍掉一半。
-        double vd = Math.max(2, mc.options.renderDistance().get()) * 16.0;
+        double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
         // 上限跟随 voxy / DH 的 LOD 半径（没装就是视距×6）
         double lod = 0.0;
         try {

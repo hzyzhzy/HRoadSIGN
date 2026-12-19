@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/highway_median"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/highway_median"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/highway_median"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/highway_median"
+    }
+  }
+}

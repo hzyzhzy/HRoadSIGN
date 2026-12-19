@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/decor/guardrail_concrete_center"
+    },
+    "facing=east": {
+      "model": "lupai:block/decor/guardrail_concrete_center"
+    },
+    "facing=south": {
+      "model": "lupai:block/decor/guardrail_concrete_center"
+    },
+    "facing=west": {
+      "model": "lupai:block/decor/guardrail_concrete_center"
+    }
+  }
+}
