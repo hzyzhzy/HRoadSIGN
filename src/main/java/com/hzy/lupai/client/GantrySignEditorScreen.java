@@ -358,7 +358,7 @@ public class GantrySignEditorScreen extends Screen {
             // 出口警示区：底部 1/4 亮黄，黄色一直铺到牌面外框外沿，黑色外框盖在黄区外沿并与牌面原边框相接
             int y0 = Math.round(H * 0.75f);
             g.setColor(new java.awt.Color(0xFFFF00));
-            g.fillRect(m, y0, W - 2 * m, H - m - y0);
+            g.fillRect(0, y0, W, H - y0);   // 黄色铺到牌面最外缘（到画布边缘），黑色外框再压在黄区外沿
             java.awt.Shape oldClipW = g.getClip();
             g.clipRect(0, y0, W, H - y0);
             g.setColor(java.awt.Color.BLACK);
