@@ -119,9 +119,8 @@
 1	y_intersection_5.png	y intersection 5
 2	give_way_to_oncoming_traffic.png	give way to oncoming traffic
 2	yield_to_oncoming_traffic.png	yield to oncoming traffic
-2	yield_bus.png	yield bus
 2	yield.png	yield
-3	stop.png	stop
+3	stop.png	停
 0	limit_max_30.png	最高限速 30
 0	limit_max_40.png	最高限速 40
 0	limit_max_50.png	最高限速 50
