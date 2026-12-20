@@ -32,16 +32,16 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * 「道路护栏与标线」物品栏所有装饰方块的静态 VBO 优化。两条路径：
- * <ul>
- *   <li><b>有光影（Iris）</b>：整组合并（NTE 轨道式）：按（渲染层+贴图）分组的全局大 VBO（世界坐标），
- *       所有实例合并，一组每帧只 draw 一次；实例增删/朝向/角度/光照变化才整组重建。</li>
- *   <li><b>无光影（原版管线）</b>：每个实例一个「方块本地空间」VBO，帧末用 BER 的 pose（view×方块）矩阵
- *       per-instance drawWithShader —— 原版管线下世界坐标+view 的方式不可见，这条是 0.1.1 验证过正常的那套。</li>
- * </ul>
- * 三层照搬原 {@link DecorRenderer}：本体 cutout、发光层 entityTranslucentEmissive、诱导标反光膜 entityTranslucent。
- * 光影 shadow pass 直接返回 false 走原逐顶点（细分/AABB 盒）路径，让 Iris 正常生成影子。
- * 异常把 disabled 置 true，{@link DecorRenderer} 自动回退原来的逐顶点渲染。
+  * 「道路护栏与标线」物品栏所有装饰方块的静态 VBO 优化。两条路径：
+  * <ul>
+  * <li>有光影（Iris）：整组合并（NTE 轨道式）：按（渲染层+贴图）分组的全局大 VBO（世界坐标），
+  * 所有实例合并，一组每帧只 draw 一次；实例增删/朝向/角度/光照变化才整组重建。</li>
+  * <li>无光影（原版管线）：每个实例一个「方块本地空间」VBO，帧末用 BER 的 pose（view×方块）矩阵
+  * per-instance drawWithShader —— 原版管线下世界坐标+view 的方式不可见，这条是 0.1.1 验证过正常的那套。</li>
+  * </ul>
+  * 三层照搬原 {@link DecorRenderer}：本体 cutout、发光层 entityTranslucentEmissive、诱导标反光膜 entityTranslucent。
+  * 光影 shadow pass 直接返回 false 走原逐顶点（细分/AABB 盒）路径，让 Iris 正常生成影子。
+  * 异常把 disabled 置 true，{@link DecorRenderer} 自动回退原来的逐顶点渲染。
  */
 public final class DecorVbo {
 
@@ -56,7 +56,7 @@ public final class DecorVbo {
                         boolean fullBright, float r, float g, float b) {
     }
 
-    // ---------------- 有光影：整组合批 ----------------
+    // 有光影：整组合批
     private static final class Inst {
         long sig;
         String id;
@@ -74,7 +74,7 @@ public final class DecorVbo {
         int verts;
     }
 
-    // ---------------- 无光影：per-instance 本地 VBO ----------------
+    // 无光影：per-instance 本地 VBO
     private static final class SoloLayer {
         VertexBuffer vbo;
         int verts;
@@ -166,7 +166,7 @@ public final class DecorVbo {
             Matrix4f mat = new Matrix4f();
             long sig = 1469598103934665603L;
             sig = mix(sig, id.hashCode());
-            sig = mix(sig, light);
+            // light 不入签名：光照变化不触发整组重建（首次登记时的 light 保留作顶点光照）
             if (stud) {
                 Direction face = st.getValue(RoadStudBlock.FACING);
                 int rot = st.getValue(RoadStudBlock.ROT);
@@ -221,7 +221,7 @@ public final class DecorVbo {
     }
 
     /**
-     * 无光影（原版管线）：每个实例一个本地空间 VBO（不含方块平移），帧末用 BER pose（view×方块）per-instance draw。
+      * 无光影（原版管线）：每个实例一个本地空间 VBO（不含方块平移），帧末用 BER pose（view×方块）per-instance draw。
      */
     private static boolean trySubmitSolo(DecorBlockEntity be, int light, PoseStack poseStack) {
         Minecraft mc = Minecraft.getInstance();
@@ -261,7 +261,7 @@ public final class DecorVbo {
             Matrix4f mat = new Matrix4f();
             long sig = 1469598103934665603L;
             sig = mix(sig, id.hashCode());
-            sig = mix(sig, light);
+            // light 不入签名：光照变化不触发整组重建（首次登记时的 light 保留作顶点光照）
             boolean chevron;
             if (stud) {
                 Direction face = st.getValue(RoadStudBlock.FACING);
@@ -590,8 +590,8 @@ public final class DecorVbo {
     }
 
         /**
-     * 移除本帧没有被 BER 提交的实例（方块被拆 / 离开渲染范围）。
-     * 不清理的话，整组合批（Iris 光影路径）会继续把已拆除的旧实例画出来 —— 就是「放方块旁边出现虚影」。
+      * 移除本帧没有被 BER 提交的实例（方块被拆 / 离开渲染范围）。
+      * 不清理的话，整组合批（Iris 光影路径）会继续把已拆除的旧实例画出来 —— 就是「放方块旁边出现虚影」。
      */
     private static void pruneUnseen() {
         boolean removed = false;
