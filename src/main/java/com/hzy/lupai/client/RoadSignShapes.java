@@ -37,6 +37,8 @@ public final class RoadSignShapes {
     private static final int N = 240;
     private static final float THICK = 0.0625f / 4f;
     private static final Map<Integer, float[][]> ICON_OUTLINES = new HashMap<>();
+    /** 圆形图标贴图的 UV 放大倍数：模型圆边界落在原图红环中线上（红环一半超出模型被裁→变细，外圈白被裁掉） */
+    private static final Map<Integer, Float> ICON_ZOOM = new HashMap<>();
     private static final Map<Integer, ResourceLocation> BLANK = new HashMap<>();
 
     private RoadSignShapes() {
@@ -153,6 +155,39 @@ public final class RoadSignShapes {
                     oc[k][0] = (float) ((px + 0.5) / W - 0.5);
                     oc[k][1] = (float) (0.5 - (py + 0.5) / H);
                 }
+                // 不重绘贴图：算出原图红环带（取最宽的连续红色半径带）的中线；模型边界落在中线 → 红环只显示内半、外侧白圈被裁掉
+                int nb = 25;
+                int[] rc = new int[nb], tc = new int[nb];
+                for (int yy = 0; yy < H; yy++) {
+                    for (int xx = 0; xx < W; xx++) {
+                        if (ar[yy * W + xx] <= 128) continue;
+                        double rr = Math.hypot(xx - ccx, yy - ccy) / cr;
+                        int bin = (int) ((rr - 0.55) / 0.02);
+                        if (bin < 0 || bin >= nb) continue;
+                        tc[bin]++;
+                        int pix = img.getRGB(xx, yy);
+                        int r0 = (pix >> 16) & 255, g0 = (pix >> 8) & 255, b0 = pix & 255;
+                        if (r0 > 180 && g0 < 120 && b0 < 120) rc[bin]++;
+                    }
+                }
+                int bestLen = 0, bestLo = -1;
+                for (int b = 0; b < nb; ) {
+                    if (tc[b] >= 15 && rc[b] > 0.5 * tc[b]) {
+                        int j = b;
+                        while (j < nb && tc[j] >= 15 && rc[j] > 0.5 * tc[j]) j++;
+                        if (j - b > bestLen) { bestLen = j - b; bestLo = b; }
+                        b = j;
+                    } else {
+                        b++;
+                    }
+                }
+                float zoom = 1f;
+                if (bestLen >= 3) {
+                    double inner = 0.55 + bestLo * 0.02, outer = 0.55 + (bestLo + bestLen) * 0.02;
+                    double mid = (inner + outer) / 2.0;
+                    if (mid > 0.62 && mid < 0.985) zoom = (float) Math.max(1.0, Math.min(1.35, 1.015 / mid));
+                }
+                ICON_ZOOM.put(icon, zoom);
                 ICON_OUTLINES.put(icon, oc);
                 return oc;
             }
@@ -292,11 +327,16 @@ public final class RoadSignShapes {
         float[][] w = new float[n][2];
         float[][] uv = new float[n][2];
         final float EXP = 1.015f;
+        float uz = EXP;
+        if (useIcon && SignFlagLibrary.at(icon) != null && SignFlagLibrary.at(icon).shape == 0) {
+            Float zz = ICON_ZOOM.get(icon);
+            if (zz != null && zz > 0f) uz = EXP / zz;
+        }
         for (int i = 0; i < n; i++) {
             w[i][0] = o[i][0] * 2f * half * EXP;
             w[i][1] = cy + o[i][1] * 2f * half * EXP;
-            uv[i][0] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * EXP));
-            uv[i][1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * EXP));
+            uv[i][0] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * uz));
+            uv[i][1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * uz));
         }
         // 正面（+Z）：凸多边形 → 中心扇形三角
         for (int i = 0; i < n; i++) {
