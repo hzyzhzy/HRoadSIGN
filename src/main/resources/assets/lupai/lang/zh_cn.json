@@ -51,5 +51,7 @@
   "block.lupai.chevron_straight_left_s": "直杆线形诱导标（左·短）",
   "block.lupai.chevron_straight_right_s": "直杆线形诱导标（右·短）",
   "block.lupai.road_stud": "发光道钉",
-  "block.lupai.gantry": "龙门架"
+  "block.lupai.gantry": "龙门架",
+  "block.lupai.road_sign": "道路标牌",
+  "item.lupai.road_sign": "道路标牌"
 }

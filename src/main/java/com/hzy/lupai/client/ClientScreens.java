@@ -17,6 +17,11 @@ public final class ClientScreens {
         Minecraft.getInstance().setScreen(new SignEditScreen(pos));
     }
 
+    /** 道路标牌方块：上下双槽路牌扳手编辑界面 */
+    public static void openRoadSignEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new RoadSignEditScreen(pos));
+    }
+
     /** 交通信号杆的横杆编辑（手持扳手、非潜行右击） */
     public static void openArmEdit(BlockPos pos) {
         Minecraft.getInstance().setScreen(new ArmEditScreen(pos));

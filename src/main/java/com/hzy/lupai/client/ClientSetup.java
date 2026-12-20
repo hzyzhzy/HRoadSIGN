@@ -22,6 +22,7 @@ public final class ClientSetup {
         event.registerBlockEntityRenderer(ModBlocks.TRAFFIC_LIGHT_BE.get(), TrafficLightRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.HIGHWAY_INFO_SCREEN_BE.get(), HighwayInfoScreenRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.WARNING_SIGN_BE.get(), WarningSignRenderer::new);
+        event.registerBlockEntityRenderer(ModBlocks.ROAD_SIGN_BE.get(), RoadSignRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.DECOR_BE.get(), DecorRenderer::new);
         event.registerBlockEntityRenderer(ModBlocks.GANTRY_BE.get(), GantryRenderer::new);
         Lupai.LOG.info("路牌渲染器已注册");

@@ -99,6 +99,14 @@ public final class ModBlocks {
 
     public static final RegistryObject<Item> WARNING_SIGN_ITEM = ITEMS.register("warning_sign",
             () -> new BlockItem(WARNING_SIGN.get(), new Item.Properties()));
+    /** 道路标牌方块（单柱上下双槽，模型 ylupai2） */
+    public static final RegistryObject<Block> ROAD_SIGN = BLOCKS.register("road_sign",
+            () -> new RoadSignBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.5f)
+                    .noOcclusion()));
+    public static final RegistryObject<Item> ROAD_SIGN_ITEM = ITEMS.register("road_sign",
+            () -> new BlockItem(ROAD_SIGN.get(), new Item.Properties()));
 
     /** 路牌扳手：右击路牌切换主题，潜行右击重置并清缓存 */
     public static final RegistryObject<Item> SIGN_WRENCH = ITEMS.register("sign_wrench",
@@ -142,6 +150,10 @@ public final class ModBlocks {
             BLOCK_ENTITIES.register("warning_sign",
                     () -> BlockEntityType.Builder.of(WarningSignBlockEntity::new,
                             WARNING_SIGN.get()).build(null));
+    public static final RegistryObject<BlockEntityType<RoadSignBlockEntity>> ROAD_SIGN_BE =
+            BLOCK_ENTITIES.register("road_sign",
+                    () -> BlockEntityType.Builder.of(RoadSignBlockEntity::new,
+                            ROAD_SIGN.get()).build(null));
 
     public static final RegistryObject<BlockEntityType<TrafficLightBlockEntity>> TRAFFIC_LIGHT_BE =
             BLOCK_ENTITIES.register("traffic_light",
@@ -252,6 +264,7 @@ public final class ModBlocks {
                         output.accept(HIGHWAY_INFO_SCREEN_ITEM.get());
                         output.accept(TRAFFIC_LIGHT_COPIER.get());
                         output.accept(WARNING_SIGN_ITEM.get());
+                    output.accept(ROAD_SIGN_ITEM.get());
                         output.accept(GANTRY_ITEM.get());
                         output.accept(SIGN_WRENCH.get());
                     })

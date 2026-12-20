@@ -51,5 +51,7 @@
   "block.lupai.chevron_straight_left_s": "Chevron Sign (Straight Pole, Left, Short)",
   "block.lupai.chevron_straight_right_s": "Chevron Sign (Straight Pole, Right, Short)",
   "block.lupai.road_stud": "Glowing Road Stud",
-  "block.lupai.gantry": "Gantry"
+  "block.lupai.gantry": "Gantry",
+  "block.lupai.road_sign": "Road Signboard",
+  "item.lupai.road_sign": "Road Signboard"
 }

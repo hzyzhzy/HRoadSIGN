@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/road_sign"
+    },
+    "facing=east": {
+      "model": "lupai:block/road_sign"
+    },
+    "facing=south": {
+      "model": "lupai:block/road_sign"
+    },
+    "facing=west": {
+      "model": "lupai:block/road_sign"
+    },
+    "facing=up": {
+      "model": "lupai:block/road_sign"
+    },
+    "facing=down": {
+      "model": "lupai:block/road_sign"
+    }
+  }
+}

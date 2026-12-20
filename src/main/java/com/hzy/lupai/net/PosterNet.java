@@ -94,6 +94,9 @@ public final class PosterNet {
         CHANNEL.messageBuilder(SetFont.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(SetFont::encode).decoder(SetFont::new)
                 .consumerMainThread(SetFont::handle).add();
+        CHANNEL.messageBuilder(RoadSignSet.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RoadSignSet::encode).decoder(RoadSignSet::new)
+                .consumerMainThread(RoadSignSet::handle).add();
         CHANNEL.messageBuilder(Push.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(Push::encode).decoder(Push::new)
                 .consumerMainThread(Push::handle).add();
@@ -414,6 +417,50 @@ public final class PosterNet {
     }
 
     /** 客户端 → 服务端：把某块海报牌换成指定图片（选图界面点完发这个） */
+    /** 客户端 → 服务端：道路标牌方块上下两槽整包（形状 / 图案图标下标 / 底色下标 / 显示开关） */
+    public static final class RoadSignSet {
+        final net.minecraft.core.BlockPos pos;
+        final int sh0, sh1, ic0, ic1, co0, co1;
+        final boolean on0, on1;
+
+        public RoadSignSet(net.minecraft.core.BlockPos pos, int sh0, int sh1, int ic0, int ic1, int co0, int co1,
+                           boolean on0, boolean on1) {
+            this.pos = pos;
+            this.sh0 = sh0; this.sh1 = sh1;
+            this.ic0 = ic0; this.ic1 = ic1;
+            this.co0 = co0; this.co1 = co1;
+            this.on0 = on0; this.on1 = on1;
+        }
+
+        static void encode(RoadSignSet m, FriendlyByteBuf buf) {
+            buf.writeBlockPos(m.pos);
+            buf.writeByte(m.sh0); buf.writeByte(m.sh1);
+            buf.writeInt(m.ic0); buf.writeInt(m.ic1);
+            buf.writeByte(m.co0); buf.writeByte(m.co1);
+            buf.writeByte(m.on0 ? 1 : 0); buf.writeByte(m.on1 ? 1 : 0);
+        }
+
+        RoadSignSet(FriendlyByteBuf buf) {
+            this.pos = buf.readBlockPos();
+            this.sh0 = buf.readByte(); this.sh1 = buf.readByte();
+            this.ic0 = buf.readInt(); this.ic1 = buf.readInt();
+            this.co0 = buf.readByte(); this.co1 = buf.readByte();
+            this.on0 = buf.readByte() != 0; this.on1 = buf.readByte() != 0;
+        }
+
+        static void handle(RoadSignSet m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> {
+                if (sp == null) return;
+                if (sp.level().getBlockEntity(m.pos) instanceof com.hzy.lupai.block.RoadSignBlockEntity be) {
+                    be.applyAll(m.sh0, m.sh1, m.ic0, m.ic1, m.co0, m.co1, m.on0, m.on1);
+                }
+            });
+            c.setPacketHandled(true);
+        }
+    }
+
     public static final class SetPoster {
         final net.minecraft.core.BlockPos pos;
         final String name;

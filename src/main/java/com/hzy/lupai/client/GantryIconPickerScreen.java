@@ -15,6 +15,8 @@ public class GantryIconPickerScreen extends Screen {
     private static final int COLS = 9, ROWS = 6, PER = COLS * ROWS;
     private final Screen parent;
     private final java.util.function.IntConsumer onPick;
+    /** 可选过滤（null=全部图标可选），如道路标牌的「按形状只显示对应标志」 */
+    private final java.util.function.IntPredicate filter;
     private int page = 0;
     private int gridX, gridY, cell;
     private int hoverIdx = -1;
@@ -26,9 +28,14 @@ public class GantryIconPickerScreen extends Screen {
     private final List<Btn> btns = new ArrayList<>();
 
     public GantryIconPickerScreen(Screen parent, java.util.function.IntConsumer onPick) {
+        this(parent, onPick, null);
+    }
+
+    public GantryIconPickerScreen(Screen parent, java.util.function.IntConsumer onPick, java.util.function.IntPredicate filter) {
         super(Component.literal("图标库"));
         this.parent = parent;
         this.onPick = onPick;
+        this.filter = filter;
     }
 
     private int pages() { return Math.max(1, (GantryIconLibrary.size() + PER - 1) / PER); }
@@ -78,6 +85,10 @@ public class GantryIconPickerScreen extends Screen {
             int col = k % COLS, row = k / COLS;
             int x = gridX + col * cell, y = gridY + row * cell;
             int s = cell - 4;
+            if (filter != null && !filter.test(idx)) {
+                LupaiUi.rr(g, x, y, x + s, y + s, 7, 0xFF1B1B1E);
+                continue;
+            }
             boolean hover = mouseX >= x && mouseX < x + s && mouseY >= y && mouseY < y + s;
             if (hover) hoverIdx = idx;
             LupaiUi.rr(g, x, y, x + s, y + s, 7, hover ? LupaiUi.ELEV_HOVER : LupaiUi.CARD);
@@ -115,6 +126,7 @@ public class GantryIconPickerScreen extends Screen {
         for (int k = 0; k < PER; k++) {
             int idx = base + k;
             if (idx >= n) break;
+            if (filter != null && !filter.test(idx)) continue;
             int col = k % COLS, row = k / COLS;
             int x = gridX + col * cell, y = gridY + row * cell, s = cell - 4;
             if (LupaiUi.hit(mx, my, x, y, s, s)) {
