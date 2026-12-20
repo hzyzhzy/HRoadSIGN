@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  */
 public class GantrySignEditorScreen extends Screen {
 
-    private static final int[] BG = {0xFF1B4EA9, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFFFFFFFF, 0xFF8A4B24};
+    private static final int[] BG = {0xFF1B4EA9, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFFFFFFFF, 0xFFA36927};
     private static final String[] BG_NAMES = {"蓝 · 一般道路指路", "绿 · 高速指路", "黄 · 警告", "橙 · 作业区", "白 · 辅助/补充", "棕 · 旅游区指路"};
     private static final int FG_LIGHT = 0xFFFFFFFF, FG_DARK = 0xFF101010;
     private static final int PREVIEW_W = 800;
