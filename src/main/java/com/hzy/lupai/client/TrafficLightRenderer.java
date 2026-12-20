@@ -1625,6 +1625,11 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
         float centerY = TrafficLightBlockEntity.ARM_Y;
         float radius = armRadiusAt(i, len);
+        // 先确定本槽图标（决定轮廓形状与高度）
+        int icon = be.getSlotRoundIcon(i);
+        OcelotSignLibrary.Entry e = OcelotSignLibrary.at(icon);
+        int shape = e == null ? 0 : e.shape;
+        if (e == null) icon = OcelotSignLibrary.firstOfShape(0);
         // 竖杆 + 扣件：与牌体背面同款金属材质（metal.png，自带 metal_n 法线 + metal_s PBR）
         VertexConsumer vcM = buf.getBuffer(cutout(PLATE_METAL_TEX));
         final float barHalfW = 0.050f;
@@ -1635,8 +1640,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         float collarR = radius * 1.35f;
         float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
         float zBack = zCenter - 0.008f;   // 牌体背面所在 z（传给 RoadSignShapes 的 zFront）
-        // 背部竖杆：紧贴牌体背面（杆前表面 = 牌背面 z），高度与牌同高
+        // 背部竖杆：紧贴牌体背面，高度按该标志轮廓实际 y 范围（三角牌就只有三角那么高）
         float top = centerY + halfW, bot = centerY - halfW;
+        float[] yr = RoadSignShapes.iconYRange(icon);
+        if (yr != null) {
+            top = centerY + yr[1] * 2f * halfW;
+            bot = centerY + yr[0] * 2f * halfW;
+        }
         pose.pushPose();
         pose.translate(cx, 0f, zBack - barHalfT);
         boxLit(pose.last(), vcM, -barHalfW, bot, -barHalfT, barHalfW, top, barHalfT, 0f, 0f, 1f, light);
@@ -1649,10 +1659,6 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         ringX(pose.last(), vcM, -collarHalf, 0f, radius, collarR, -1f, light);
         ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
         pose.popPose();
-        int icon = be.getSlotRoundIcon(i);
-        OcelotSignLibrary.Entry e = OcelotSignLibrary.at(icon);
-        int shape = e == null ? 0 : e.shape;
-        if (e == null) icon = OcelotSignLibrary.firstOfShape(0);
         pose.pushPose();
         pose.translate(cx, 0f, 0f);
         RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zBack, halfW);

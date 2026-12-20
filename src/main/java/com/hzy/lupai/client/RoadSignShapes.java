@@ -131,6 +131,31 @@ public final class RoadSignShapes {
             int W = img.getWidth(), H = img.getHeight();
             int[] ar = new int[W * H];
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ar[y * W + x] = (img.getRGB(x, y) >>> 24) & 255;
+            // 圆形标志：扫描线折线会让圆边看起来弯曲/有棱角 → 按 alpha 包围盒拟合圆心与半径，生成均匀的 192 边理想圆
+            if (OcelotSignLibrary.at(icon).shape == 0) {
+                int minx = W, maxx = -1, miny = H, maxy = -1;
+                for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                    if (ar[y * W + x] > 24) {
+                        if (x < minx) minx = x;
+                        if (x > maxx) maxx = x;
+                        if (y < miny) miny = y;
+                        if (y > maxy) maxy = y;
+                    }
+                }
+                if (maxx < 0) { ICON_OUTLINES.put(icon, null); return null; }
+                double ccx = (minx + maxx) / 2.0, ccy = (miny + maxy) / 2.0;
+                double cr = ((maxx - minx + 1) + (maxy - miny + 1)) / 4.0;
+                int nc = 192;
+                float[][] oc = new float[nc][2];
+                for (int k = 0; k < nc; k++) {
+                    double th = Math.PI * 2 * k / nc;
+                    double px = ccx + cr * Math.cos(th), py = ccy + cr * Math.sin(th);
+                    oc[k][0] = (float) ((px + 0.5) / W - 0.5);
+                    oc[k][1] = (float) (0.5 - (py + 0.5) / H);
+                }
+                ICON_OUTLINES.put(icon, oc);
+                return oc;
+            }
             List<double[]> left = new ArrayList<>(), right = new ArrayList<>();
             for (int y = 0; y < H; y++) {
                 int l = -1, r = -1;
@@ -211,6 +236,16 @@ public final class RoadSignShapes {
     private static void vert(VertexConsumer vc, Matrix4f m, Matrix3f nm, float x, float y, float z, float u, float v,
                              float nx, float ny, float nz, int light) {
         vc.vertex(m, x, y, z).color(255, 255, 255, 255).uv(u, v).overlayCoords(0).uv2(light).normal(nm, nx, ny, nz).endVertex();
+    }
+
+    /** 该标志轮廓相对中心的 y 范围 [minY, maxY]（单位同 outline：±0.5 为整幅贴图）；取不到返回 null */
+    public static float[] iconYRange(int icon) {
+        if (icon < 0 || OcelotSignLibrary.at(icon) == null) return null;
+        float[][] o = iconOutline(icon);
+        if (o == null) return null;
+        float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
+        for (float[] p : o) { if (p[1] < mn) mn = p[1]; if (p[1] > mx) mx = p[1]; }
+        return new float[]{mn, mx};
     }
 
     /** 该标志轮廓在相对高度 yn（-0.5..0.5，相对牌位中心）处的半宽（单位：牌位宽，0..0.5）；横杆按它缩短 */
