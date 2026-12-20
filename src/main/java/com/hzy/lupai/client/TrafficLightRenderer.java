@@ -1625,19 +1625,23 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
         float centerY = TrafficLightBlockEntity.ARM_Y;
         float radius = armRadiusAt(i, len);
-        VertexConsumer vcM = buf.getBuffer(cutout(AGED_TEX));
+        // 竖杆 + 扣件：与牌体背面同款金属材质（metal.png，自带 metal_n 法线 + metal_s PBR）
+        VertexConsumer vcM = buf.getBuffer(cutout(PLATE_METAL_TEX));
         final float barHalfW = 0.050f;
         final float barHalfT = 0.0125f;
-        float barZ = radius + barHalfT;
-        final float halfW = 0.50f;
+        // 与地面道路标牌方块同尺寸（半宽 PLATE_HALF_W = 0.5625，牌体直径约 1.125 格）
+        final float halfW = RoadSignRenderer.PLATE_HALF_W;
+        final float halfT = 0.015f;
+        float collarR = radius * 1.35f;
+        float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
+        float zBack = zCenter - 0.008f;   // 牌体背面所在 z（传给 RoadSignShapes 的 zFront）
+        // 背部竖杆：紧贴牌体背面（杆前表面 = 牌背面 z），高度与牌同高
         float top = centerY + halfW, bot = centerY - halfW;
-        // 背部竖杆（同 drawSignPlate）
         pose.pushPose();
-        pose.translate(cx, 0f, barZ);
+        pose.translate(cx, 0f, zBack - barHalfT);
         boxLit(pose.last(), vcM, -barHalfW, bot, -barHalfT, barHalfW, top, barHalfT, 0f, 0f, 1f, light);
         pose.popPose();
         // 扣件套在横杆上（同 drawSignPlate）
-        float collarR = radius * 1.35f;
         final float collarHalf = 0.085f;
         pose.pushPose();
         pose.translate(cx, centerY, 0f);
@@ -1645,15 +1649,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         ringX(pose.last(), vcM, -collarHalf, 0f, radius, collarR, -1f, light);
         ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
         pose.popPose();
-        final float halfT = 0.015f;
-        float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
         int icon = be.getSlotRoundIcon(i);
         OcelotSignLibrary.Entry e = OcelotSignLibrary.at(icon);
         int shape = e == null ? 0 : e.shape;
         if (e == null) icon = OcelotSignLibrary.firstOfShape(0);
         pose.pushPose();
         pose.translate(cx, 0f, 0f);
-        RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zCenter - 0.008f, halfW);
+        RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zBack, halfW);
         pose.popPose();
     }
 
