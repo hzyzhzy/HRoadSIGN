@@ -135,8 +135,8 @@ public class RoadSignEditScreen extends Screen {
         tiltY += (Math.max(-0.42f, Math.min(0.42f, tyTo)) - tiltY) * 0.22f;
         tiltX += (Math.max(-0.28f, Math.min(0.28f, txTo)) - tiltX) * 0.22f;
 
-        // 模型 y ∈ [-1.044, 3.5] → 高约 4.54，中心 y≈1.23
-        float scale = (float) (pvH * 0.86 / 4.6);
+        // 骨架 y ∈ [0.028, 3.206]（地下部分已削掉）→ 高约 3.18，中心 y≈1.62
+        float scale = (float) (pvH * 0.88 / 3.3);
         PoseStack pose = new PoseStack();
         pose.translate(pvX + pvW / 2.0, pvY + pvH / 2.0, 200.0);
         pose.scale(scale, -scale, scale);
@@ -144,7 +144,7 @@ public class RoadSignEditScreen extends Screen {
         rot.rotationY(tiltY);   // 正面朝玩家（之前多了 180° 是背面朝人）
         rot.mul(new org.joml.Quaternionf().rotationX(tiltX));
         pose.mulPose(rot);
-        pose.translate(0f, -1.23f, 0f);
+        pose.translate(0f, -1.62f, 0f);
 
         g.enableScissor(pvX, pvY, pvX + pvW, pvY + pvH);
         try {
