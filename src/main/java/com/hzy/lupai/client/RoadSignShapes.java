@@ -150,7 +150,7 @@ public final class RoadSignShapes {
                 int nc = 192;
                 float[][] oc = new float[nc][2];
                 for (int k = 0; k < nc; k++) {
-                    double th = Math.PI * 2 * k / nc;
+                    double th = -Math.PI * 2 * k / nc;   // 像素坐标 y 向下：取负角度，转成世界坐标(y 向上)后为逆时针(CCW)，与三角/八角/正面三角绕序一致，避免光影把圆形正面当背面翻法线变暗
                     double px = ccx + cr * Math.cos(th), py = ccy + cr * Math.sin(th);
                     oc[k][0] = (float) ((px + 0.5) / W - 0.5);
                     oc[k][1] = (float) (0.5 - (py + 0.5) / H);
