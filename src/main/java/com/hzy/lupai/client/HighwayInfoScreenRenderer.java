@@ -95,7 +95,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     public HighwayInfoScreenRenderer(BlockEntityRendererProvider.Context ctx) {
     }
 
-    private static void ensureModels() {
+    public static void ensureModels() {
         if (modelsTried) return;
         modelsTried = true;
         loadPoleModel();
@@ -200,84 +200,25 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         ensureModels();
         int facing = com.hzy.lupai.block.HighwayInfoScreenBlock.facingOf(be.getBlockState());
         int len = be.getArmLength();
+        // 静态部件（外壳/横杆/主杆等）交给 InfoScreenVbo：接管成功则只画 LED 动态面
+        boolean vbo = InfoScreenVbo.trySubmit(be, light, pose.last().pose());
 
         pose.pushPose();
         pose.translate(0.5, 0.0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180f - facing * 90f));
         PoseStack.Pose p = pose.last();
 
-        // 用户精修过的 bbmodel（info_screen_user.json），默认长度 9
-        float f = (len + 0.9f) / 9.9f;
-        float dx = Math.max(0f, len - 9f);
-        boolean longer = len > 9;
-
-        // 屏幕宽度占比 65%（原 55%）：以基准屏幕中心 -4.95 为轴缩放，并移到当前两主杆中点
+        // LED 面坐标所需的屏幕变换（与静态元素缩放一致）
         final float SCR_C0 = -4.95f;
         float scrScale = 0.65f * len / 4.95f;
         float scrShift = -(len + 0.9f) * 0.5f - SCR_C0 * scrScale;
-        // 屏幕整体往前（+Z）移一点，避开正面的细扶手（原来 z 范围与扶手重合）
         final float SCR_Z = 0.12f;
-
         float[] bezel = null;
         for (BakedElem e : BAKED) {
             if ("screen_bezel".equals(e.name)) { bezel = boundsOf(e); break; }
         }
 
-        for (BakedElem e : BAKED) {
-            String nm = e.name;
-            float[] b = boundsOf(e);
-            float cx = (b[0] + b[3]) * 0.5f;
-
-            if (nm.startsWith("screen_")) {                 // 屏幕组合：65% 占比，居中，整体前移 SCR_Z
-                pose.pushPose();
-                pose.translate(0f, 0f, SCR_Z);
-                drawElem(pose.last(), buf, e, scrShift, scrScale, light);
-                pose.popPose();
-                continue;
-            }
-
-            if (longer) {
-                // ---- 加长：不拉伸，中间复制增加一截 ----
-                if (nm.startsWith("pole_far") || nm.equals("brace_far")
-                        || (nm.startsWith("collar_near") && cx < -5f)) {  // 远端主杆一组：跟着往外走
-                    drawElem(p, buf, e, -dx, 1f, light);
-                    continue;
-                }
-                if (nm.equals("arm") || nm.equals("chord_lower")) {
-                    // 长杆：以右端 0.24 为锚点缩放，左端正好落在远杆外侧 0.24（与默认一致，不穿出）
-                    float kk = (10.38f + dx) / 10.38f;
-                    drawElem(p, buf, e, 0.24f * (1f - kk), kk, light);
-                    continue;
-                }
-                if (nm.startsWith("railing_")) {                // 扶手：跟屏幕一起按 f 缩放（覆盖范围对齐）
-                    drawElem(p, buf, e, 0f, f, light);
-                    continue;
-                }
-                if (nm.startsWith("truss_vertical")) {          // 竖腹杆：每 1.6 复制一节，限制不越过远杆
-                    drawElem(p, buf, e, 0f, 1f, light);
-                    int k = (int) Math.floor((1.56f + dx) / 1.6f);
-                    for (int j = 1; j <= k; j++) drawElem(p, buf, e, -1.6f * j, 1f, light);
-                    continue;
-                }
-                if (nm.startsWith("truss_diagonal")) {          // 斜腹杆：每 3.2 复制一节，限制不越过远杆
-                    drawElem(p, buf, e, 0f, 1f, light);
-                    int k = (int) Math.floor((1.58f + dx) / 3.2f);
-                    for (int j = 1; j <= k; j++) drawElem(p, buf, e, -3.2f * j, 1f, light);
-                    continue;
-                }
-                // 其余（近侧主杆 / 近侧抱箍）：不动
-                drawElem(p, buf, e, 0f, 1f, light);
-                continue;
-            }
-
-            // ---- 长度 <= 9：保持原样（等比收缩） ----
-            boolean far = nm.startsWith("pole_far");
-            boolean nearStatic = nm.startsWith("pole_near") || nm.startsWith("collar_near")
-                    || nm.startsWith("brace_far");
-            if (far) drawElem(p, buf, e, -(len - 9f), 1f, light);
-            else if (nearStatic) drawElem(p, buf, e, 0f, 1f, light);
-            else drawElem(p, buf, e, 0f, f, light);
-        }
+        if (!vbo) buildStatic(be, pose, light, tex -> buf.getBuffer(cutout(tex)));
 
         // LED 点阵面：按 screen_bezel 的包围盒内缩 0.06 得到屏幕区域
         if (bezel != null) {
@@ -290,6 +231,85 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         }
 
         pose.popPose();
+    }
+
+    /**
+     * 静态部件（BAKED 的全部元素：屏幕外壳/横杆/主杆/桁架/扶手等）的构建；
+     * 逐顶点路径传 {@code tex -> buf.getBuffer(cutout(tex))}，VBO 烘焙路径传 BufferBuilder 包装。
+     * pose 已 translate(0.5,0,0.5) 并绕 Y 旋转到牌面朝向（与 render 内一致）。
+     */
+    public static void buildStatic(HighwayInfoScreenBlockEntity be, PoseStack pose, int light,
+                                   java.util.function.Function<ResourceLocation, VertexConsumer> vcOf) {
+        int len = be.getArmLength();
+        PoseStack.Pose p = pose.last();
+        // 用户精修过的 bbmodel（info_screen_user.json），默认长度 9
+        float f = (len + 0.9f) / 9.9f;
+        float dx = Math.max(0f, len - 9f);
+        boolean longer = len > 9;
+
+        // 屏幕宽度占比 65%（原 55%）：以基准屏幕中心 -4.95 为轴缩放，并移到当前两主杆中点
+        final float SCR_C0 = -4.95f;
+        float scrScale = 0.65f * len / 4.95f;
+        float scrShift = -(len + 0.9f) * 0.5f - SCR_C0 * scrScale;
+        // 屏幕整体往前（+Z）移一点，避开正面的细扶手（原来 z 范围与扶手重合）
+        final float SCR_Z = 0.12f;
+
+        for (BakedElem e : BAKED) {
+            String nm = e.name;
+            float[] b = boundsOf(e);
+            float cx = (b[0] + b[3]) * 0.5f;
+
+            if (nm.startsWith("screen_")) {                 // 屏幕组合：65% 占比，居中，整体前移 SCR_Z
+                pose.pushPose();
+                pose.translate(0f, 0f, SCR_Z);
+                drawElem(pose.last(), vcOf, e, scrShift, scrScale, light);
+                pose.popPose();
+                continue;
+            }
+
+            if (longer) {
+                // ---- 加长：不拉伸，中间复制增加一截 ----
+                if (nm.startsWith("pole_far") || nm.equals("brace_far")
+                        || (nm.startsWith("collar_near") && cx < -5f)) {  // 远端主杆一组：跟着往外走
+                    drawElem(p, vcOf, e, -dx, 1f, light);
+                    continue;
+                }
+                if (nm.equals("arm") || nm.equals("chord_lower")) {
+                    // 长杆：以右端 0.24 为锚点缩放，左端正好落在远杆外侧 0.24（与默认一致，不穿出）
+                    float kk = (10.38f + dx) / 10.38f;
+                    drawElem(p, vcOf, e, 0.24f * (1f - kk), kk, light);
+                    continue;
+                }
+                if (nm.startsWith("railing_")) {                // 扶手：跟屏幕一起按 f 缩放（覆盖范围对齐）
+                    drawElem(p, vcOf, e, 0f, f, light);
+                    continue;
+                }
+                if (nm.startsWith("truss_vertical")) {          // 竖腹杆：每 1.6 复制一节，限制不越过远杆
+                    drawElem(p, vcOf, e, 0f, 1f, light);
+                    int k = (int) Math.floor((1.56f + dx) / 1.6f);
+                    for (int j = 1; j <= k; j++) drawElem(p, vcOf, e, -1.6f * j, 1f, light);
+                    continue;
+                }
+                if (nm.startsWith("truss_diagonal")) {          // 斜腹杆：每 3.2 复制一节，限制不越过远杆
+                    drawElem(p, vcOf, e, 0f, 1f, light);
+                    int k = (int) Math.floor((1.58f + dx) / 3.2f);
+                    for (int j = 1; j <= k; j++) drawElem(p, vcOf, e, -3.2f * j, 1f, light);
+                    continue;
+                }
+                // 其余（近侧主杆 / 近侧抱箍）：不动
+                drawElem(p, vcOf, e, 0f, 1f, light);
+                continue;
+            }
+
+            // ---- 长度 <= 9：保持原样（等比收缩） ----
+            boolean far = nm.startsWith("pole_far");
+            boolean nearStatic = nm.startsWith("pole_near") || nm.startsWith("collar_near")
+                    || nm.startsWith("brace_far");
+            if (far) drawElem(p, vcOf, e, -(len - 9f), 1f, light);
+            else if (nearStatic) drawElem(p, vcOf, e, 0f, 1f, light);
+            else drawElem(p, vcOf, e, 0f, f, light);
+        }
+
     }
 
     // ------------------------------------------------------------------ 用户 bbmodel 资源
@@ -317,8 +337,9 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     }
 
     /** 画一个元素：shiftX 平移；sx 为 X 缩放（仅长杆用） */
-    private static void drawElem(PoseStack.Pose p, MultiBufferSource buf, BakedElem e, float shiftX, float sx, int light) {
-        VertexConsumer vc = buf.getBuffer(cutout(texFor(e.name)));
+    private static void drawElem(PoseStack.Pose p, java.util.function.Function<ResourceLocation, VertexConsumer> vcOf,
+                                 BakedElem e, float shiftX, float sx, int light) {
+        VertexConsumer vc = vcOf.apply(texFor(e.name));
         float[] a = e.verts;
         if (!inShadowPass()) {
             for (int i = 0; i + 7 < a.length; i += 8) {

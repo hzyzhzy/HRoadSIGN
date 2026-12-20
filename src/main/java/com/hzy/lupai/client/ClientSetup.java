@@ -78,6 +78,8 @@ public final class ClientSetup {
                         SignVbo.drawPending();
                         // 龙门架（骨架 + 槽位标牌）的静态 VBO
                         GantryVbo.drawPending();
+        // 高速信息屏（外壳/横杆/主杆）的静态 VBO
+        InfoScreenVbo.drawPending();
                     }
                 });
 
