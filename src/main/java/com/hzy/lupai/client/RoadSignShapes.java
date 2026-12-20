@@ -26,7 +26,7 @@ import java.util.Map;
 
 /**
  * 道路标牌「照着标志图形建模的牌体」：
- *  - 选中了预制标志（OcelotSignLibrary）时：读该标志贴图的 alpha，逐行扫描出左右边界点链
+ *  - 选中了预制标志（SignFlagLibrary）时：读该标志贴图的 alpha，逐行扫描出左右边界点链
  *    （左链自上而下 + 右链自下而上），Douglas-Peucker 简化：直线边保持纯直线、圆弧保留密集弧点，
  *    UV 就是贴图坐标（与几何一一对应），边缘不会裁切也不会歪扭；
  *  - 没选图案时：用默认形状轮廓（圆 / 正三角 / 倒三角 / 八角）白底板；
@@ -125,14 +125,14 @@ public final class RoadSignShapes {
         float[][] c = ICON_OUTLINES.get(icon);
         if (c != null) return c;
         try (InputStream in = RoadSignShapes.class.getResourceAsStream(
-                "/assets/lupai/textures/sign/ocelot_icons/" + OcelotSignLibrary.at(icon).shape + "/" + OcelotSignLibrary.at(icon).name)) {
+                "/assets/lupai/textures/sign/sign_flag_icons/" + SignFlagLibrary.at(icon).shape + "/" + SignFlagLibrary.at(icon).name)) {
             BufferedImage img = javax.imageio.ImageIO.read(in);
             if (img == null) { ICON_OUTLINES.put(icon, null); return null; }
             int W = img.getWidth(), H = img.getHeight();
             int[] ar = new int[W * H];
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ar[y * W + x] = (img.getRGB(x, y) >>> 24) & 255;
             // 圆形标志：扫描线折线会让圆边看起来弯曲/有棱角 → 按 alpha 包围盒拟合圆心与半径，生成均匀的 192 边理想圆
-            if (OcelotSignLibrary.at(icon).shape == 0) {
+            if (SignFlagLibrary.at(icon).shape == 0) {
                 int minx = W, maxx = -1, miny = H, maxy = -1;
                 for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
                     if (ar[y * W + x] > 24) {
@@ -240,7 +240,7 @@ public final class RoadSignShapes {
 
     /** 该标志轮廓相对中心的 y 范围 [minY, maxY]（单位同 outline：±0.5 为整幅贴图）；取不到返回 null */
     public static float[] iconYRange(int icon) {
-        if (icon < 0 || OcelotSignLibrary.at(icon) == null) return null;
+        if (icon < 0 || SignFlagLibrary.at(icon) == null) return null;
         float[][] o = iconOutline(icon);
         if (o == null) return null;
         float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
@@ -251,7 +251,7 @@ public final class RoadSignShapes {
     /** 该标志轮廓在相对高度 yn（-0.5..0.5，相对牌位中心）处的半宽（单位：牌位宽，0..0.5）；横杆按它缩短 */
     public static float halfWidthAt(int shape, int icon, float yn) {
         float[][] o = null;
-        if (icon >= 0 && OcelotSignLibrary.at(icon) != null) o = iconOutline(icon);
+        if (icon >= 0 && SignFlagLibrary.at(icon) != null) o = iconOutline(icon);
         if (o == null) o = defaultOutline(shape);
         if (o == null) return 0f;
         float max = 0f;
@@ -275,9 +275,9 @@ public final class RoadSignShapes {
                                    float cy, float zFront, float half) {
         ResourceLocation rl;
         float[][] o;
-        boolean useIcon = icon >= 0 && OcelotSignLibrary.at(icon) != null && iconOutline(icon) != null;
+        boolean useIcon = icon >= 0 && SignFlagLibrary.at(icon) != null && iconOutline(icon) != null;
         if (useIcon) {
-            rl = OcelotSignLibrary.rl(icon);
+            rl = SignFlagLibrary.rl(icon);
             o = iconOutline(icon);
         } else {
             rl = blank(shape);

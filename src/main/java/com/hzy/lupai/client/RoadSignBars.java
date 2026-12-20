@@ -94,7 +94,7 @@ public final class RoadSignBars {
             if (!be.isEnabled(slot)) continue;
             int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
-            if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);
+            if (icon < 0) icon = SignFlagLibrary.firstOfShape(shape);
             float cy = slot == 0 ? (RoadSignRenderer.TOP_Y0 + RoadSignRenderer.TOP_Y1) * 0.5f
                     : (RoadSignRenderer.BOT_Y0 + RoadSignRenderer.BOT_Y1) * 0.5f;
             // 逐顶点按轮廓在该高度的半宽裁剪：超出标志轮廓的部分直接删掉，不残留任何贴图片

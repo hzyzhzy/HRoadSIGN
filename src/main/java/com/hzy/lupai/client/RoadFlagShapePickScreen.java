@@ -33,7 +33,7 @@ public class RoadFlagShapePickScreen extends Screen {
         for (int i = 0; i < RoadSignBlockEntity.SHAPE_COUNT; i++) {
             final int shape = i;
             addRenderableWidget(Button.builder(Component.literal(RoadSignBlockEntity.SHAPE_NAMES[i]), b -> {
-                Minecraft.getInstance().setScreen(new OcelotIconPickerScreen(parent, shape, idx -> {
+                Minecraft.getInstance().setScreen(new SignFlagPickerScreen(parent, shape, idx -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc.level != null && mc.level.getBlockEntity(pos) instanceof TrafficLightBlockEntity tbe) {
                         tbe.setSlotRoundIcon(slot, idx);

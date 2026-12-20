@@ -10,8 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-/** 道路标牌图案选择器：只显示与当前形状对应的 Ocelotsign 预制标志（圆/三角/倒三角/八角）。 */
-public class OcelotIconPickerScreen extends Screen {
+/** 道路标牌图案选择器：只显示与当前形状对应的 内置标志库 预制标志（圆/三角/倒三角/八角）。 */
+public class SignFlagPickerScreen extends Screen {
     private static final int COLS = 9, ROWS = 6, PER = COLS * ROWS;
     private final Screen parent;
     private final int shape;
@@ -25,7 +25,7 @@ public class OcelotIconPickerScreen extends Screen {
     }
     private final List<Btn> btns = new ArrayList<>();
 
-    public OcelotIconPickerScreen(Screen parent, int shape, IntConsumer onPick) {
+    public SignFlagPickerScreen(Screen parent, int shape, IntConsumer onPick) {
         super(Component.literal("标志图案"));
         this.parent = parent;
         this.shape = shape;
@@ -37,9 +37,9 @@ public class OcelotIconPickerScreen extends Screen {
     @Override
     protected void init() {
         list.clear();
-        OcelotSignLibrary.ensure();
-        for (int i = 0; i < OcelotSignLibrary.size(); i++) {
-            OcelotSignLibrary.Entry e = OcelotSignLibrary.at(i);
+        SignFlagLibrary.ensure();
+        for (int i = 0; i < SignFlagLibrary.size(); i++) {
+            SignFlagLibrary.Entry e = SignFlagLibrary.at(i);
             if (e != null && e.shape == shape) list.add(i);
         }
         btns.clear();
@@ -71,15 +71,15 @@ public class OcelotIconPickerScreen extends Screen {
             if (hover) hovered = gi;
             LupaiUi.rr(g, x, y, x + s, y + s, 7, hover ? LupaiUi.ELEV_HOVER : LupaiUi.CARD);
             if (hover) LupaiUi.outline(g, x, y, x + s, y + s, 7, LupaiUi.BLUE);
-            OcelotSignLibrary.Entry e = OcelotSignLibrary.at(gi);
-            ResourceLocation rl = OcelotSignLibrary.thumb(gi);
+            SignFlagLibrary.Entry e = SignFlagLibrary.at(gi);
+            ResourceLocation rl = SignFlagLibrary.thumb(gi);
             if (rl != null && e != null) {
                 float sc = Math.min((s - 8f) / Math.max(1, e.w), (s - 8f) / Math.max(1, e.h));
                 int dw = Math.max(1, Math.round(e.w * sc)), dh = Math.max(1, Math.round(e.h * sc));
                 g.blit(rl, x + (s - dw) / 2, y + (s - dh) / 2, dw, dh, 0f, 0f, e.w, e.h, e.w, e.h);
             }
         }
-        String tip = hovered >= 0 ? OcelotSignLibrary.label(hovered) : "把鼠标移到图案上看名称";
+        String tip = hovered >= 0 ? SignFlagLibrary.label(hovered) : "把鼠标移到图案上看名称";
         g.drawCenteredString(this.font, "§f" + tip, this.width / 2, this.height - 46, 0xFFFFFF);
         for (Btn b : btns) {
             boolean hov = LupaiUi.hit(mouseX, mouseY, b.x, b.y, b.w, b.h);

@@ -77,7 +77,7 @@ public class TrafficLightBlockEntity extends BlockEntity {
      * 路名默认自动从路口数据取，也能手动覆盖；方向块可以直接换成海报库里的图片。
      */
     public static final int SLOT_ROADNAME = 11;
-    /** 圆形标志（挂在灯杆槽位上，带背部竖杆 + 扣件）：图标下标取 OcelotSignLibrary 的圆形标志 */
+    /** 圆形标志（挂在灯杆槽位上，带背部竖杆 + 扣件）：图标下标取 SignFlagLibrary 的圆形标志 */
     public static final int SLOT_ROUND = 12;
 
     /** 红绿灯灯箱的高度（MTR eyecandy 原模型实测：Y 0 ~ 0.98） */
@@ -109,7 +109,7 @@ public class TrafficLightBlockEntity extends BlockEntity {
     private boolean horizontal = false;
     /** 每个挂载位的类型，长度 = armLength（0 空 / 1 红绿灯 / 2 标志） */
     private int[] slots = new int[0];
-    /** 每个槽位的圆形标志图标下标（OcelotSignLibrary 的圆形标志，-1=默认第一个） */
+    /** 每个槽位的圆形标志图标下标（SignFlagLibrary 的圆形标志，-1=默认第一个） */
     private int[] slotRoundIcon = new int[0];
 
     // ---- 灯杆路名牌（SLOT_ROADNAME）的内容

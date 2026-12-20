@@ -1627,9 +1627,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         float radius = armRadiusAt(i, len);
         // 先确定本槽图标（决定轮廓形状与高度）
         int icon = be.getSlotRoundIcon(i);
-        OcelotSignLibrary.Entry e = OcelotSignLibrary.at(icon);
+        SignFlagLibrary.Entry e = SignFlagLibrary.at(icon);
         int shape = e == null ? 0 : e.shape;
-        if (e == null) icon = OcelotSignLibrary.firstOfShape(0);
+        if (e == null) icon = SignFlagLibrary.firstOfShape(0);
         // 竖杆 + 扣件：与牌体背面同款金属材质（metal.png，自带 metal_n 法线 + metal_s PBR）
         VertexConsumer vcM = buf.getBuffer(cutout(PLATE_METAL_TEX));
         final float barHalfW = 0.050f;

@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * 道路标牌「图案」贴图（透明底，居中画一个图标库图标）与「形状 → 可选图案」过滤规则。
- * 形状本身由 OcelotPlateModels（Ocelotsign 的模型）提供。
+ * 形状由内置标志库的轮廓生成。
  */
 public final class RoadSignTextures {
     private static final Map<String, ResourceLocation> CACHE = new HashMap<>();

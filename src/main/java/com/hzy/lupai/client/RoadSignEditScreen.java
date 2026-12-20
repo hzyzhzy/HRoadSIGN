@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 /**
  * 道路标牌方块的路牌扳手编辑界面（参考小路牌界面的实时 3D 预览）：
  * 单面、没有正反面切换；上下两个槽位（槽 0 上、槽 1 下），每槽可选：
- * 形状（无牌 / 圆形 / 正三角 / 倒三角 / 菱形 / 矩形 / 八角形，形状参考 Ocelotsign）、
+ * 形状（无牌 / 圆形 / 正三角 / 倒三角 / 菱形 / 矩形 / 八角形，形状参考 内置标志库）、
  * 图案（复用图标库 69 个道路标志）、底色（蓝/黄/红/白/绿）。
  * 左侧 GUI 内直接把 ylupai2.obj 整根标牌模型 + 上下牌面实时画出来，改动立刻生效。
  */
@@ -67,8 +67,8 @@ public class RoadSignEditScreen extends Screen {
                 if (e == null) return;
                 e.setShape(slot, s);
                 // 换形状后：原来的图案若不属于这个形状，就换成该形状的默认预制标志
-                OcelotSignLibrary.Entry cur = OcelotSignLibrary.at(e.getIcon(slot));
-                if (cur == null || cur.shape != s) e.setIcon(slot, OcelotSignLibrary.firstOfShape(s));
+                SignFlagLibrary.Entry cur = SignFlagLibrary.at(e.getIcon(slot));
+                if (cur == null || cur.shape != s) e.setIcon(slot, SignFlagLibrary.firstOfShape(s));
                 send();
                 refreshLabels();
             }).bounds(panelX + col * (bw + 6), y + row * 23, bw, 20).build());
@@ -77,7 +77,7 @@ public class RoadSignEditScreen extends Screen {
         bIcon = addRenderableWidget(Button.builder(Component.literal("图案"), b -> {
             RoadSignBlockEntity e = be();
             if (e == null) return;
-            Minecraft.getInstance().setScreen(new OcelotIconPickerScreen(this, e.getShape(slot), idx -> {
+            Minecraft.getInstance().setScreen(new SignFlagPickerScreen(this, e.getShape(slot), idx -> {
                 RoadSignBlockEntity e2 = be();
                 if (e2 == null) return;
                 e2.setIcon(slot, idx);
@@ -120,7 +120,7 @@ public class RoadSignEditScreen extends Screen {
         if (bOn != null) bOn.setMessage(Component.literal("本槽显示：" + (e.isEnabled(slot) ? "开" : "关")));
         if (bIcon != null) {
             int ic = e.getIcon(slot);
-            String nm = ic >= 0 && OcelotSignLibrary.at(ic) != null ? OcelotSignLibrary.label(ic) : "默认";
+            String nm = ic >= 0 && SignFlagLibrary.at(ic) != null ? SignFlagLibrary.label(ic) : "默认";
             if (nm.length() > 14) nm = nm.substring(0, 13) + "…";
             bIcon.setMessage(Component.literal("图案：" + nm + " →"));
         }

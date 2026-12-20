@@ -81,7 +81,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             float cy = (y0 + y1) / 2f;
             int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
-            if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
+            if (icon < 0) icon = SignFlagLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
             RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z + 0.0005f, PLATE_HALF_W);
         }
         // 牌面背后的横杆：单独模型，按所选标志在该高度的宽度同步缩短
