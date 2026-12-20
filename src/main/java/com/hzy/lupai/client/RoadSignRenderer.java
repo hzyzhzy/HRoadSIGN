@@ -82,10 +82,8 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             quad(mv, mat, -PLATE_HALF_W, PLATE_HALF_W, y0, y1, PLATE_Z, light);
 
             // 2) 替换上 Ocelotsign 的形状模型（圆牌按颜色换模型；三角/倒三角/八角固定模型；矩形用蓝 middle）
-            String key = modelKey(be.getShape(slot), be.getColor(slot));
-            if (key != null) {
-                OcelotPlateModels.render(pose, buf, light, key, 0f, cy, PLATE_Z, OCELOT_SCALE);
-            }
+            // 圆润形状牌体（由 Ocelotsign 形状设计转成的平滑圆角轮廓 + 挤出厚度）
+            RoadSignShapes.renderPlate(pose, buf, light, be.getShape(slot), be.getColor(slot), cy, PLATE_Z, PLATE_HALF_W);
 
             // 3) 图案（图标库图标，透明底，居中在牌面前）
             int icon = be.getIcon(slot);
@@ -94,7 +92,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
                 if (itex != null) {
                     float hw = PLATE_HALF_W * 0.70f;
                     VertexConsumer iv = buf.getBuffer(RenderType.entityCutoutNoCull(itex));
-                    quad(iv, mat, -hw, hw, cy - hw, cy + hw, PLATE_Z + OCELOT_SCALE * 1.05f, light);
+                    quad(iv, mat, -hw, hw, cy - hw, cy + hw, PLATE_Z + 0.0625f + 0.002f, light);
                 }
             }
         }
