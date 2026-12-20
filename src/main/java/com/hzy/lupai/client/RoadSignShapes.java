@@ -182,7 +182,9 @@ public final class RoadSignShapes {
                     }
                 }
                 float zoom = 1f;
-                if (bestLen >= 3) {
+                String fname0 = SignFlagLibrary.at(icon).name;
+                boolean ownSign = fname0 != null && (fname0.startsWith("limit_") || fname0.startsWith("daobiao_") || fname0.startsWith("g_"));
+                if (bestLen >= 3 && !ownSign) {
                     double inner = 0.55 + bestLo * 0.02, outer = 0.55 + (bestLo + bestLen) * 0.02;
                     double mid = (inner + outer) / 2.0;
                     if (mid > 0.62 && mid < 0.985) zoom = (float) Math.max(1.0, Math.min(1.35, 1.015 / mid));
@@ -320,7 +322,7 @@ public final class RoadSignShapes {
         }
         if (rl == null || o == null) return;
         int n = o.length;
-        VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(rl));
+        VertexConsumer vc = buf.getBuffer(RenderType.entityTranslucentEmissive(rl));   // 牌面自发光：开光影时不被方向光/阴影压暗
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
         float zf = zFront + THICK, zb = zFront;
