@@ -322,7 +322,7 @@ public final class RoadSignShapes {
         }
         if (rl == null || o == null) return;
         int n = o.length;
-        VertexConsumer vc = buf.getBuffer(RenderType.entityTranslucentEmissive(rl));   // 牌面自发光：开光影时不被方向光/阴影压暗
+        VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(rl));
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
         float zf = zFront + THICK, zb = zFront;
