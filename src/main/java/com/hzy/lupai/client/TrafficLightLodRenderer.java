@@ -23,29 +23,33 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 红绿灯的远景粗模渲染器 —— 结构和 {@link SignLodRenderer} 完全一样。
- * <p>
- * 分工：
- * <ul>
- *   <li>视距以内（{@link SignRenderer#viewDistanceBlocks()}）：{@link TrafficLightRenderer} 画完整模型</li>
- *   <li>视距以外、voxy 的 LOD 半径以内：这里画几块盒子当粗模，避免「区块一卸载灯就消失」那一刀</li>
- *   <li>再远：交给 voxy 自己的地形 LOD</li>
- * </ul>
- * 为什么不能只在 {@code TrafficLightRenderer.render()} 里简化：区块卸载后方块实体对象就不存在了，
- * 渲染器根本不会被调用，所以必须有一份不依赖区块的索引（这里用 MAP + 维度字符串）。
+  * 红绿灯的远景粗模渲染器 —— 结构和 {@link SignLodRenderer} 完全一样。
+  * <p>
+  * 分工：
+  * <ul>
+  * <li>视距以内（{@link SignRenderer#viewDistanceBlocks()}）：{@link TrafficLightRenderer} 画完整模型</li>
+  * <li>视距以外、voxy 的 LOD 半径以内：这里画几块盒子当粗模，避免「区块一卸载灯就消失」那一刀</li>
+  * <li>再远：交给 voxy 自己的地形 LOD</li>
+  * </ul>
+  * 为什么不能只在 TrafficLightRenderer.render() 里简化：区块卸载后方块实体对象就不存在了，
+  * 渲染器根本不会被调用，所以必须有一份不依赖区块的索引（这里用 MAP + 维度字符串）。
  */
 @Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class TrafficLightLodRenderer {
+    private static final net.minecraft.resources.ResourceLocation POLE_BASE =
+            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_pole_base.png");
+    private static final net.minecraft.resources.ResourceLocation POLE_EMIT =
+            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_pole_emit.png");
 
     private TrafficLightLodRenderer() {
     }
 
     /**
-     * 索引项：位置、朝向、横杆长度、维度、槽位快照。
-     * <p>
-     * {@code slotMask} 每格占 8 位（{@code kind} 最大 10，8 位绰绰有余），最多记 8 格。
-     * 必须记它：横杆长度只是「有几格」，真正挂了灯的是槽位；
-     * 只按长度画灯箱的话，空横杆在远处看着有灯、凑近却是光杆，就成了幽灵。
+      * 索引项：位置、朝向、横杆长度、维度、槽位快照。
+      * <p>
+      * slotMask 每格占 8 位（kind 最大 10，8 位绰绰有余），最多记 8 格。
+      * 必须记它：横杆长度只是「有几格」，真正挂了灯的是槽位；
+      * 只按长度画灯箱的话，空横杆在远处看着有灯、凑近却是光杆，就成了幽灵。
      */
     public record Entry(int x, int y, int z, int facing, int len, String dim, long slotMask) {
         public BlockPos pos() {
@@ -142,10 +146,9 @@ public final class TrafficLightLodRenderer {
 
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
         PoseStack pose = event.getPoseStack();
-        // ⚠ 这个 PoseStack 只含相机旋转、不含平移，必须自己减一次相机位置
+        // 这个 PoseStack 只含相机旋转、不含平移，必须自己减一次相机位置
         pose.pushPose();
         pose.translate(-camPos.x, -camPos.y, -camPos.z);
-        VertexConsumer vc = buf.getBuffer(RenderType.debugQuads());
 
         int drawn = 0;
         String curDim = mc.level.dimension().location().toString();
@@ -161,31 +164,15 @@ public final class TrafficLightLodRenderer {
             pose.pushPose();
             pose.translate(e.x() + 0.5, e.y(), e.z() + 0.5);
             pose.mulPose(Axis.YP.rotationDegrees(180f - e.facing() * 90f));
-            Matrix4f m = pose.last().pose();
-
-            // 主杆：八角柱（半径 0.42），从 -1.5 到 8.9（尺寸取自 pole.obj 实测包围盒）
-            box(m, vc, -0.42f, -1.5f, -0.42f, 0.42f, 8.9f, 0.42f, 96, 100, 108, 255);
-            // 横杆：从 +0.58 到 -(len+1.31)，中心高度 8.5
             float xEnd = -(e.len() + 1.31f);
-            box(m, vc, xEnd, 8.5f - 0.20f, -0.20f, 0.58f, 8.5f + 0.20f, 0.20f,
-                    96, 100, 108, 255);
-            // 灯箱：只画真挂了灯的那几格 —— 和完整模型保持一致，
-            // 否则空横杆在远处看着有灯、走近却是光杆（"幽灵"）。
+            float ocx = (0.58f + xEnd) * 0.5f;
+            float ohx = (0.58f - xEnd) * 0.5f;
+            int light = net.minecraft.client.renderer.LightTexture.pack(0,
+                    Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
             int[] rgb = signalRgb(gameTime, e.x() + 0.5, e.z() + 0.5,
                     e.facing() == 0 || e.facing() == 2);
-            for (int i = 0; i < e.len(); i++) {
-                int kind = e.slotKind(i);
-                if (kind == 0) continue;
-                float cx = -(1.5f + i);
-                // ⚠ 灯箱<b>外壳是黑的</b>，信号色只出现在正面那一小块灯面上。
-                //   以前整个箱子都刷成信号色（红灯时整块红），远处看就像一排红盒子 ——
-                //   真实灯箱是深色外壳 + 一点亮着的灯面。
-                box(m, vc, cx - 0.35f, 8.5f - 0.55f, 0.20f, cx + 0.35f, 8.5f + 0.55f, 0.75f,
-                        26, 28, 31, 255);
-                // 灯面：稍微凸出一点，避免和外壳共面闪烁
-                box(m, vc, cx - 0.22f, 8.5f - 0.22f, 0.75f, cx + 0.22f, 8.5f + 0.22f, 0.79f,
-                        rgb[0], rgb[1], rgb[2], 255);
-            }
+            OctaLod.drawBase(buf, pose, POLE_BASE, ocx, 3.7f, ohx, 5.2f, 0.8f, light);
+            OctaLod.drawEmit(buf, pose, POLE_EMIT, ocx, 3.7f, ohx, 5.2f, 0.8f, rgb[0], rgb[1], rgb[2]);
             pose.popPose();
             if (++drawn > MAX_DRAW) break;
         }
@@ -194,9 +181,9 @@ public final class TrafficLightLodRenderer {
     }
 
     /**
-     * 这一方向当前该亮的颜色，和 {@code TrafficLightBlockEntity.activeColorFor} 同一套四相位。
-     * <p>
-     * 粗模不区分左转/直行（远景看不出车道），一律按直行相位上色。
+      * 这一方向当前该亮的颜色，和 TrafficLightBlockEntity.activeColorFor 同一套四相位。
+      * <p>
+      * 粗模不区分左转/直行（远景看不出车道），一律按直行相位上色。
      */
     private static int[] signalRgb(long gameTime, double x, double z, boolean northSouth) {
         // 装了黑山车流就跟随它的放行相位，保证远景粗模和实际车流一致
@@ -226,8 +213,8 @@ public final class TrafficLightLodRenderer {
     }
 
     /**
-     * 一个盒子。六个面给不同亮度（顶亮、侧中、底暗），远处才有立体感，
-     * 不然几百格外看就是一坨纯色片。
+      * 一个盒子。六个面给不同亮度（顶亮、侧中、底暗），远处才有立体感，
+      * 不然几百格外看就是一坨纯色片。
      */
     private static void box(Matrix4f m, VertexConsumer vc,
                             float x0, float y0, float z0, float x1, float y1, float z1,

@@ -14,18 +14,20 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * 远景路牌渲染（走 {@code afterEntities}，绕开方块实体的视距检查）。
- * <p>
- * <b>为什么需要它</b>：{@code BlockEntityRenderer} 只在已加载区块里、且在
- * {@code getViewDistance()} 之内才会被调用；超出视距后区块一卸载，牌子就整个没了。
- * {@link RenderLevelStageEvent} 的 AFTER_ENTITIES 阶段不受那个限制 —— 只要我还记得
- * 这块牌在哪（{@link SignLodIndex}），就能在这里继续画一个极简低模。
- * <p>
- * 画的东西：牌面薄板 + 立柱，顶点色、无贴图，一个牌子 12 个面。
+  * 远景路牌渲染（走 afterEntities，绕开方块实体的视距检查）。
+  * <p>
+  * 为什么需要它：BlockEntityRenderer 只在已加载区块里、且在
+  * getViewDistance() 之内才会被调用；超出视距后区块一卸载，牌子就整个没了。
+  * {@link RenderLevelStageEvent} 的 AFTER_ENTITIES 阶段不受那个限制 —— 只要我还记得
+  * 这块牌在哪（{@link SignLodIndex}），就能在这里继续画一个极简低模。
+  * <p>
+  * 画的东西：牌面薄板 + 立柱，顶点色、无贴图，一个牌子 12 个面。
  */
 @Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SignLodRenderer {
+    private static final net.minecraft.resources.ResourceLocation BIG_BASE =
+            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_big_base.png");
 
     private SignLodRenderer() {
     }
@@ -76,8 +78,8 @@ public final class SignLodRenderer {
         if (cam == null) return;
         var camPos = cam.getPosition();
 
-        // ⚠ 视距口径必须和 SignRenderer 一致：用玩家设置值 renderDistance()，
-        //   不要 getEffectiveRenderDistance() —— 后者会被 Embeddium/光影砍掉一半。
+        // 视距口径必须和 SignRenderer 一致：用玩家设置值 renderDistance()，
+        // 不要 getEffectiveRenderDistance() —— 后者会被 Embeddium/光影砍掉一半。
         double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
         // 上限跟随 voxy / DH 的 LOD 半径（没装就是视距×6）
         double lod = 0.0;
@@ -94,9 +96,9 @@ public final class SignLodRenderer {
         } catch (Throwable ignored) {
         }
         // 起点 = 视距边缘，不是 512：
-        //   区块一卸载，方块实体对象就不存在了，SignRenderer 的 getViewDistance()=512 只是上限，
-        //   实际画不到视距以外去。
-        //   所以粗模从「视距」这个断点起接管，正好补上「区块卸载 → 牌子消失」那一刀。
+        // 区块一卸载，方块实体对象就不存在了，SignRenderer 的 getViewDistance()=512 只是上限，
+        // 实际画不到视距以外去。
+        // 所以粗模从「视距」这个断点起接管，正好补上「区块卸载 → 牌子消失」那一刀。
         double from = vd;
         double to = Math.max(Math.max(vd * 6.0, 512.0), lod * 0.95);
 
@@ -105,17 +107,16 @@ public final class SignLodRenderer {
         // 1.20.1 的 RenderLevelStageEvent 不提供 BufferSource，用渲染器自己那份
         MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
         PoseStack pose = event.getPoseStack();
-        // ⚠ 关键：这个 PoseStack 只含相机旋转，**不含相机平移**
-        //   （反汇编 LevelRenderer.renderLevel：从方法入口到 AFTER_ENTITIES 分发之间
-        //    对传入的 PoseStack 没有任何 translate，第一个 translate 在 offset 1354，
-        //    已经属于后面画云的独立 pushPose 块）。
-        //   所以必须自己减一次相机位置，下面才能直接用世界绝对坐标 ——
-        //   之前没减，顶点落在相机旋转空间里几百上千格外，画了但整块飞出视锥。
+        // 关键：这个 PoseStack 只含相机旋转，不含相机平移
+        // （反汇编 LevelRenderer.renderLevel：从方法入口到 AFTER_ENTITIES 分发之间
+        // 对传入的 PoseStack 没有任何 translate，第一个 translate 在 offset 1354，
+        // 已经属于后面画云的独立 pushPose 块）。
+        // 所以必须自己减一次相机位置，下面才能直接用世界绝对坐标 ——
+        // 之前没减，顶点落在相机旋转空间里几百上千格外，画了但整块飞出视锥。
         pose.pushPose();
         pose.translate(-camPos.x, -camPos.y, -camPos.z);
         // debugQuads = QUADS 模式、NO_CULL；debugFilledBox 是 TRIANGLE_STRIP，
         // 每个四边形 4 个顶点会被配成 (0,1,2)+(2,1,3)，第二个三角形绕序是反的
-        VertexConsumer vc = buf.getBuffer(RenderType.debugQuads());
 
         int drawn = 0;
         String curDim = mc.level.dimension().location().toString();
@@ -133,17 +134,10 @@ public final class SignLodRenderer {
             pose.pushPose();
             pose.translate(e.x() + 0.5, e.y(), e.z() + 0.5);
             pose.mulPose(Axis.YP.rotationDegrees(180f - e.facing() * 90f));
-            org.joml.Matrix4f m = pose.last().pose();
-
-            // 尺寸<b>完全按 big.obj 实测</b>（逐顶点统计，不是估的）：
-            //   全部顶点 Y 取值只有两簇：-1.5 ~ -0.08 和 6.5 ~ 10.54
-            //     → 中间 Y 0 ~ 6.5 <b>一个顶点都没有</b>，模型本来就没有立柱
-            //       （eyecandies 风格：牌面靠别的杆件挂着，底座是独立支撑块）
-            //   底座主体 Y -1.5 ~ -0.5（精确 XZ ±0.4232；上方 -0.43~-0.08 是几片小装饰，
-            //   粗模不必画），牌面 Y 6.5 ~ 10.54（X -6.75~0.58，Z ±0.32）
-            box(m, vc, -6.75f, 6.5f, -0.32f, 0.58f, 10.54f, 0.32f,
-                    27, 78, 169, 255, 138, 141, 146);
-            box(m, vc, -0.4232f, -1.5f, -0.4232f, 0.4232f, -0.5f, 0.4232f, 150, 152, 158, 255);
+            int light = net.minecraft.client.renderer.LightTexture.pack(0,
+                    Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
+            // 八面体 impostor：包围盒中心/半轴取自 big.obj（含底座），贴图为 8 方向正交投影
+            OctaLod.drawBase(buf, pose, BIG_BASE, -3.085f, 4.52f, 3.665f, 6.02f, 0.4232f, light);
             pose.popPose();
             if (++drawn > 2000) break;    // 兜底上限
         }
@@ -171,12 +165,12 @@ public final class SignLodRenderer {
     private static int lastEff = -1;
 
     /**
-     * 视距一变就打一行。
-     * <p>
-     * 判据：{@code effective} 才是 {@code LevelRenderer} 真正用来决定渲染半径的值
-     * （{@code viewArea} 的半径、{@code visibleSections} 的范围都由它算）。
-     * 如果 {@code effective < renderDistance}，那么「实体只到区块一半」就不再是实体渲染器的问题，
-     * 而是区块半径本身被夹小了。
+      * 视距一变就打一行。
+      * <p>
+      * 判据：effective 才是 LevelRenderer 真正用来决定渲染半径的值
+      * （viewArea 的半径、visibleSections 的范围都由它算）。
+      * 如果 effective < renderDistance，那么「实体只到区块一半」就不再是实体渲染器的问题，
+      * 而是区块半径本身被夹小了。
      */
     private static void diagDistance(Minecraft mc) {
         int rd = mc.options.renderDistance().get();
@@ -204,10 +198,10 @@ public final class SignLodRenderer {
     }
 
     /**
-     * 带「背面色」的盒子：-Z 那一面用 {@code br/bg/bb}。
-     * <p>
-     * 路牌粗模用它把<b>背面画成灰背板</b>—— 真实路牌背面是铝板/灰背板，
-     * 正反都刷成蓝色一眼就假。
+      * 带「背面色」的盒子：-Z 那一面用 br/bg/bb。
+      * <p>
+      * 路牌粗模用它把背面画成灰背板—— 真实路牌背面是铝板/灰背板，
+      * 正反都刷成蓝色一眼就假。
      */
     private static void box(org.joml.Matrix4f m, VertexConsumer vc,
                             float x0, float y0, float z0, float x1, float y1, float z1,
