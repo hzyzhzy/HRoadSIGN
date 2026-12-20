@@ -1,18 +1,13 @@
 # -*- coding: utf-8 -*-
-"""八面体 LOD impostor 投影烘焙工具（离线，纯 Python + PIL）。
-输出到 src/main/resources/assets/lupai/textures/lod/：
+"""八面体 LOD impostor 投影烘焙（离线，纯 Python+PIL）。
+每方向的正交投影按各自 bbox 紧贴缩放填满 128x128 格（留 4% 边距），输出 4 列×2 行 atlas（512×256 RGBA 透明底）：
   lod_big_base.png / lod_big_emit.png / lod_pole_base.png / lod_pole_emit.png
-每张 = 4 列 × 2 行的 64×64 格 atlas，格 idx = (sx>0?1:0)|(sy>0?2:0)|(sz>0?4:0)，
-方向 n=(sx,sy,sz)/√3（八面体的 8 个对角方向）。
-与 Java 侧 OctaLod 共用的约定：
-  视平面基：up=(0,1,0)，若 |n·up|>0.99 则 up=(0,0,1)；u=normalize(cross(up,n))；v=cross(n,u)。
-  投影归一化：R = sqrt(hx^2+hy^2+hz^2)（八面体半轴），
-    u01 = 0.5 + dot(P-C,u)/(2R)，v01 = 0.5 - dot(P-C,v)/(2R)，像素 = (u01*64, v01*64)。
-  Java 顶点 UV 用视差校正(面内点沿视线投到包围球面再投影)；本工具输出的是正交投影贴图(128×128 格)。
-  大牌实例原点 = 方块 (x+0.5, y, z+0.5)，模型局部坐标与 big.obj 一致；包围盒
-    cx=-3.085 cy=4.52 hx=3.665 hy=6.02 hz=0.4232（含底座）。
-  灯杆（len=3 通用组合）：cx=(0.58+xEnd)/2 xEnd=-(3+1.31)，cy=3.7 hy=5.2 hz=0.8，
-    杆 ±0.42 x -1.5..8.9；横杆 x xEnd..0.58 y 8.3..8.7 z ±0.2；灯箱壳 3 个；灯珠 3 个/箱在 z=0.79。
+格序 idx = (sx>0?1:0)|(sy>0?2:0)|(sz>0?4:0)，方向 n=(sx,sy,sz)/√3。
+视平面基（与 Java OctaLod 只用于确定“哪个方向”一致）：up=(0,1,0)，|n.y|>0.99 时 (0,0,1)；
+  u=normalize(cross(up,n))；v=cross(n,u)。投影坐标 U=dot(X-C,u)、V=dot(X-C,v)；每方向按自己的 min/max 归一化到格内 [margin,1-margin]。
+Java 侧 OctaLod 把每个可见三角面直接铺上该方向整格图（三角内 UV=(0,1),(1,1),(0.5,0)），不做视差、不选格。
+模型：大牌 = models/sign/big.obj（蓝牌 + 灰杆/底座）；灯杆 = len=3 通用组合（手绘几何）：
+  杆 ±0.42, y -1.5..8.9；横杆 x xEnd..0.58, y 8.3..8.7, z ±0.2；3 个灯箱壳；灯珠 3 个/箱在 z=0.79（emit）。
 """
 import os, math
 import numpy as np
@@ -22,15 +17,13 @@ P = r'C:\Users\hzy\mcstudio\HZY Road Signs'
 OUT = os.path.join(P, r'src\main\resources\assets\lupai\textures\lod')
 os.makedirs(OUT, exist_ok=True)
 S = 128
+MARGIN = 0.04
 
 
 def dir_list():
     out = []
     for idx in range(8):
-        sx = 1 if (idx & 1) else -1
-        sy = 1 if (idx & 2) else -1
-        sz = 1 if (idx & 4) else -1
-        out.append((sx, sy, sz))
+        out.append((1 if (idx & 1) else -1, 1 if (idx & 2) else -1, 1 if (idx & 4) else -1))
     return out
 
 
@@ -69,28 +62,43 @@ def obj_faces(path):
     return np.array(vs, float), fs
 
 
+def mapper(UV, S):
+    """UV: list of (U,V) → 返回把 (U,V) 映射到格内像素的闭包（保留 4% 边距，V 向上→像素 y 向下）。"""
+    U = UV[:, 0]; V = UV[:, 1]
+    minU, maxU, minV, maxV = U.min(), U.max(), V.min(), V.max()
+    du = max(1e-6, maxU - minU); dv = max(1e-6, maxV - minV)
+    span = (1.0 - 2 * MARGIN) * S
+    def f(u, v):
+        px = MARGIN * S + (u - minU) / du * span
+        py = MARGIN * S + (1.0 - (v - minV) / dv) * span
+        return (float(px), float(py))
+    return f
+
+
 def bake_big():
-    cx, cy, hx, hy, hz = -3.085, 4.52, 3.665, 6.02, 0.4232
-    R = math.sqrt(hx * hx + hy * hy + hz * hz)
+    cx, cy = -3.085, 4.52
     vs, fs = obj_faces(os.path.join(P, r'src\main\resources\assets\lupai\models\sign\big.obj'))
     d = np.array([cx, cy, 0.0])
     baseA = Image.new('RGBA', (S * 4, S * 2), (0, 0, 0, 0))
     emitA = Image.new('RGBA', (S * 4, S * 2), (0, 0, 0, 0))
     for idx, (sx, sy, sz) in enumerate(dir_list()):
         n, u, v = basis(sx, sy, sz)
+        rel = vs - d
+        UV = np.stack([rel @ u, rel @ v], axis=1)
+        mp = mapper(UV, S)
         tri = []
         for (a, b, c) in fs:
-            pa, pb, pc = vs[a] - d, vs[b] - d, vs[c] - d
+            pa, pb, pc = rel[a], rel[b], rel[c]
             fn = np.cross(pb - pa, pc - pa); ln = np.linalg.norm(fn)
             if ln < 1e-9: continue
             fn /= ln
             ctr = (pa + pb + pc) / 3.0
-            depth = float(np.dot(ctr, n))
-            pts = [((0.5 + float(np.dot(q, u)) / (2 * R)) * S, (0.5 - float(np.dot(q, v)) / (2 * R)) * S) for q in (pa, pb, pc)]
+            depth = float(ctr @ n)
+            pts = [mp(float(q @ u), float(q @ v)) for q in (pa, pb, pc)]
             wy = float(ctr[1] + d[1])
             col = (40, 96, 190) if wy > 1.0 else (142, 145, 152)
-            lum = 0.50 + 0.50 * abs(float(np.dot(fn, n)))
-            if float(np.dot(fn, n)) < 0: lum *= 0.62
+            lum = 0.55 + 0.45 * abs(float(fn @ n))
+            if float(fn @ n) < 0: lum *= 0.65
             colr = tuple(int(max(0, min(255, cc * lum))) for cc in col) + (255,)
             tri.append((depth, pts, colr))
         tri.sort(key=lambda t: t[0])
@@ -103,58 +111,51 @@ def bake_big():
 def bake_pole():
     length = 3
     xEnd = -(length + 1.31)
-    cx = (0.58 + xEnd) / 2.0; hx = (0.58 - xEnd) / 2.0
-    cy = (8.9 - 1.5) / 2.0; hy = (8.9 + 1.5) / 2.0; hz = 0.8
-    R = math.sqrt(hx * hx + hy * hy + hz * hz)
+    cx = (0.58 + xEnd) / 2.0; cy = (8.9 - 1.5) / 2.0
     d = np.array([cx, cy, 0.0])
     boxes = [(-0.42, 0.42, -1.5, 8.9, -0.42, 0.42, (150, 152, 158)),
              (xEnd, 0.58, 8.3, 8.7, -0.2, 0.2, (150, 152, 158))]
     for i in range(length):
         ccx = -(1.5 + i)
         boxes.append((ccx - 0.35, ccx + 0.35, 7.95, 9.05, 0.2, 0.75, (54, 58, 68)))
+    allcorners = np.array([(x, y, z) for (x0, x1, y0, y1, z0, z1, _) in boxes
+                           for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]) - d
     baseA = Image.new('RGBA', (S * 4, S * 2), (0, 0, 0, 0))
     emitA = Image.new('RGBA', (S * 4, S * 2), (0, 0, 0, 0))
     for idx, (sx, sy, sz) in enumerate(dir_list()):
         n, u, v = basis(sx, sy, sz)
+        UV = np.stack([allcorners @ u, allcorners @ v], axis=1)
+        mp = mapper(UV, S)
         items = []
         for (x0, x1, y0, y1, z0, z1, col) in boxes:
             corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
-            pts2 = [((0.5 + float(np.dot(np.array(c) - d, u)) / (2 * R)) * S,
-                     (0.5 - float(np.dot(np.array(c) - d, v)) / (2 * R)) * S) for c in corners]
-            hull = convex_hull(pts2)
-            ctr = np.array([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2])
-            depth = float(np.dot(ctr - d, n))
-            items.append((depth, hull, col))
+            hull = convex_hull([mp(float((np.array(c) - d) @ u), float((np.array(c) - d) @ v)) for c in corners])
+            ctr = np.array([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]) - d
+            items.append((float(ctr @ n), hull, col))
         items.sort(key=lambda t: t[0])
         im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); dr = ImageDraw.Draw(im)
-        for depth, hull, col in items:
-            dr.polygon(hull, fill=col + (255,))
+        for depth, hull, col in items: dr.polygon(hull, fill=col + (255,))
         baseA.paste(im, ((idx % 4) * S, (idx // 4) * S))
-        # emit：灯珠（只在能看见灯箱正面的方向 sz>0 时画）
-        if sz > 0:
+        if sz > 0:   # 灯珠只在能看见灯箱正面的方向
             im2 = Image.new('RGBA', (S, S), (0, 0, 0, 0)); dr2 = ImageDraw.Draw(im2)
             for i in range(length):
                 ccx = -(1.5 + i)
                 for yy in (8.5 + 0.45, 8.5, 8.5 - 0.45):
                     q = np.array([ccx, yy, 0.79]) - d
-                    px = (0.5 + float(np.dot(q, u)) / (2 * R)) * S
-                    py = (0.5 - float(np.dot(q, v)) / (2 * R)) * S
-                    rad = max(1.2, 0.14 * S / (2 * R))
+                    px, py = mp(float(q @ u), float(q @ v))
+                    rad = max(2.0, 0.14 * S / 2.6)
                     dr2.ellipse([px - rad, py - rad, px + rad, py + rad], fill=(255, 246, 220, 255))
-            emitA.paste(im2, ((idx % 6) * S, (idx // 4) * S) if False else ((idx % 4) * S, (idx // 4) * S))
+            emitA.paste(im2, ((idx % 4) * S, (idx // 4) * S))
     return baseA, emitA
 
 
 if __name__ == '__main__':
-    bb, be = bake_big()
-    bb.save(os.path.join(OUT, 'lod_big_base.png')); be.save(os.path.join(OUT, 'lod_big_emit.png'))
-    pb, pe = bake_pole()
-    pb.save(os.path.join(OUT, 'lod_pole_base.png')); pe.save(os.path.join(OUT, 'lod_pole_emit.png'))
-    print('saved 4 atlases to', OUT)
-    # 预览：2×2 排列（每个 atlas 放大 2 倍）
+    bb, be = bake_big(); bb.save(os.path.join(OUT, 'lod_big_base.png')); be.save(os.path.join(OUT, 'lod_big_emit.png'))
+    pb, pe = bake_pole(); pb.save(os.path.join(OUT, 'lod_pole_base.png')); pe.save(os.path.join(OUT, 'lod_pole_emit.png'))
+    print('saved 4 atlases', S, 'px cells ->', OUT)
     prev = Image.new('RGB', (2 * 512 + 12, 2 * 256 + 12), (60, 64, 72))
     for i, im in enumerate((bb, be, pb, pe)):
         im2 = im.resize((512, 256), Image.NEAREST)
         prev.paste(im2, ((i % 2) * 512 + 4, (i // 2) * 256 + 4), im2)
     prev.save(r'E:\Desktop\lod投影预览2.png')
-    print('preview saved')
+    print('preview -> lod投影预览2.png')
