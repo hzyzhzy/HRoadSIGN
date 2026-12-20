@@ -27,21 +27,21 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 高速公路信息屏渲染器。
- * <p>
- * 主杆为新模型 {@code sign/info_pole.obj}（只有地面固定底座复用旧 pole.obj），
- * 用和横杆完全相同的顶点路径 + {@code metal.png}（自带 metal_n / metal_s 的 PBR + 法线）。
- * 另一端的主杆随横杆长度一起移动（双主杆龙门架）。
- * 横杆沿用灯杆的锥形与离地高度 Y=8.5。
+  * 高速公路信息屏渲染器。
+  * <p>
+  * 主杆为新模型 sign/info_pole.obj（只有地面固定底座复用旧 pole.obj），
+  * 用和横杆完全相同的顶点路径 + metal.png（自带 metal_n / metal_s 的 PBR + 法线）。
+  * 另一端的主杆随横杆长度一起移动（双主杆龙门架）。
+  * 横杆沿用灯杆的锥形与离地高度 Y=8.5。
  */
 public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInfoScreenBlockEntity> {
 
     /** 大牌的杆贴图（自带 metal_n / metal_s 的 PBR + 法线） */
     private static final ResourceLocation METAL_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
-    /** 杆件用平法线金属（metal_pole_n 为 128,128,255 正向） */
+    /** 竖杆/旧主杆：与 SignRenderer 大牌竖杆同款 metal.png（metal_n 法线 + metal_s PBR） */
     private static final ResourceLocation METAL_POLE_TEX =
-            new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_pole.png");
+            new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
     /** 屏幕外壳暗色 */
     private static final ResourceLocation DARK_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/traffic_dark.png");
@@ -178,7 +178,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         }
     }
 
-    // ------------------------------------------------------------------ 屏幕几何
+    // 屏幕几何
 
     /** 屏幕矩形的模型坐标：{x0, x1, y0, y1}（横杆上方，长度随横杆变化） */
     private static float[] screenRect(int len) {
@@ -192,7 +192,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         return new float[]{x0, x1, y0, y1};
     }
 
-    // ------------------------------------------------------------------ 主渲染
+    // 主渲染
 
     @Override
     public void render(HighwayInfoScreenBlockEntity be, float partialTick, PoseStack pose,
@@ -234,9 +234,9 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     }
 
     /**
-     * 静态部件（BAKED 的全部元素：屏幕外壳/横杆/主杆/桁架/扶手等）的构建；
-     * 逐顶点路径传 {@code tex -> buf.getBuffer(cutout(tex))}，VBO 烘焙路径传 BufferBuilder 包装。
-     * pose 已 translate(0.5,0,0.5) 并绕 Y 旋转到牌面朝向（与 render 内一致）。
+      * 静态部件（BAKED 的全部元素：屏幕外壳/横杆/主杆/桁架/扶手等）的构建；
+      * 逐顶点路径传 tex -> buf.getBuffer(cutout(tex))，VBO 烘焙路径传 BufferBuilder 包装。
+      * pose 已 translate(0.5,0,0.5) 并绕 Y 旋转到牌面朝向（与 render 内一致）。
      */
     public static void buildStatic(HighwayInfoScreenBlockEntity be, PoseStack pose, int light,
                                    java.util.function.Function<ResourceLocation, VertexConsumer> vcOf) {
@@ -268,7 +268,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
             }
 
             if (longer) {
-                // ---- 加长：不拉伸，中间复制增加一截 ----
+                // 加长：不拉伸，中间复制增加一截
                 if (nm.startsWith("pole_far") || nm.equals("brace_far")
                         || (nm.startsWith("collar_near") && cx < -5f)) {  // 远端主杆一组：跟着往外走
                     drawElem(p, vcOf, e, -dx, 1f, light);
@@ -301,7 +301,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
                 continue;
             }
 
-            // ---- 长度 <= 9：保持原样（等比收缩） ----
+            // 长度 <= 9：保持原样（等比收缩）
             boolean far = nm.startsWith("pole_far");
             boolean nearStatic = nm.startsWith("pole_near") || nm.startsWith("collar_near")
                     || nm.startsWith("brace_far");
@@ -312,7 +312,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
 
     }
 
-    // ------------------------------------------------------------------ 用户 bbmodel 资源
+    // 用户 bbmodel 资源
 
     private static final class BakedElem {
         String name;
@@ -497,7 +497,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         }
     }
 
-    // ------------------------------------------------------------------ LED 点阵绘制 + 动画
+    // LED 点阵绘制 + 动画
 
     private static void drawLedFace(HighwayInfoScreenBlockEntity be, PoseStack pose, MultiBufferSource buf,
                                     float x0, float x1, float y0, float y1, float zf, float partialTick) {
@@ -596,7 +596,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         vtxC(p, vc, x0, y1, 0f, u0, v0, r, g, b, 1f, 0f, 0f, 1f, LightTexture.FULL_BRIGHT);
     }
 
-    // ------------------------------------------------------------------ LED 点阵贴图
+    // LED 点阵贴图
 
     private static ResourceLocation ledTexture(String text, int colorCode, float aspect) {
         if (text == null) text = "";
@@ -685,7 +685,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         return loc;
     }
 
-    // ------------------------------------------------------------------ 几何辅助
+    // 几何辅助
 
     private static RenderType cutout(ResourceLocation tex) {
         return CUTOUT.computeIfAbsent(tex, RenderType::entityCutoutNoCull);

@@ -29,19 +29,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 龙门架渲染器：几何来自桌面 龙门架.bbmodel 转换的 gantry.json（metal.png）。
- *
- * 横梁上的标牌全部照现有路牌设计：
- *  - 违法抓拍牌：完全照 TrafficLightRenderer.drawSignPlate（灯箱一半高度 1.127 格、宽 0.898、竖杆 + 圆形套箍 + 贴图面）
- *  - 海报牌：独立 OBJ 牌体（tools/gen_gantry_plate_models.py 从 big.obj 的牌板 6 面按 6×4 / 5×4 / 4×4 / 3.5×3.5 / 7×4 生成，
- *    牌面高 4 格、挂高中心 8.5 与横杆同轴），贴图走 SignDataProvider.posterTextureFor（同一套画布与图库）
- *  - 出口编号小牌：SignRenderer.renderExitSide 同款（exit_badge.obj + exit_rib.obj + exitBadgeTextureFor 的 B 型字体贴图，
- *    宽 = 牌宽 × 0.378，高 = 宽 ÷ 2，立在牌顶，右上 / 左上）
- * 挂法同灯杆：竖杆贴在横杆 +Z 面 → 圆形扣件套在横杆上 → 牌贴在竖杆外侧（背面让开扣件）。
+  * 龙门架渲染器：几何来自桌面 龙门架.bbmodel 转换的 gantry.json（metal.png）。
+  *
+  * 横梁上的标牌全部照现有路牌设计：
+  * - 违法抓拍牌：完全照 TrafficLightRenderer.drawSignPlate（灯箱一半高度 1.127 格、宽 0.898、竖杆 + 圆形套箍 + 贴图面）
+  * - 海报牌：独立 OBJ 牌体（tools/gen_gantry_plate_models.py 从 big.obj 的牌板 6 面按 6×4 / 5×4 / 4×4 / 3.5×3.5 / 7×4 生成，
+  * 牌面高 4 格、挂高中心 8.5 与横杆同轴），贴图走 SignDataProvider.posterTextureFor（同一套画布与图库）
+  * - 出口编号小牌：SignRenderer.renderExitSide 同款（exit_badge.obj + exit_rib.obj + exitBadgeTextureFor 的 B 型字体贴图，
+  * 宽 = 牌宽 × 0.378，高 = 宽 ÷ 2，立在牌顶，右上 / 左上）
+  * 挂法同灯杆：竖杆贴在横杆 +Z 面 → 圆形扣件套在横杆上 → 牌贴在竖杆外侧（背面让开扣件）。
  */
 public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
 
-    private static final ResourceLocation METAL = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_pole.png");
+    private static final ResourceLocation METAL = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
     /** 牌面类（抓拍牌、牌体金属边、出口小牌/竖杆延伸）：带回 metal_n/metal_s 的金属贴图（法线细节恢复） */
     private static final ResourceLocation METAL_PLATE = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
     private static final ResourceLocation CAPTURE = new ResourceLocation(Lupai.MOD_ID, "textures/sign/violation_capture.png");
@@ -124,10 +124,10 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 int n = vj.size() / 3;
                 float[] p = new float[n * 3];
                 for (int i = 0; i < n * 3; i++) p[i] = vj.get(i).getAsFloat();
-                // ⚠ bbmodel 的 mesh 面绕序不统一（实测 collar/斜撑多数面反向），而且 truss_vertical /
-                //   truss_diagonal / collar 这些元素其实是「多根杆/环合并成的同一个 mesh」（按 bbox 质心翻面
-                //   会把靠内的杆翻错 → 亮度一条亮一条暗的横线）。这里先按共享顶点把面分成连通分量
-                //   （每根杆 / 每个环各自一份），再对每个分量用自己的质心判「朝外」。
+                // bbmodel 的 mesh 面绕序不统一（实测 collar/斜撑多数面反向），而且 truss_vertical /
+                // truss_diagonal / collar 这些元素其实是「多根杆/环合并成的同一个 mesh」（按 bbox 质心翻面
+                // 会把靠内的杆翻错 → 亮度一条亮一条暗的横线）。这里先按共享顶点把面分成连通分量
+                // （每根杆 / 每个环各自一份），再对每个分量用自己的质心判「朝外」。
                 int nf = fj.size();
                 int[][] fidx = new int[nf][4];
                 for (int fi = 0; fi < nf; fi++) {
@@ -275,7 +275,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 .uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
     }
 
-    // ---------------- 抓拍牌盒体/竖杆/扣件辅助（照 TrafficLightRenderer） ----------------
+    // 抓拍牌盒体/竖杆/扣件辅助（照 TrafficLightRenderer）
 
     private static void quadLit(PoseStack.Pose p, VertexConsumer vc,
                                 float ax, float ay, float az, float bx, float by, float bz,
@@ -360,8 +360,8 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     }
 
     /**
-     * 海报牌挂件：竖杆数量照原海报牌（gen_sign_models 的 N=max(2,round(W))，从左沿+0.5 到右沿-0.5 等距），
-     * 每根竖杆在上横杆（8.5）和下横杆（7.15）处各有一个扣件。
+      * 海报牌挂件：竖杆数量照原海报牌（gen_sign_models 的 N=max(2,round(W))，从左沿+0.5 到右沿-0.5 等距），
+      * 每根竖杆在上横杆（8.5）和下横杆（7.15）处各有一个扣件。
      */
     private static void drawPosterHanger(PoseStack pose, Sink sink, int light, float xc, float w, float h) {
         VertexConsumer vc = sink.vc(METAL);
@@ -410,7 +410,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
         int len = be.getArmLength();
         PoseStack.Pose p = pose.last();
 
-        // ---------- 骨架（gantry.json） ----------
+        // 骨架（gantry.json）
         float f = (len + 0.9f) / 9.9f;
         float dx = Math.max(0f, len - 9f);
         float dxFar = -(len - 9f);
@@ -446,7 +446,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             }
         }
 
-        // ---------- 槽位标牌：位置固定在槽位中心（与灯杆一致，不随牌宽移动） ----------
+        // 槽位标牌：位置固定在槽位中心（与灯杆一致，不随牌宽移动）
         int nslots = Math.min(GantryBlockEntity.MAX_SLOTS, len);
         float spacing = (len - 0.3f) / nslots;
         for (int i = 0; i < nslots; i++) {
@@ -459,7 +459,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             float xc = -(1.0f + (i + 0.5f) * spacing);
 
             if (cap) {
-                // ---- 违法抓拍牌：照 drawSignPlate，扣在下面那根横杆（7.15）上 ----
+                // 违法抓拍牌：照 drawSignPlate，扣在下面那根横杆（7.15）上
                 drawCaptureHanger(pose, sink, light, xc);
                 float halfT = CAPTURE_HALF_T;
                 float zC = Math.max(CHORD_RADIUS + BAR_HALF_T * 2f + halfT, CHORD_RADIUS * 1.35f + halfT + 0.008f);
@@ -478,7 +478,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             } else {
                 // 多根竖杆 + 上下横杆各一个扣件
                 drawPosterHanger(pose, sink, light, xc, w, h);
-                // ---- 海报牌：独立 OBJ 牌体（正面 m_panel，侧/背 m_metal）----
+                // 海报牌：独立 OBJ 牌体（正面 m_panel，侧/背 m_metal）
                 ObjModel model = PLATES != null ? PLATES[sz] : null;
                 if (model != null && TrafficLightRenderer.shadowPassNow()) model = shadowSub(model);
                 if (model != null) {
@@ -494,7 +494,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                             mat -> mat != null && mat.contains("metal"));
                     pose.popPose();
                 }
-                // ---- 出口编号小牌（右上 / 左上）----
+                // 出口编号小牌（右上 / 左上）
                 if (kind == GantryBlockEntity.KIND_POSTER_EXIT) {
                     renderExit(pose, sink, light, be.getExitCode(i), be.getExitCorner(i), xc, w, h);
                 }
