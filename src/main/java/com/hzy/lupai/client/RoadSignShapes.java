@@ -25,12 +25,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 道路标牌「照着标志图形建模的牌体」：
- *  - 选中了预制标志（SignFlagLibrary）时：读该标志贴图的 alpha，逐行扫描出左右边界点链
- *    （左链自上而下 + 右链自下而上），Douglas-Peucker 简化：直线边保持纯直线、圆弧保留密集弧点，
- *    UV 就是贴图坐标（与几何一一对应），边缘不会裁切也不会歪扭；
- *  - 没选图案时：用默认形状轮廓（圆 / 正三角 / 倒三角 / 八角）白底板；
- *  - 牌体是挤出的薄板（正面 + 背面 + 侧边），厚度 1/64 格；正面标志贴图，背面/侧边用之前的 metal.png（带金属法线/PBR）。
+  * 道路标牌「照着标志图形建模的牌体」：
+  * - 选中了预制标志（SignFlagLibrary）时：读该标志贴图的 alpha，逐行扫描出左右边界点链
+  * （左链自上而下 + 右链自下而上），Douglas-Peucker 简化：直线边保持纯直线、圆弧保留密集弧点，
+  * UV 就是贴图坐标（与几何一一对应），边缘不会裁切也不会歪扭；
+  * - 没选图案时：用默认形状轮廓（圆 / 正三角 / 倒三角 / 八角）白底板；
+  * - 牌体是挤出的薄板（正面 + 背面 + 侧边），厚度 1/64 格；正面标志贴图，背面/侧边用之前的 metal.png（带金属法线/PBR）。
  */
 public final class RoadSignShapes {
     private static final int S = 512;
@@ -42,7 +42,7 @@ public final class RoadSignShapes {
     private RoadSignShapes() {
     }
 
-    // ------------------------------------------------------------ 默认形状（无图案白底板）
+    // 默认形状（无图案白底板）
 
     private static float[][] defaultOutline(int shape) {
         float[][] o = new float[N][2];
@@ -82,7 +82,7 @@ public final class RoadSignShapes {
         return o;
     }
 
-    // ------------------------------------------------------------ 按贴图 alpha 扫描线提取轮廓
+    // 按贴图 alpha 扫描线提取轮廓
 
     private static double distToSeg(double px, double py, double[] a, double[] b) {
         double dx = b[0] - a[0], dy = b[1] - a[1];
@@ -194,7 +194,7 @@ public final class RoadSignShapes {
         }
     }
 
-    // ------------------------------------------------------------ 空白底板
+    // 空白底板
 
     private static Path2D path(float[][] pts, double scale) {
         Path2D p = new Path2D.Double();
@@ -235,7 +235,7 @@ public final class RoadSignShapes {
 
     private static void vert(VertexConsumer vc, Matrix4f m, Matrix3f nm, float x, float y, float z, float u, float v,
                              float nx, float ny, float nz, int light) {
-        vc.vertex(m, x, y, z).color(255, 255, 255, 255).uv(u, v).overlayCoords(0).uv2(light).normal(nm, nx, ny, nz).endVertex();
+        vc.vertex(m, x, y, z).color(255, 255, 255, 255).uv(u, v).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light).normal(nm, nx, ny, nz).endVertex();
     }
 
     /** 该标志轮廓相对中心的 y 范围 [minY, maxY]（单位同 outline：±0.5 为整幅贴图）；取不到返回 null */

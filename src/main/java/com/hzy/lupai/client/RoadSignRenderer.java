@@ -20,12 +20,12 @@ import org.joml.Matrix4f;
 import java.io.InputStream;
 
 /**
- * 道路标牌方块渲染：
- *  - 骨架：ylupai2_skeleton.obj（原 ylupai2.obj 去掉上下两块牌位前片与地下部分后的底座/立杆/夹具，最低点 y≈0）；
- *  - 上下槽各自独立：显示开关关 → 该槽什么都不画（含横杆）；
- *  - 显示开：先放牌面背后的金属外壳板（之前的外壳贴图 metal.png，自带 metal_n 法线 + metal_s PBR），
- *    再画按所选标志贴图 alpha 轮廓建模的牌体（正面标志贴图 / 背面与侧边 metal），
- *    最后画牌面背后的横杆（单独模型，按牌体该高度宽度同步缩短，贴图 ylupai2.png）。
+  * 道路标牌方块渲染：
+  * - 骨架：ylupai2_skeleton.obj（原 ylupai2.obj 去掉上下两块牌位前片与地下部分后的底座/立杆/夹具，最低点 y≈0）；
+  * - 上下槽各自独立：显示开关关 → 该槽什么都不画（含横杆）；
+  * - 显示开：先放牌面背后的金属外壳板（之前的外壳贴图 metal.png，自带 metal_n 法线 + metal_s PBR），
+  * 再画按所选标志贴图 alpha 轮廓建模的牌体（正面标志贴图 / 背面与侧边 metal），
+  * 最后画牌面背后的横杆（单独模型，按牌体该高度宽度同步缩短，贴图 ylupai2.png）。
  */
 public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity> {
     private static final ResourceLocation SKEL_TEX = new ResourceLocation("lupai", "textures/sign/ylupai2.png");
@@ -91,9 +91,9 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
     /** +Z 朝向的牌面四边形：UV v=0 在顶部 */
     private static void quad(VertexConsumer vc, Matrix4f m, float x0, float x1, float y0, float y1, float z, int light) {
         Matrix3f nm = new Matrix3f(m);
-        vc.vertex(m, x0, y0, z).color(255, 255, 255, 255).uv(0f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y0, z).color(255, 255, 255, 255).uv(1f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y1, z).color(255, 255, 255, 255).uv(1f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x0, y1, z).color(255, 255, 255, 255).uv(0f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
+        vc.vertex(m, x0, y0, z).color(255, 255, 255, 255).uv(0f, 1f).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
+        vc.vertex(m, x1, y0, z).color(255, 255, 255, 255).uv(1f, 1f).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
+        vc.vertex(m, x1, y1, z).color(255, 255, 255, 255).uv(1f, 0f).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
+        vc.vertex(m, x0, y1, z).color(255, 255, 255, 255).uv(0f, 0f).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
     }
 }

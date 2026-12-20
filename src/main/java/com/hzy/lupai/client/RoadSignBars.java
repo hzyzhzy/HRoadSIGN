@@ -16,9 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 牌面背后的横杆（从完整 ylupai2.obj 拆出来的 32 个横杆/夹具面片，单独成 ylupai2_bars.obj）：
- * 渲染时按当前槽所选标志轮廓在该高度的宽度同步缩短（x 向中心收），三角/倒三角等窄形状后面不再凸出一根；
- * 贴图用原模型贴图 ylupai2.png，RenderType 与其它渲染器一致用 entityCutoutNoCull。
+  * 牌面背后的横杆（从完整 ylupai2.obj 拆出来的 32 个横杆/夹具面片，单独成 ylupai2_bars.obj）：
+  * 渲染时按当前槽所选标志轮廓在该高度的宽度同步缩短（x 向中心收），三角/倒三角等窄形状后面不再凸出一根；
+  * 贴图用原模型贴图 ylupai2.png，RenderType 与其它渲染器一致用 entityCutoutNoCull。
  */
 public final class RoadSignBars {
     private static final class Face {
@@ -111,7 +111,7 @@ public final class RoadSignBars {
             if (maxx - minx < 1e-4f) continue;   // 整面都被裁掉 → 不画
             for (int i = 0; i < 4; i++) {
                 vc.vertex(m, xs[i], f.y[i], f.z[i]).color(255, 255, 255, 255)
-                        .uv(f.u[i], f.v[i]).overlayCoords(0).uv2(light)
+                        .uv(f.u[i], f.v[i]).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light)
                         .normal(nm, f.nx[i], f.ny[i], f.nz[i]).endVertex();
             }
         }
