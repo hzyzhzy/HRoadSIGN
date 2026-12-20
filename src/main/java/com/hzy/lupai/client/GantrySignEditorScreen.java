@@ -25,9 +25,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * 龙门架「类 PPT」牌面编辑器（Apple 风格自绘界面）。
- * 元素：文字（数字自动用交通 B 型加粗）、图标库图标、基本图形（矩形/三角形/平行四边形/圆形，可拖顶点、改色）、动态文字（howtogo 路网数据）。
- * 全部元素在牌面边框内裁剪显示；出口警示区例外：底部 1/4 亮黄区铺到外框外沿 + 黑色外框与其相接。
+  * 龙门架「类 PPT」牌面编辑器（Apple 风格自绘界面）。
+  * 元素：文字（数字自动用交通 B 型加粗）、图标库图标、基本图形（矩形/三角形/平行四边形/圆形，可拖顶点、改色）、动态文字（howtogo 路网数据）。
+  * 全部元素在牌面边框内裁剪显示；出口警示区例外：底部 1/4 亮黄区铺到外框外沿 + 黑色外框与其相接。
  */
 public class GantrySignEditorScreen extends Screen {
 
@@ -49,6 +49,7 @@ public class GantrySignEditorScreen extends Screen {
         int dyn = -1;       // >=0 动态文字种类
         int color = 0;   // 0 = 自动：文字/动态文字跟随边框色；图形在 addShape 里显式设默认色
         float x = 0.5f, y = 0.5f, size = 0.24f;
+        float rot = 0f;       // 图标/基本图形旋转角度(度，顺时针)；手柄每次 +15
         float[] poly;       // 多边形（0..2）：绝对归一化坐标 [x0,y0,...]
         float[] circ;       // 圆形：绝对归一化包围盒 [x0,y0,x1,y1]
     }
@@ -130,7 +131,7 @@ public class GantrySignEditorScreen extends Screen {
     private static boolean lightBg(int b) { return b == 0 || b == 1 || b == 5; }
     private int fgColor() { return lightBg(bg) ? FG_LIGHT : FG_DARK; }
 
-    // ------------------------------------------------------------------ 数据
+    // 数据
 
     private Path dataFile(String pngName) {
         String base = pngName.endsWith(".png") ? pngName.substring(0, pngName.length() - 4) : pngName;
@@ -167,6 +168,7 @@ public class GantrySignEditorScreen extends Screen {
                         Item it = new Item();
                         it.x = Float.parseFloat(a[1]); it.y = Float.parseFloat(a[2]); it.size = Float.parseFloat(a[3]);
                         it.icon = Math.max(0, Math.min(GantryIconLibrary.size() - 1, Integer.parseInt(a[4])));
+                        if (a.length >= 6) { try { it.rot = Float.parseFloat(a[5]); } catch (Throwable ignored) { } }
                         ld.items.add(it);
                     }
                     case "D" -> {
@@ -186,6 +188,7 @@ public class GantrySignEditorScreen extends Screen {
                         if (a.length < 4 + 2 * n) break;
                         it.poly = new float[2 * n];
                         for (int k = 0; k < 2 * n; k++) it.poly[k] = Float.parseFloat(a[4 + k]);
+                        if (a.length > 4 + 2 * n) { try { it.rot = Float.parseFloat(a[4 + 2 * n]); } catch (Throwable ignored) { } }
                         centerOf(it);
                         ld.items.add(it);
                     }
@@ -195,6 +198,7 @@ public class GantrySignEditorScreen extends Screen {
                         it.shape = 3;
                         it.color = (int) Long.parseLong(a[1].replace("0x", ""), 16);
                         it.circ = new float[]{Float.parseFloat(a[2]), Float.parseFloat(a[3]), Float.parseFloat(a[4]), Float.parseFloat(a[5])};
+                        try { it.rot = Float.parseFloat(a[6]); } catch (Throwable ignored) { }
                         centerOf(it);
                         ld.items.add(it);
                     }
@@ -238,16 +242,17 @@ public class GantrySignEditorScreen extends Screen {
             if (it.shape >= 0) {
                 if (it.shape == 3 && it.circ != null) {
                     sb.append("C\t0x").append(Integer.toHexString(it.color)).append('\t')
-                            .append(it.circ[0]).append('\t').append(it.circ[1]).append('\t').append(it.circ[2]).append('\t').append(it.circ[3]).append('\n');
+                            .append(it.circ[0]).append('\t').append(it.circ[1]).append('\t').append(it.circ[2]).append('\t').append(it.circ[3]).append('\t').append(it.rot).append('\n');
                 } else if (it.poly != null) {
                     sb.append("S\t").append(it.shape).append("\t0x").append(Integer.toHexString(it.color)).append('\t').append(it.poly.length / 2);
                     for (float v : it.poly) sb.append('\t').append(v);
+                    sb.append('\t').append(it.rot);
                     sb.append('\n');
                 }
             } else if (it.dyn >= 0) {
                 sb.append("D\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.dyn).append('\t').append(it.color).append('\n');
             } else if (it.icon >= 0) {
-                sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\n');
+                sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\t').append(it.rot).append('\n');
             } else {
                 String txt = it.text == null ? "" : it.text.replace("\t", " ").replace("\n", " ");
                 sb.append("T\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(txt).append('\t').append(it.color).append('\n');
@@ -261,16 +266,17 @@ public class GantrySignEditorScreen extends Screen {
         if (it.shape >= 0) {
             if (it.shape == 3 && it.circ != null) {
                 sb.append("C\t0x").append(Integer.toHexString(it.color)).append('\t')
-                        .append(it.circ[0]).append('\t').append(it.circ[1]).append('\t').append(it.circ[2]).append('\t').append(it.circ[3]).append('\n');
+                        .append(it.circ[0]).append('\t').append(it.circ[1]).append('\t').append(it.circ[2]).append('\t').append(it.circ[3]).append('\t').append(it.rot).append('\n');
             } else if (it.poly != null) {
                 sb.append("S\t").append(it.shape).append("\t0x").append(Integer.toHexString(it.color)).append('\t').append(it.poly.length / 2);
                 for (float v : it.poly) sb.append('\t').append(v);
+                sb.append('\t').append(it.rot);
                 sb.append('\n');
             }
         } else if (it.dyn >= 0) {
             sb.append("D\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.dyn).append('\t').append(it.color).append('\n');
         } else if (it.icon >= 0) {
-            sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\n');
+            sb.append("I\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(it.icon).append('\t').append(it.rot).append('\n');
         } else {
             String txt = it.text == null ? "" : it.text.replace("\t", " ").replace("\n", " ");
             sb.append("T\t").append(it.x).append('\t').append(it.y).append('\t').append(it.size).append('\t').append(txt).append('\t').append(it.color).append('\n');
@@ -356,7 +362,7 @@ public class GantrySignEditorScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------ 图形几何
+    // 图形几何
 
     private static void centerOf(Item it) {
         if (it.shape == 3 && it.circ != null) {
@@ -416,7 +422,7 @@ public class GantrySignEditorScreen extends Screen {
         syncControls();
     }
 
-    // ------------------------------------------------------------------ 动态文字（howtogo 路网：SignContent.bigAt）
+    // 动态文字（howtogo 路网：SignContent.bigAt）
 
     private String dynText(int kind) {
         try {
@@ -443,7 +449,7 @@ public class GantrySignEditorScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------ 牌面渲染（Java2D → PNG）
+    // 牌面渲染（Java2D → PNG）
 
     private BufferedImage renderImage(int W) {
         int H = Math.round(W / aspect);
@@ -455,7 +461,7 @@ public class GantrySignEditorScreen extends Screen {
         java.awt.Color fg = new java.awt.Color(fgColor(), true);
         g.setColor(new java.awt.Color(BG[bg], true));
         g.fillRect(0, 0, W, H);
-        // 边框：大路牌底图 big_base 的样式（贴外沿的圆角细框），再按用户要求内收 3 个预览像素
+        // 边框：大路牌底图 big_base 的样式（贴外沿的圆角细框），内收 3 个预览像素
         int bw = Math.max(2, Math.round(W * 0.008f));
         int m = Math.max(1, Math.round(W * 0.004f)) + Math.max(3, Math.round(W * 0.006f));
         int rr = Math.round(W * 0.024f);
@@ -483,6 +489,8 @@ public class GantrySignEditorScreen extends Screen {
         for (Item it : items) {
             if (it.shape >= 0) {
                 g.setColor(new java.awt.Color(it.color == 0 ? fgColor() : it.color, true));   // 0=自动跟随边框色
+                java.awt.geom.AffineTransform oldAt0 = null;
+                if (it.rot != 0f) { oldAt0 = g.getTransform(); g.rotate(Math.toRadians(it.rot), it.x * W, it.y * H); }
                 if (it.shape == 3 && it.circ != null) {
                     double x0 = it.circ[0] * W, y0 = it.circ[1] * H, x1 = it.circ[2] * W, y1 = it.circ[3] * H;
                     g.fill(new java.awt.geom.Ellipse2D.Double(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)));
@@ -491,13 +499,22 @@ public class GantrySignEditorScreen extends Screen {
                     for (int i = 0; i + 1 < it.poly.length; i += 2) pg.addPoint(Math.round(it.poly[i] * W), Math.round(it.poly[i + 1] * H));
                     g.fillPolygon(pg);
                 }
+                if (oldAt0 != null) g.setTransform(oldAt0);
             } else if (it.icon >= 0) {
                 BufferedImage icon = GantryIconLibrary.image(it.icon);
                 if (icon == null) continue;
                 float th = it.size * H;
                 float tw = th * icon.getWidth() / Math.max(1, icon.getHeight());
-                g.drawImage(icon, Math.round(it.x * W - tw / 2f), Math.round(it.y * H - th / 2f),
-                        Math.max(1, Math.round(tw)), Math.max(1, Math.round(th)), null);
+                if (it.rot != 0f) {
+                    java.awt.geom.AffineTransform oldAt = g.getTransform();
+                    g.rotate(Math.toRadians(it.rot), it.x * W, it.y * H);
+                    g.drawImage(icon, Math.round(it.x * W - tw / 2f), Math.round(it.y * H - th / 2f),
+                            Math.max(1, Math.round(tw)), Math.max(1, Math.round(th)), null);
+                    g.setTransform(oldAt);
+                } else {
+                    g.drawImage(icon, Math.round(it.x * W - tw / 2f), Math.round(it.y * H - th / 2f),
+                            Math.max(1, Math.round(tw)), Math.max(1, Math.round(th)), null);
+                }
             } else {
                 String txt = it.dyn >= 0 ? dynText(it.dyn) : (it.text == null ? "" : it.text);
                 if (txt.isEmpty()) continue;
@@ -575,7 +592,7 @@ public class GantrySignEditorScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------ 界面布局
+    // 界面布局
 
     private Btn addBtn(int x, int y, int w, int h, Supplier<String> label, Runnable act) {
         Btn b = new Btn(x, y, w, h, label, act);
@@ -811,7 +828,7 @@ public class GantrySignEditorScreen extends Screen {
         textBox.setX(x); textBox.setY(y); textBox.setWidth(w);
     }
 
-    // ------------------------------------------------------------------ 模板
+    // 模板
 
     private Path templateDir() {
         try {
@@ -860,7 +877,7 @@ public class GantrySignEditorScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------ 交互
+    // 交互
 
     /** 屏幕像素下的选中项顶点（供顶点拖动命中测试）：返回 [x,y] 数组 */
     private double[][] handlesOf(Item it) {
@@ -874,6 +891,15 @@ public class GantrySignEditorScreen extends Screen {
                 out.add(new double[]{px + cx * pw, py + it.circ[3] * ph});
             } else if (it.poly != null) {
                 for (int i = 0; i + 1 < it.poly.length; i += 2) out.add(new double[]{px + it.poly[i] * pw, py + it.poly[i + 1] * ph});
+            }
+        }
+        if (it.shape >= 0 && it.rot != 0f) {
+            double ccx = px + it.x * pw, ccy = py + it.y * ph;
+            double rad = Math.toRadians(it.rot), cs = Math.cos(rad), sn = Math.sin(rad);
+            for (double[] pt : out) {
+                double dx = pt[0] - ccx, dy = pt[1] - ccy;
+                pt[0] = ccx + dx * cs - dy * sn;
+                pt[1] = ccy + dx * sn + dy * cs;
             }
         }
         return out.toArray(new double[0][]);
@@ -953,6 +979,28 @@ public class GantrySignEditorScreen extends Screen {
             if (LupaiUi.hit(mx, my, cx, chipY, chipS, chipS)) { pushUndo(); bg = i; previewDirty = true; return true; }
         }
         if (mx >= px && mx < px + pw && my >= py && my < py + ph) {
+            if (selected >= 0 && selected < items.size()) {
+                Item selIt = items.get(selected);
+                int rhx = Integer.MIN_VALUE, rhy = Integer.MIN_VALUE;
+                if (selIt.shape >= 0) {
+                    double minx = 1e9, maxx = -1e9, miny = 1e9;
+                    for (double[] hh : handlesOf(selIt)) { minx = Math.min(minx, hh[0]); maxx = Math.max(maxx, hh[0]); miny = Math.min(miny, hh[1]); }
+                    rhx = (int) Math.round((minx + maxx) / 2.0); rhy = (int) Math.round(miny - 18);
+                } else if (selIt.icon >= 0) {
+                    float targetH = selIt.size * ph;
+                    int cx = Math.round(px + selIt.x * pw), cy = Math.round(py + selIt.y * ph);
+                    GantryIconLibrary.Icon ic = GantryIconLibrary.at(selIt.icon);
+                    int bw2 = Math.max(10, Math.round(targetH * (ic == null ? 1f : (float) ic.w / Math.max(1, ic.h)) / 2f)) + 4;
+                    int bh2 = Math.max(8, Math.round(targetH / 2f)) + 4;
+                    rhx = cx; rhy = cy - bh2 - 18;
+                }
+                if (rhx > -100000 && Math.hypot(mx - rhx, my - rhy) <= 10) {
+                    pushUndo();
+                    selIt.rot = (selIt.rot + 15f) % 360f;
+                    previewDirty = true;
+                    return true;
+                }
+            }
             // 选中图形 → 先看顶点手柄
             if (selected >= 0 && selected < items.size() && items.get(selected).shape >= 0) {
                 double[][] hs = handlesOf(items.get(selected));
@@ -1019,6 +1067,15 @@ public class GantrySignEditorScreen extends Screen {
             Item it = items.get(selected);
             float nx = (float) Math.max(0.01, Math.min(0.99, (mx - px) / pw));
             float ny = (float) Math.max(0.01, Math.min(0.99, (my - py) / ph));
+            if (it.rot != 0f) {
+                double ccx = px + it.x * pw, ccy = py + it.y * ph;
+                double sx = px + nx * pw, sy = py + ny * ph;
+                double rad = Math.toRadians(-it.rot), cs = Math.cos(rad), sn = Math.sin(rad);
+                double rx = (sx - ccx) * cs - (sy - ccy) * sn + ccx;
+                double ry = (sx - ccx) * sn + (sy - ccy) * cs + ccy;
+                nx = (float) Math.max(0.01, Math.min(0.99, (rx - px) / pw));
+                ny = (float) Math.max(0.01, Math.min(0.99, (ry - py) / ph));
+            }
             nx = snapCoord(nx, true, selected);
             ny = snapCoord(ny, false, selected);
             if (it.shape == 3 && vStartCirc != null) {
@@ -1150,7 +1207,7 @@ public class GantrySignEditorScreen extends Screen {
         return super.charTyped(codePoint, modifiers);
     }
 
-    // ------------------------------------------------------------------ 绘制
+    // 绘制
 
     private void chip(GuiGraphics g, int x, int y, int s, int i, boolean sel, boolean hover) {
         LupaiUi.rr(g, x, y, x + s, y + s, 6, BG[i]);
@@ -1205,6 +1262,12 @@ public class GantrySignEditorScreen extends Screen {
                     g.fill(hx - 3, hy - 3, hx + 3, hy + 3, 0xFFFF9F0A);
                     g.fill(hx - 1, hy - 1, hx + 1, hy + 1, 0xFFFFFFFF);
                 }
+                double sminx = 1e9, smaxx = -1e9, sminy = 1e9;
+                for (double[] hh : handlesOf(it)) { sminx = Math.min(sminx, hh[0]); smaxx = Math.max(smaxx, hh[0]); sminy = Math.min(sminy, hh[1]); }
+                int shx = (int) Math.round((sminx + smaxx) / 2.0), shy = (int) Math.round(sminy - 18);
+                g.fill(shx - 1, (int) Math.round(sminy) - 2, shx + 1, shy, 0xFFFF9F0A);
+                g.fill(shx - 5, shy - 5, shx + 5, shy + 5, 0xFFFF9F0A);
+                g.fill(shx - 2, shy - 2, shx + 2, shy + 2, 0xFFFFFFFF);
             } else {
                 float targetH = it.size * ph;
                 int cx = Math.round(px + it.x * pw), cy = Math.round(py + it.y * ph);
@@ -1219,6 +1282,12 @@ public class GantrySignEditorScreen extends Screen {
                 }
                 int bh = Math.max(8, Math.round(targetH / 2f)) + 4;
                 LupaiUi.outline(g, cx - bw, cy - bh, cx + bw, cy + bh, 3, 0xFFFF9F0A);
+                        if (it.icon >= 0) {
+                            int rhx = cx, rhy = cy - bh - 18;
+                            g.fill(cx - 1, cy - bh - 2, cx + 1, rhy, 0xFFFF9F0A);
+                            g.fill(rhx - 5, rhy - 5, rhx + 5, rhy + 5, 0xFFFF9F0A);
+                            g.fill(rhx - 2, rhy - 2, rhx + 2, rhy + 2, 0xFFFFFFFF);
+                        }
             }
         }
         if (dragging && guideV) {
