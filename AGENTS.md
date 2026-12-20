@@ -23,6 +23,18 @@ Forge 1.20.1 路名牌模组。主杆/横杆复用大路牌模型，红绿灯和
 
 | BUILD_VER | 时间 | 改了什么 | 是否必须重编 |
 |---|---|---|---|
+| 69（不+1） | 2026-12-20 22:46 | 连续路面绕序判定修正：Minecraft 正面为顺时针，世界法线检查由 `cross·n<0` 改 `>0` 时交换顶点，修贴图整体朝内/反过来。Gradle 重建并仅更新测试实例 `1.20.1-Forge_47.4.23test`，哈希一致；主实例未动。 | 需重编，已更新测试实例 |
+| 69（不+1） | 2026-12-20 19:41 | 向测试实例 `1.20.1-Forge_47.4.23test/mods` 安装 Yuushya 2.2.3（从主实例复制，哈希一致）、最新 `HRoadSIGN-0.1.3`（哈希一致）；Effortless Building 3.11 该实例原本已有，未重复安装。主实例 HZYMTR 未改动。 | 不需重编（仅部署到测试实例） |
+| 69（不+1） | 2026-12-20 16:43 | 道路工具首版：框选模板（拾取键扩展/回车保存/光影可见选框）、24 向节点、曲线预览、潜行右键参数面板、服务端权威 NBT、C2S/S2C 同步。新增模板含显式空气格，连接/编辑后 `RoadPlacer` 按模板铺设并把空气写入世界；Ctrl+Z 按玩家撤回最近一次铺设，恢复原方块状态与方块实体 NBT。详见 `docs/道路轨道-工具设计.md`。仅隔离 javac 编译和离线逻辑/曲线回归，未实机、未部署。 | 需要重编（新增物品/方块、网络协议与客户端事件），BUILD_VER 未改；旧 jar 不包含本功能 |
+| 69（不+1） | 2026-12-20 16:52 | 道路代码干验证：`RoadPlacer` 抽最小世界接口；新增 `tools/road-authoring/PlacementDryRun.java` 跑真实铺设计划（直线 95 格、节点排除、弯坡组合）；隔离编译、曲线、逻辑测试均通过。真实 setBlock/方块实体 NBT 恢复未在无头执行，仍待游戏内验证。 | 需重编（RoadPlacer 内部重构，行为不变） |
+| 69（不+1） | 2026-12-20 17:16 | 修复“弯道仍是一格一格”：新增 `RoadSurfaces`（模板沿曲线 1/8 精度裁剪碰撞形状）、无实体 `RoadSurfaceBlock`（不可见承重格）、客户端 `RoadSurfaceRenderer`（模板烘焙四边形沿曲线精确变形并细分，连续曲面无方块/体素可见切面）；`RoadPlacer` 改为写裁剪路面方块+显式空气，撤回移除本次形状；客户端进世界即同步快照并重建形状；节点移除重建索引。已离线 Gradle 重建 `build/libs/HRoadSIGN-0.1.3-1.20.1forge.jar`（17:15）。**未实机验证**。 | 必须重新加载 jar；BUILD_VER 未改 |
+| 69（不+1） | 2026-12-20 17:21 | 按实机反馈修连续路面渲染：不再使用事件 `PoseStack`，自建 `Rx(pitch)·Ry(yaw+180)·T(-eye)` 模型视图矩阵，修“天空虚影随视角转动/面片反向”；重新 Gradle 构建并替换 HZYMTR 实例模组（旧包备份 `.bak-road-1721`）。仍待实机确认，碰撞层仍为 1/8 体素。 | 已重建并安装，重启游戏生效 |
+| 69（不+1） | 2026-12-20 17:52 | 贴图朝内：翻转连续网格绕序并取反法线；碰撞：新增 `RoadSmoothShape` 连续高度场（双线性顶面，Y 轴 collide 解析无台阶），X/Z 与 toAabbs 仍走原体素备用；新增 `RoadCurve.frame(t,right,up)` 返回坐标/偏航/俯仰/横滚与方向向量供 OBJ 方块贴合。重建并安装 HZYMTR（备份 `.bak-road-1752`）。**未实机、未做 OBJ 渲染接线，碰撞仅竖向连续。** | 已重建并安装，重启游戏生效 |
+| 69（不+1） | 2026-12-20 18:34 | 性能：`RoadSurfaceRenderer` 改为按快照版本/资源重载缓存世界空间顶点（位置/UV/法线），帧内只做矩阵变换与一次 cutout 批次提交，去掉每帧 getQuads/细分/曲线求值；`RoadSmoothShape` X/Z 滑动采样 64→8 步、二分 14→10 次。Gradle 重建并替换 HZYMTR jar。未实机测量帧率；帧内仍逐顶点重提交，若仍卡下一步改静态 VBO。 | 已重建并安装，重启游戏生效 |
+| 69（不+1） | 2026-12-20 18:37 | `RoadSurfaceRenderer` 按 `DecorVbo` 通用优化改为静态 `VertexBuffer`：重建时 `BufferBuilder(NEW_ENTITY)` 上传世界坐标顶点，帧内 `entityCutoutNoCull` 着色器 + `drawWithShader(view,proj)` 直接绘制，重建/失效时 `vbo.close()` 释放；去掉逐顶点重提交。Gradle 重建并安装 HZYMTR。未实机测帧率。 | 已重建并安装，重启游戏生效 |
+| 69（不+1） | 2026-12-20 18:50 | 按用户要求清理项目内全部外部模组名称引用：删除探针脚本 `ASPHALT_NS` 中的对应命名空间、旧探查文档相关章节与台账说明；**今后禁止在项目中新增该名称、字段、命名空间或依赖引用**。仅文档/工具清理，不需重编。 | 不需要重编 |
+| 69（不+1） | 2026-12-20 18:54 | `AGENTS.md` 新增项目编写约定：仅明确相关模组（前置依赖/实时数据/LOD）可写名称；代码注释只写为什么、默认少写，禁止逐行旁白、装饰横幅、元话语、空洞夸评；保留真实约束与危险警告。仅文档，不需重编。 | 不需要重编 |
+| 69（不+1） | 2026-12-20 18:58 | 按用户要求把“模组名称引用规则 / 代码注释去 AI 味”移到全局 `C:\Users\hzy\.dsh\AGENTS.md`，项目 `AGENTS.md` 不再保留规则正文；另已对 `src/main/java` 纯注释行做去装饰/emoji/加粗/元话语清理，`compileJava` 通过。 | 不需重编（仅注释与规则文档） |
 | 69（不+1） | 2026-12-20 16:08 | `tools/road-probe/iv/` 回放 IV 24.0.0：道路同格深度、缓存漏碰修正与连续扫掠对照通过，未接入正式游戏。见 `docs/道路轨道-零实体离线验证.md` §4.1。 | 不需要，独立测试及文档，不影响任何发布包 |
 | 69（不+1） | 2026-12-20 15:53 | 独立实验 `tools/road-probe/`：零实体弯坡、长短鱼骨零碰撞、悠夏非整块、原版碰撞回归；IV 同格误判待实机。详见 `docs/道路轨道-零实体离线验证.md`。 | 不需要，未动生产源码、路网或部署 |
 | 69（不+1） | 2026-12-20 09:10 | **t16/t17：0.1.3 六格测试 + 发布包刷新到 0.1.3 + 文档**。① 测试（t16，`docs/0.1.3-test-report.md`）：**只有 1.20.1-Forge dev 实机 PASS**（give 8 物品 / setblock 7 类新方块 / 龙门架·信息屏·chevron·道钉渲染正常 / SignEditScreen 打开并选中槽位 / 0 崩溃）；其余 5 格仅静态核验（1.20.1-Fabric / 1.19.2 双端 / 1.21.1-Fabric）；**1.21.1-NeoForge 从未启动客户端**。② 发布包 `C:\Users\hzy\mcstudio\release\` 刷新为 0.1.3 六格（t17）：1.19.2-Forge 6,656,051 B `cbfca555…`；1.19.2-Fabric 6,862,291 B `b101ded6…`；1.20.1-Forge 6,664,074 B `4af925cc…`；1.20.1-Fabric 5,891,628 B `2d92a8e4…`；1.21.1-Fabric 6,666,435 B `d78cbdd8…`；**1.21.1-NeoForge** 6,660,336 B `74c4a102…`（新建 `release/1.21.1-neoforge/`，移除 `1.21.1-forge/` 与旧 0.1.1 jar）；`SHA256SUMS.txt` 重算并自校验 6/6；`rebuild-and-pack.ps1 -SkipBuild -VerifyOnly` 五层判据全过、六格 `\|v69`。`rebuild-and-pack.ps1` 的 `$projects` 改 NeoForge（产物 `HRoadSIGN-0.1.3-mc1.21.1-neoforge.jar`、目录 `1.21.1-neoforge`）；`check-buildver.ps1` 示例改 0.1.3 / 69。③ 文档：`release/RELEASE.md` 重写为 0.1.3 版（车流矩阵 3 格能连、1.21.1-NeoForge 未接入、实机只 1.20.1-Forge）；仓库根 `RELEASE.md` 更新当前版本/同族产物/变更记录；`DEPLOY-1.20.1-Forge.md` 顶部加「0.1.0 旧值已过期」横幅。④ 要点：1.21.1 由 Forge 改 **NeoForge**；howtogo-connect 共建适配（core `HowtogoBridge`，1.20.1-Forge 离线自测 8/8，其余格未实机）；**虚影修复 / Axiom 预览占位模型 / LOD 真空修复** 在 0.1.3 内（t16 只验证到日志佐证，Axiom 与拆装目视未验证）；**1.19.2 双端 decor 创造标签页未加**（只在 main 标签，可 `/give`）。未部署用户游戏。 | ✅ 不需要重编（BUILD_VER 69 不变） |
@@ -285,7 +297,7 @@ javax.imageio.ImageIO.setUseCache(false);
   **目录名是 base64，不是世界名**）。`mp_hzymtr.space` 是联机那份。
   两者路口层面等价，但**测试请优先用 `sp__EDU__wo_huang`**
 - `howtogo/mp_hzymtr.space/` 下那份 1030 节点是**旧的**，别用
-- 沥青方块：**`yuushya:asphalt`**（另有 `asphalt_pbr`；`vettura:asphalt` /
+- 沥青方块：**`yuushya:asphalt`**（另有 `asphalt_pbr`；
   `createdieselgenerators:asphalt_block` 也存在，探针都认）。
   标线 `yuushya:road_marking` **不算**高度基准（部分带厚度，会把那列垫高一格）
 - **y 值不可信**（见第 5 节）。实测：主线城市路面沥青多在 **65~70**；
@@ -592,3 +604,13 @@ build.gradle:       minecraft { ... } 里的 forge 版本
   - **1.21.1-Fabric**：`hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.2+mc1.21.1-fabric.jar` 5,822,115 B @12-20 03:10:25，md5 `19381b8c588a8a5304df8e641e882394`（含 `metal_pole` 贴图；不含 03:05+ 新编辑器；|v69）
 - **待完成**：1.20.1-Fabric + 1.19.2 双端（fabric-1201，t10）；1.21.1-NeoForge 新工程（forge-1201，t12）；howtogo-connect（问道互联）共建模式路网适配（forge-1201，t13）。
 - 实机测试、打包、上传（CurseForge / GitHub）待六格齐后做。
+
+---
+
+## 渲染陷阱：顶点绕序（已踩多次，2026-12-20）
+
+- **朝 +Z 的面 / 扇形正面必须逆时针（CCW，从 +Z 方向看）**。Oculus / Iris 光影的 `gbuffers_entities` 在 `!gl_FrontFacing` 时会翻转法线，光照反向 → 面发暗；而 `entityCutoutNoCull` 不剔除背面，无光影时看不出来，只有开光影才暴露，排查很费时。
+- 常见来源：用图像像素坐标（y 向下）按 `θ = +2πk/n` 生成轮廓，转成世界坐标（y 向上：`o.y = 0.5 - py/H`）后点序变成顺时针。把角度取负（`θ = -2πk/n`）或反转点序即可，点集/UV 不变。
+- 扇形三角化统一按 `中心 → p[i] → p[i+1]` 写顶点。
+- 新增任何程序化几何（圆牌、多边形标牌、VBO 烘焙面片）后先做一次绕序检查：对朝 +Z 的面取前三个顶点算 `(p1-p0) × (p2-p0)`，z 分量必须 > 0；朝 -Z 的背面相反。
+- 已发生：灯杆圆形标志牌（`RoadSignShapes.iconOutline` 的 shape==0 理想圆）2026-12-20 开光影整牌偏暗，三角/八角/抓拍牌/路名牌都正常；根因是圆形轮廓 CW（`th = +2πk/nc`），改为 `th = -2πk/nc` 修复（提交 `8135072`）。
