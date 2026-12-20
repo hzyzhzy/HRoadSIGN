@@ -171,8 +171,9 @@ public final class TrafficLightLodRenderer {
                     Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
             int[] rgb = signalRgb(gameTime, e.x() + 0.5, e.z() + 0.5,
                     e.facing() == 0 || e.facing() == 2);
-            OctaLod.drawBase(buf, pose, POLE_BASE, ocx, 3.7f, ohx, 5.2f, 0.8f, light);
-            OctaLod.drawEmit(buf, pose, POLE_EMIT, ocx, 3.7f, ohx, 5.2f, 0.8f, rgb[0], rgb[1], rgb[2]);
+            org.joml.Vector3f camLocal = OctaLod.toLocal(camPos.x, camPos.y, camPos.z, e.x(), e.y(), e.z(), e.facing());
+            OctaLod.drawBase(buf, pose, POLE_BASE, ocx, 3.7f, ohx, 5.2f, 0.8f, light, camLocal);
+            OctaLod.drawEmit(buf, pose, POLE_EMIT, ocx, 3.7f, ohx, 5.2f, 0.8f, rgb[0], rgb[1], rgb[2], camLocal);
             pose.popPose();
             if (++drawn > MAX_DRAW) break;
         }

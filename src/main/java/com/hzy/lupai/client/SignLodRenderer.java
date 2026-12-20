@@ -137,7 +137,8 @@ public final class SignLodRenderer {
             int light = net.minecraft.client.renderer.LightTexture.pack(0,
                     Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
             // 八面体 impostor：包围盒中心/半轴取自 big.obj（含底座），贴图为 8 方向正交投影
-            OctaLod.drawBase(buf, pose, BIG_BASE, -3.085f, 4.52f, 3.665f, 6.02f, 0.4232f, light);
+            OctaLod.drawBase(buf, pose, BIG_BASE, -3.085f, 4.52f, 3.665f, 6.02f, 0.4232f, light,
+                    OctaLod.toLocal(camPos.x, camPos.y, camPos.z, e.x(), e.y(), e.z(), e.facing()));
             pose.popPose();
             if (++drawn > 2000) break;    // 兜底上限
         }

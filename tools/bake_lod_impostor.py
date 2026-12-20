@@ -8,6 +8,7 @@
   视平面基：up=(0,1,0)，若 |n·up|>0.99 则 up=(0,0,1)；u=normalize(cross(up,n))；v=cross(n,u)。
   投影归一化：R = sqrt(hx^2+hy^2+hz^2)（八面体半轴），
     u01 = 0.5 + dot(P-C,u)/(2R)，v01 = 0.5 - dot(P-C,v)/(2R)，像素 = (u01*64, v01*64)。
+  Java 顶点 UV 用视差校正(面内点沿视线投到包围球面再投影)；本工具输出的是正交投影贴图(128×128 格)。
   大牌实例原点 = 方块 (x+0.5, y, z+0.5)，模型局部坐标与 big.obj 一致；包围盒
     cx=-3.085 cy=4.52 hx=3.665 hy=6.02 hz=0.4232（含底座）。
   灯杆（len=3 通用组合）：cx=(0.58+xEnd)/2 xEnd=-(3+1.31)，cy=3.7 hy=5.2 hz=0.8，
@@ -20,7 +21,7 @@ from PIL import Image, ImageDraw
 P = r'C:\Users\hzy\mcstudio\HZY Road Signs'
 OUT = os.path.join(P, r'src\main\resources\assets\lupai\textures\lod')
 os.makedirs(OUT, exist_ok=True)
-S = 64
+S = 128
 
 
 def dir_list():
@@ -155,5 +156,5 @@ if __name__ == '__main__':
     for i, im in enumerate((bb, be, pb, pe)):
         im2 = im.resize((512, 256), Image.NEAREST)
         prev.paste(im2, ((i % 2) * 512 + 4, (i // 2) * 256 + 4), im2)
-    prev.save(r'E:\Desktop\lod投影预览.png')
+    prev.save(r'E:\Desktop\lod投影预览2.png')
     print('preview saved')
