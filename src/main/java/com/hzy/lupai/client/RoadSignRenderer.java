@@ -50,12 +50,10 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
         }
     }
 
-    /** 模型高约 3.5 格、宽约 1.2 格：默认 1×1×1 的视锥包围盒会让玩家抬头看牌时方块本体不在视锥 → 整个牌子被剔除消失。放宽渲染包围盒 */
+    /** 模型高约 3.5 格：默认按 1×1×1 方块包围盒做视锥剔除，玩家抬头看牌时方块本体不在视锥 → 整个牌子被剔除消失。与路牌一致：关掉视锥剔除（模型仅几千顶点，代价很小） */
     @Override
-    public AABB getRenderBoundingBox(RoadSignBlockEntity be) {
-        BlockPos p = be.getBlockPos();
-        return new AABB(p.getX() - 1.0, p.getY() - 0.25, p.getZ() - 1.0,
-                p.getX() + 2.0, p.getY() + 4.25, p.getZ() + 2.0);
+    public boolean shouldRenderOffScreen(RoadSignBlockEntity be) {
+        return true;
     }
 
     @Override
