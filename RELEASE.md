@@ -9,28 +9,41 @@
 
 | 项 | 值 |
 |---|---|
-| **版本** | `0.1.1`（`gradle.properties` 的 `mod_version`） |
-| **产物名** | `HRoadSIGN-0.1.1-1.20.1forge.jar` |
-| **构建时间** | 2026-12-14 05:01:28 |
-| **体积 / md5** | 4,990,948 B / `3e49aa9f160ee9eb7e719f7f5dc6fd64` |
-| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.1-1.20.1forge.jar` |
-| **BUILD_VER** | 68（牌面缓存版本；本轮没动取数/渲染，所以没 +1） |
+| **版本** | `0.1.3`（`gradle.properties` 的 `mod_version`） |
+| **产物名** | `HRoadSIGN-0.1.3-1.20.1forge.jar` |
+| **构建时间** | 2026-12-20 08:21:31 |
+| **体积 / md5** | 6,664,074 B / `4af925cca0c3335620f449f67d25ed57` |
+| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.3-1.20.1forge.jar` |
+| **BUILD_VER** | 69（牌面缓存版本；0.1.2 从 68 bump 到 69，0.1.3 未动） |
+| **发布包** | `C:\Users\hzy\mcstudio\release\` 已刷新为 **0.1.3 六格**（2026-12-20 t17；`SHA256SUMS.txt` 6/6 自校验通过，六格 `\|v69`） |
 | 平台 | Forge 47.4.15 / MC 1.20.1 / JDK 21 编译（release 17） |
 
-> ⚠ `build/libs` 里**只允许有一个 jar**。本次已经清掉旧的 `0.1.0` 产物，别把旧名字的 jar 拷进 mods。
+> ⚠ **`mods/` 里只允许有一个 `modId=lupai` 的 jar**。`build/libs` 里可能同时留着旧版构建产物（如 0.1.2）—— 拷进 mods 前认准 0.1.3 的名字与 md5（见上表 / `release/RELEASE.md` §2）。
 
 ### 同族产物（共享源 `hrsign-common`）
 
 | 目标 | 产物 | 备注 |
 |---|---|---|
-| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.2-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物**：5,823,943 B，mtime 2026-12-20 04:01:32，MD5 `dfa592468b1bffdd4f424ed419fad8e1`；NeoForge 21.1.268，ModDevGradle 2.0.151 |
-| ~~1.21.1 Forge~~ | `hrsign-1211-forge/build/libs/*.jar`（0.1.1 止） | **已弃用，由 NeoForge 取代**（保留工程做参考，不再作为发布产物） |
-| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.2+mc1.21.1-fabric.jar` | 0.1.2（5,822,115 B @2026-12-20 03:10:25，MD5 `19381B8C588A8A5304DF8E641E882394`） |
-| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.2+mc1.20.1-fabric.jar` | 0.1.2（5,818,548 B @2026-12-20 03:24:32） |
+| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.3-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物（取代 1.21.1-Forge）**：6,660,336 B，mtime 2026-12-20 08:30:56，MD5 `74c4a102b3172fbbe84ffc59ac6dd98d`；NeoForge 21.1.268 / ModDevGradle 2.0.151；**无任何 mixin 配置**；从未实机 |
+| ~~1.21.1 Forge~~ | `hrsign-1211-forge/build/libs/*.jar`（0.1.1 止） | **已弃用，由 NeoForge 取代**（保留工程做参考，不再作为发布产物；`release/1.21.1-forge/` 目录已移除） |
+| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.3+mc1.21.1-fabric.jar` | 6,666,435 B @ 2026-12-20 08:30:09，MD5 `d78cbdd81928a0e8bfd6e467143561f8`；仅静态核验；车流 mixin 仍在 |
+| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.3+mc1.20.1-fabric.jar` | 5,891,628 B @ 2026-12-20 08:28:52，MD5 `2d92a8e448ca1190cc86f6d49d6ec3ad`；仅静态核验 |
+| 1.19.2 Forge | `hrsign-1192-forge/build/libs/HRoadSIGN-0.1.3+mc1.19.2-forge.jar` | 6,656,051 B @ 2026-12-20 08:35:47，MD5 `cbfca5552d8dbddc28c9cbf9564ef69e`；仅静态核验；无 `decor` 创造标签页 |
+| 1.19.2 Fabric | `hrsign-1192-fabric/build/libs/HRoadSIGN-0.1.3+mc1.19.2-fabric.jar` | 6,862,291 B @ 2026-12-20 08:36:08，MD5 `b101ded6bae94d8e73759986e88b5591`；仅静态核验；无创造标签页、无 `decor` 标签页 |
 
 ---
 
 ## 2. 变更记录
+
+### 0.1.3 — 2026-12-20 08:21–08:36（BUILD_VER 69：牌面编辑器 v4 / 国标图标库 / 模板管理 / 渲染 VBO + 虚影·LOD 修复 / howtogo-connect / 1.21.1 改 **NeoForge** / **发布包已刷新**）
+
+- **发布包刷新（t17）**：`C:\Users\hzy\mcstudio\release\` 已换成 **0.1.3 六格**（新建 `1.21.1-neoforge/`、移除 `1.21.1-forge/`，各格旧 0.1.1 已清）；`SHA256SUMS.txt` 重算并自校验 6/6；`rebuild-and-pack.ps1 -SkipBuild -VerifyOnly` **五层判据全过**、六格 `|v69` 与活源 BUILD_VER=69 一致。`rebuild-and-pack.ps1` 的 `$projects` 表与 `check-buildver.ps1` 用法示例已改为 0.1.3 产物名 + `1.21.1-neoforge`。**未发 GitHub release、未上传 CurseForge、未部署用户游戏**（见 t17 后续）。
+- **六格产物**（见上「同族产物」表；version 元数据均 0.1.3）：1.19.2-Forge 6,656,051 B；1.19.2-Fabric 6,862,291 B；1.20.1-Forge 6,664,074 B；1.20.1-Fabric 5,891,628 B；1.21.1-Fabric 6,666,435 B；1.21.1-NeoForge 6,660,336 B。
+- **0.1.3 源码改动**（活源 git `4e983f3..6b64590`，9 文件 +301/−36，全在桶 B(client)）：`GantrySignEditorScreen`（+218 行，龙门架 PPT 牌面编辑器）/ `GantryRenderer` / `HighwayInfoScreenRenderer` / `PosterSelectScreen`（在线直链图片 + 牌面编辑入口）/ `SignDataProvider`（自动同步）/ `SignEditScreen` / `SignRenderer` / `SignVbo`；**新增 8 个 client 类**：`GantryIconLibrary`、`GantryIconPickerScreen`、`GantrySignEditorScreen`、`GantryTemplateBrowserScreen`、`GantryTemplateNameScreen`、`GantryTemplatePickerScreen`、`LupaiUi`、`PosterRemote`。另有编辑器配色/快捷键（文字颜色可调、棕色背景 `#A36927`、`Ctrl+C/X/V/Z/Y`、Esc 自动保存）、出口小牌 6:4 宽度、牌面法线 / 信息屏 PBR 修复、双面自定义路牌两侧独立编辑等 10 个后续提交。
+- **各格同步**：t14（1201/1192 三格：core 已到位不动；1201 桶加 8 类 + 6 文件 3-way；`gen-1192.mjs` 补 1.19.2 API 补丁；1192 双端平台层补 ModBlocks / 3 个 BER / 3 个 net register）；t15（1211 两格：1211 桶 38→46 java，3-way 合并；`CameraRig.clientTick()` 平台无关化；NeoForge 工程同源构建）；t12（`hrsign-1211-neoforge` 工程，NeoForge 21.1.268 + ModDevGradle 2.0.151）。
+- **实机（t16）**：**只有 1.20.1-Forge dev `runClient` PASS**（give 8 物品 / setblock 7 类新方块且渲染正常 / 龙门架·信息屏 VBO 接管 / `SignEditScreen` 打开并选中槽位 / 0 崩溃）。其余 5 格只做静态核验；**1.21.1-NeoForge 从未启动客户端**。报告 `docs/0.1.3-test-report.md`。
+- **未验证 / 已知缺口**：牌面「改字→应用→牌面刷新」未验证（dev 探针键盘注入进不了文本框）；拆装残留目视、Axiom 预览、howtogo-connect 实机 均未验证（环境没有 Axiom / howtogo）；1.19.2 双端无 `decor` 创造标签页（物品在 main 标签 / `/give`）；两个既有模型 ERROR（`info_screen_user.json` / `gantry.json` `Missing from`，0.1.2 同，渲染正常）。
+- **未部署**：t16/t17 均未动用户 HZYMTR 实例。
 
 ### 0.1.2 — 2026-12-20 04:01（t12：1.21.1 发布线从 Forge 改为 **NeoForge**）
 
