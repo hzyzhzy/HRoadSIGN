@@ -295,6 +295,7 @@ public final class GantryVbo {
             if (shader == null) return;
             boolean iris = TrafficLightRenderer.irisInUse();
             if (iris) {
+                if (frameNo % 30 == 0) pruneMissing();
                 if (gDirty) { rebuildGroups(); gDirty = false; }
                 int gd = 0;
                 for (Group g : GROUPS.values()) {
@@ -359,6 +360,25 @@ public final class GantryVbo {
             SEEN.clear();
             frameViewSet = false;
         }
+    }
+
+    /** 方块被挖/替换后尽快从合批组剔除（每 30 帧查一次，避免组 VBO 残留旧牌的残影） */
+    private static void pruneMissing() {
+        if (CACHE.isEmpty()) return;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return;
+        var it = CACHE.entrySet().iterator();
+        boolean changed = false;
+        while (it.hasNext()) {
+            var en = it.next();
+            Inst ins = en.getValue();
+            if (ins.be == null || level.getBlockEntity(ins.be.getBlockPos()) != ins.be) {
+                closeLayers(ins);
+                it.remove();
+                changed = true;
+            }
+        }
+        if (changed) gDirty = true;
     }
 
     private static void cleanup() {
