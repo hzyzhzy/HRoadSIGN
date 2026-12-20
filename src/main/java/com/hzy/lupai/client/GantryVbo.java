@@ -53,16 +53,7 @@ public final class GantryVbo {
         int light;
     }
 
-    private static final class Pending {
-        Inst inst;
-        Matrix4f pose;
-    }
-
-    private record Draw(Layer ly, Matrix4f pose) {
-    }
-
     private static final Map<Long, Inst> CACHE = new HashMap<>();
-    private static final List<Pending> PENDING = new ArrayList<>();
     private static final HashSet<Long> SEEN = new HashSet<>();
     private static final Map<ResourceLocation, RenderType> RT = new HashMap<>();
     private static boolean disabled;
@@ -138,7 +129,7 @@ public final class GantryVbo {
             if (TrafficLightRenderer.shadowPassNow()) return false;
             long key = be.getBlockPos().asLong();
             if (!SEEN.add(key)) return true;
-            if (iris && !frameViewSet) {
+            if (!frameViewSet) {
                 FRAME_VIEW.set(basePose);
                 BlockPos bp0 = be.getBlockPos();
                 FRAME_VIEW.translate(-bp0.getX(), -bp0.getY(), -bp0.getZ());
@@ -149,19 +140,14 @@ public final class GantryVbo {
             long sig = signature(be, light);
             Inst inst = CACHE.get(key);
             if (inst == null || inst.sig != sig) {
-                Inst fresh = bake(be, light, sig);
+                Inst fresh = new Inst();
+                fresh.sig = sig;
                 fresh.be = be; fresh.light = light;
                 gDirty = true;
                 Inst old = CACHE.put(key, inst = fresh);
                 if (old != null) closeLayers(old);
             }
             inst.lastSeen = frameNo;
-            if (inst.layers.length > 0) {
-                Pending pend = new Pending();
-                pend.inst = inst;
-                pend.pose = new Matrix4f(basePose);
-                PENDING.add(pend);
-            }
             return true;
         } catch (Throwable t) {
             disabled = true;
@@ -255,7 +241,7 @@ public final class GantryVbo {
         }
         int tv = 0;
         for (Group g : GROUPS.values()) tv += g.verts;
-        Lupai.LOG.info("[lupai] 龙门架 VBO 光影组批重建: 组={} 顶点={} 实例={}", GROUPS.size(), tv, nc);
+        Lupai.LOG.info("[lupai] 龙门架 VBO 世界组批重建: iris={} 组={} 顶点={} 实例={}", TrafficLightRenderer.irisInUse(), GROUPS.size(), tv, nc);
     }
 
     private static void closeLayers(Inst inst) {
@@ -276,16 +262,12 @@ public final class GantryVbo {
         GROUPS.clear();
         gDirty = true;
         frameViewSet = false;
-        PENDING.clear();
         SEEN.clear();
     }
 
     /** 帧末统一绘制（AFTER_BLOCK_ENTITIES，与红绿灯 drawPendingBodies / DecorVbo / SignVbo 同一处调用） */
     public static void drawPending() {
-        if (PENDING.isEmpty()) {
-            SEEN.clear();
-            return;
-        }
+        if (SEEN.isEmpty()) return;
         frameNo++;
         try {
             if (disabled) return;
@@ -293,62 +275,28 @@ public final class GantryVbo {
             if (TrafficLightRenderer.shadowPassNow()) return;
             var shader = GameRenderer.getRendertypeEntityCutoutNoCullShader();
             if (shader == null) return;
+            if (frameNo % 30 == 0) pruneMissing();
+            if (gDirty) { rebuildGroups(); gDirty = false; }
             boolean iris = TrafficLightRenderer.irisInUse();
-            if (iris) {
-                if (frameNo % 30 == 0) pruneMissing();
-                if (gDirty) { rebuildGroups(); gDirty = false; }
-                int gd = 0;
-                for (Group g : GROUPS.values()) {
-                    if (g.vbo == null || g.verts <= 0) continue;
-                    RenderType rt = RT.computeIfAbsent(g.tex, RenderType::entityCutoutNoCull);
-                    rt.setupRenderState();
-                    RenderSystem.setShaderTexture(0, g.tex);
-                    g.vbo.bind();
-                    g.vbo.drawWithShader(FRAME_VIEW, proj, shader);
-                    VertexBuffer.unbind();
-                    rt.clearRenderState();
-                    gd++;
-                }
-                groupFrames++;
-                groupDraws += gd;
-                if (!loggedGroupDraw) {
-                    loggedGroupDraw = true;
-                    int tv = 0;
-                    for (Group g : GROUPS.values()) tv += g.verts;
-                    Lupai.LOG.info("[lupai] 龙门架 VBO(光影组批) 绘制正常: 组={} 顶点={} 实例={}", GROUPS.size(), tv, CACHE.size());
-                }
-            } else {
-                LinkedHashMap<ResourceLocation, List<Draw>> byTex = new LinkedHashMap<>();
-                for (Pending p : PENDING) {
-                    if (p.inst == null) continue;
-                    for (Layer ly : p.inst.layers) {
-                        if (ly == null || ly.vbo == null) continue;
-                        byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(new Draw(ly, p.pose));
-                    }
-                }
-                for (var en : byTex.entrySet()) {
-                    ResourceLocation tex = en.getKey();
-                    RenderType rt = RT.computeIfAbsent(tex, RenderType::entityCutoutNoCull);
-                    rt.setupRenderState();
-                    RenderSystem.setShaderTexture(0, tex);
-                    for (Draw d : en.getValue()) {
-                        Layer ly = d.ly;
-                        if (ly.vbo == null || ly.verts <= 0) continue;
-                        ly.vbo.bind();
-                        ly.vbo.drawWithShader(d.pose, proj, shader);
-                        VertexBuffer.unbind();
-                    }
-                    rt.clearRenderState();
-                }
+            int gd = 0;
+            for (Group g : GROUPS.values()) {
+                if (g.vbo == null || g.verts <= 0) continue;
+                RenderType rt = RT.computeIfAbsent(g.tex, RenderType::entityCutoutNoCull);
+                rt.setupRenderState();
+                RenderSystem.setShaderTexture(0, g.tex);
+                g.vbo.bind();
+                g.vbo.drawWithShader(FRAME_VIEW, proj, shader);
+                VertexBuffer.unbind();
+                rt.clearRenderState();
+                gd++;
             }
-            if (!loggedDraw) {
-                loggedDraw = true;
-                int tv = 0, tl = 0;
-                for (Pending p : PENDING) {
-                    if (p.inst == null) continue;
-                    for (Layer ly : p.inst.layers) if (ly != null && ly.vbo != null) { tv += ly.verts; tl++; }
-                }
-                Lupai.LOG.info("[lupai] 龙门架 VBO 绘制正常: 本帧 {} 个 VBO / {} 顶点 / {} 个实例", tl, tv, PENDING.size());
+            groupFrames++;
+            groupDraws += gd;
+            if (!loggedGroupDraw) {
+                loggedGroupDraw = true;
+                int tv = 0;
+                for (Group g : GROUPS.values()) tv += g.verts;
+                Lupai.LOG.info("[lupai] 龙门架 VBO(世界组批) 绘制正常: iris={} 组={} 顶点={} 实例={}", iris, GROUPS.size(), tv, CACHE.size());
             }
             if (frameNo % 300 == 0) cleanup();
         } catch (Throwable t) {
@@ -356,7 +304,6 @@ public final class GantryVbo {
             clearAll();
             Lupai.LOG.warn("[lupai] 龙门架 VBO 绘制失败，回退逐顶点渲染: {}", t.toString());
         } finally {
-            PENDING.clear();
             SEEN.clear();
             frameViewSet = false;
         }
