@@ -31,7 +31,7 @@ import java.util.Map;
  */
 public final class RoadSignShapes {
     private static final int S = 512;
-    private static final int N = 72;
+    private static final int N = 240;
     private static final float THICK = 0.0625f / 4f;
     private static final Map<Integer, float[][]> ICON_OUTLINES = new HashMap<>();
     private static final Map<Integer, ResourceLocation> BLANK = new HashMap<>();
@@ -101,10 +101,10 @@ public final class RoadSignShapes {
                 double dx = Math.cos(th), dy = -Math.sin(th);   // 贴图坐标系 y 向下
                 double maxT = 0;
                 double tTop = Math.hypot(W, H) * 0.6;
-                for (double t = tTop; t >= 0; t -= 0.5) {
+                for (double t = tTop; t >= 0; t -= 0.3) {
                     int px = (int) Math.round(cx + dx * t), py = (int) Math.round(cy + dy * t);
                     if (px < 0 || py < 0 || px >= W || py >= H) continue;
-                    if (alpha[py * W + px] > 70) { maxT = t; break; }
+                    if (alpha[py * W + px] > 8) { maxT = t; break; }
                 }
                 // 世界单位：贴图整幅 = 牌位 1.125（±0.5 对应 ±半幅）
                 o[i][0] = (float) (dx * maxT / W);
@@ -179,11 +179,12 @@ public final class RoadSignShapes {
         float zf = zFront + THICK, zb = zFront;
         float[][] w = new float[N][2];
         float[][] uv = new float[N][2];
+        final float EXP = 1.015f;   // 轮廓外扩 1.5%，避免边缘抗锯齿被裁切
         for (int i = 0; i < N; i++) {
-            w[i][0] = o[i][0] * 2f * half;
-            w[i][1] = cy + o[i][1] * 2f * half;
-            uv[i][0] = 0.5f + o[i][0];
-            uv[i][1] = 0.5f - o[i][1];
+            w[i][0] = o[i][0] * 2f * half * EXP;
+            w[i][1] = cy + o[i][1] * 2f * half * EXP;
+            uv[i][0] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * EXP));
+            uv[i][1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * EXP));
         }
         // 正面（+Z）
         for (int i = 0; i < N; i++) {

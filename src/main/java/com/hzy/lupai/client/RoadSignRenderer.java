@@ -68,7 +68,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
     public static void renderModel(PoseStack pose, MultiBufferSource buf, int light, RoadSignBlockEntity be) {
         ensure();
         if (MODEL != null) {
-            VertexConsumer vc = buf.getBuffer(RenderType.entityCutout(SKEL_TEX));
+            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(SKEL_TEX));
             MODEL.feedWorldFiltered(vc, pose.last().pose(), light, 1f, 1f, 1f, 1f, null);
         }
         for (int slot = 0; slot < 2; slot++) {
@@ -80,7 +80,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             int icon = be.getIcon(slot);
             if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
             // 牌面背后的外壳板：直接用之前的金属外壳贴图（metal.png + metal_n + metal_s）
-            VertexConsumer mv = buf.getBuffer(RenderType.entityCutout(METAL_TEX));
+            VertexConsumer mv = buf.getBuffer(RenderType.entityCutoutNoCull(METAL_TEX));
             quad(mv, pose.last().pose(), -PLATE_HALF_W, PLATE_HALF_W, y0, y1, PLATE_Z, light);
             RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z + 0.0005f, PLATE_HALF_W);
         }
