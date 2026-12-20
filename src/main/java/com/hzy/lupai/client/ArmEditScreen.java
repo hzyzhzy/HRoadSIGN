@@ -82,6 +82,7 @@ public class ArmEditScreen extends Screen {
             TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT,
             TrafficLightBlockEntity.SLOT_LIGHT_RIGHT,
             TrafficLightBlockEntity.SLOT_SIGN,
+        TrafficLightBlockEntity.SLOT_ROUND,
             TrafficLightBlockEntity.SLOT_ROADNAME,
             ROADNAME_MANUAL
     };
@@ -329,6 +330,10 @@ public class ArmEditScreen extends Screen {
         boolean wantManual = (kind == ROADNAME_MANUAL);
         if (wantManual) kind = TrafficLightBlockEntity.SLOT_ROADNAME;
         be.setSlot(i, kind);
+        if (kind == TrafficLightBlockEntity.SLOT_ROUND) {
+            // 标志牌：先选形状（圆/正三角/倒三角/八角），再选对应形状的标志；本地保存，退出时随 SaveAll 提交
+            net.minecraft.client.Minecraft.getInstance().setScreen(new RoadFlagShapePickScreen(this, pos, i));
+        }
         // 只更新**被改的那一格**对应的按钮：它按屏幕位置存，倒序时位置 = n-1-i
         int slotPos = slotReverse ? (length - 1 - i) : i;
         if (slotPos >= 0 && slotPos < slotButtons.size()) {
@@ -371,6 +376,7 @@ public class ArmEditScreen extends Screen {
             case TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT -> "§a↑";
             case TrafficLightBlockEntity.SLOT_LIGHT_RIGHT -> "§b→";
             case TrafficLightBlockEntity.SLOT_SIGN -> "§d▣";
+        case TrafficLightBlockEntity.SLOT_ROUND -> "§c◉";
             case TrafficLightBlockEntity.SLOT_ROADNAME -> "§b路";
             case ROADNAME_MANUAL -> "§e✎";
             default -> "§8·";
@@ -385,6 +391,7 @@ public class ArmEditScreen extends Screen {
             case TrafficLightBlockEntity.SLOT_LIGHT_STRAIGHT -> "直行箭头";
             case TrafficLightBlockEntity.SLOT_LIGHT_RIGHT -> "右转箭头";
             case TrafficLightBlockEntity.SLOT_SIGN -> "违法抓拍牌";
+        case TrafficLightBlockEntity.SLOT_ROUND -> "标志牌（圆/三角…）";
             case TrafficLightBlockEntity.SLOT_ROADNAME -> "路名牌（自动）";
             case ROADNAME_MANUAL -> "路名牌（手动填）";
             default -> "空（不挂）";
@@ -584,6 +591,8 @@ public class ArmEditScreen extends Screen {
             tbe.setHorizontal(horizontal);
             int[] slots = new int[length];
             for (int i = 0; i < length; i++) slots[i] = tbe.getSlot(i);
+        int[] roundIcons = new int[length];
+        for (int i = 0; i < length; i++) roundIcons[i] = tbe.getSlotRoundIcon(i);
             if (targetEye != null) {
                 tbe.setPreviewCam(targetEye.x, targetEye.y, targetEye.z, targetYaw, targetPitch);
             }
@@ -594,7 +603,7 @@ public class ArmEditScreen extends Screen {
                         targetEye != null ? targetEye.x : 0.0,
                         targetEye != null ? targetEye.y : 0.0,
                         targetEye != null ? targetEye.z : 0.0,
-                        targetYaw, targetPitch));
+                        targetYaw, targetPitch).setRoundIcons(roundIcons));
             } catch (Throwable t) {
                 com.hzy.lupai.Lupai.LOG.warn("[lupai] 保存信号杆失败", t);
             }

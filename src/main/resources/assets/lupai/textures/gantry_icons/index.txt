@@ -67,3 +67,18 @@ icon_svc_repair	81	209	服务区修理店
 icon_svc_food	197	215	服务区饮食
 icon_svc_parking	189	228	服务区停车区
 icon_tunnel	484	512	隧道
+limit_max_30	256	256	最高限速 30
+limit_max_40	256	256	最高限速 40
+limit_max_50	256	256	最高限速 50
+limit_max_60	256	256	最高限速 60
+limit_max_70	256	256	最高限速 70
+limit_max_80	256	256	最高限速 80
+limit_max_90	256	256	最高限速 90
+limit_max_100	256	256	最高限速 100
+limit_max_110	256	256	最高限速 110
+limit_max_120	256	256	最高限速 120
+limit_min_40	256	256	最低限速 40
+limit_min_50	256	256	最低限速 50
+limit_min_60	256	256	最低限速 60
+limit_unlimited	256	256	不限速道路
+limit_unlimited_blank	256	256	不限速道路（无数字）

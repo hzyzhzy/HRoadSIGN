@@ -396,6 +396,11 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             if (liveOnly) drawRoadNamePlate(pose, buf, be, i, len, light);
             return;
         }
+        // 标志牌（圆 / 正三角 / 倒三角 / 八角）：挂在灯杆槽位上，背部竖杆 + 扣件连接横杆
+        if (kind == TrafficLightBlockEntity.SLOT_ROUND) {
+            if (liveOnly) drawRoundSign(pose, buf, be, i, len, light);
+            return;
+        }
         String type = lampType(kind);
         if (type == null) return;   // 交通标志等型号还没接
 
@@ -1614,6 +1619,44 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
      * 差别只在尺寸和内容：牌子高度取灯箱的一半
      * （{@code LAMP_HEIGHT × LAMP_SCALE × 0.5}），宽高比照贴图原始 196:246 走，图片不会被拉变形。
      */
+    /** 灯杆上的「标志牌」（圆/正三角/倒三角/八角）：同路牌挂法，竖杆 + 扣件 + 按图标形状生成的牌体 */
+    private static void drawRoundSign(PoseStack pose, MultiBufferSource buf,
+                                      TrafficLightBlockEntity be, int i, int len, int light) {
+        float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
+        float centerY = TrafficLightBlockEntity.ARM_Y;
+        float radius = armRadiusAt(i, len);
+        VertexConsumer vcM = buf.getBuffer(cutout(AGED_TEX));
+        final float barHalfW = 0.050f;
+        final float barHalfT = 0.0125f;
+        float barZ = radius + barHalfT;
+        final float halfW = 0.50f;
+        float top = centerY + halfW, bot = centerY - halfW;
+        // 背部竖杆（同 drawSignPlate）
+        pose.pushPose();
+        pose.translate(cx, 0f, barZ);
+        boxLit(pose.last(), vcM, -barHalfW, bot, -barHalfT, barHalfW, top, barHalfT, 0f, 0f, 1f, light);
+        pose.popPose();
+        // 扣件套在横杆上（同 drawSignPlate）
+        float collarR = radius * 1.35f;
+        final float collarHalf = 0.085f;
+        pose.pushPose();
+        pose.translate(cx, centerY, 0f);
+        coneX(pose.last(), vcM, -collarHalf, collarHalf, 0f, collarR, collarR, light);
+        ringX(pose.last(), vcM, -collarHalf, 0f, radius, collarR, -1f, light);
+        ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
+        pose.popPose();
+        final float halfT = 0.015f;
+        float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
+        int icon = be.getSlotRoundIcon(i);
+        OcelotSignLibrary.Entry e = OcelotSignLibrary.at(icon);
+        int shape = e == null ? 0 : e.shape;
+        if (e == null) icon = OcelotSignLibrary.firstOfShape(0);
+        pose.pushPose();
+        pose.translate(cx, 0f, 0f);
+        RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zCenter - 0.008f, halfW);
+        pose.popPose();
+    }
+
     private static void drawSignPlate(PoseStack pose, MultiBufferSource buf,
                                       int i, int len, int light) {
         float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);

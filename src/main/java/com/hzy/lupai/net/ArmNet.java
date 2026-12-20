@@ -108,6 +108,8 @@ public final class ArmNet {
         /** 灯箱是否横放（整根杆一起） */
         final boolean horizontal;
         final float camX, camY, camZ, camYaw, camPitch;
+        /** 每槽标志牌图标下标（-1=未选/默认），随 SaveAll 一起提交 */
+        int[] roundIcons = new int[0];
 
         public SaveAll(BlockPos pos, int length, int[] slots, boolean horizontal,
                        double camX, double camY, double camZ, float camYaw, float camPitch) {
@@ -122,11 +124,15 @@ public final class ArmNet {
             this.camPitch = camPitch;
         }
 
+        public SaveAll setRoundIcons(int[] arr) { this.roundIcons = arr == null ? new int[0] : arr; return this; }
+
         static void encode(SaveAll m, FriendlyByteBuf buf) {
             buf.writeBlockPos(m.pos);
             buf.writeVarInt(m.length);
             buf.writeVarInt(m.slots.length);
             for (int s : m.slots) buf.writeVarInt(s);
+        buf.writeVarInt(m.roundIcons.length);
+        for (int s : m.roundIcons) buf.writeVarInt(s);
             buf.writeBoolean(m.horizontal);
             buf.writeFloat(m.camX);
             buf.writeFloat(m.camY);
@@ -141,6 +147,9 @@ public final class ArmNet {
             int n = buf.readVarInt();
             this.slots = new int[n];
             for (int i = 0; i < n; i++) slots[i] = buf.readVarInt();
+        int rn = buf.readVarInt();
+        this.roundIcons = new int[rn];
+        for (int i = 0; i < rn; i++) roundIcons[i] = buf.readVarInt();
             this.horizontal = buf.readBoolean();
             this.camX = buf.readFloat();
             this.camY = buf.readFloat();
@@ -165,6 +174,7 @@ public final class ArmNet {
                     tbe.setSlot(i, m.slots[i]);
                 }
                 tbe.setHorizontal(m.horizontal);
+        for (int i = 0; i < m.roundIcons.length; i++) tbe.setSlotRoundIcon(i, m.roundIcons[i]);
                 tbe.setPreviewCam(m.camX, m.camY, m.camZ, m.camYaw, m.camPitch);
                 tbe.sync();
                 Lupai.LOG.info("[lupai] 已保存信号杆 pos={} 长度={} 挂件={} 横放={}",

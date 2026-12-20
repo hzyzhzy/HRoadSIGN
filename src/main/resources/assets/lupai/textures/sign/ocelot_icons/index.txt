@@ -145,3 +145,4 @@
 0	g_pdf_check_border.png	口岸检查
 0	g_pdf_keep_distance.png	车距确认
 0	g_pdf_yield_down.png	会车让行
+0	limit_unlimited_blank.png	不限速道路（无数字）
