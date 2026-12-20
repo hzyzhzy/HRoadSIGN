@@ -97,7 +97,7 @@ public final class SignFlagLibrary {
             if (in == null) { THUMB.put(i, null); return null; }
             NativeImage ni = NativeImage.read(in);
             net.minecraft.client.renderer.texture.DynamicTexture tex = new net.minecraft.client.renderer.texture.DynamicTexture(ni);
-            ResourceLocation r = Minecraft.getInstance().getTextureManager().register("内置标志库_icon_" + i, tex);
+            ResourceLocation r = Minecraft.getInstance().getTextureManager().register("flag_icon_" + i, tex);
             THUMB.put(i, r);
             return r;
         } catch (Throwable t) {
