@@ -12,12 +12,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 龙门架扳手编辑界面（灯杆 ArmEditScreen 的样式：每格一个槽位按钮，每格独立配置）。
- * 选中一个槽位后在底部面板里改：
- *   类型（空 / 违法抓拍牌 / 海报牌 / 海报牌+出口编号牌）
- *   尺寸（6×4 / 5×4 / 4×4 / 3.5×3.5 / 7×4，对应独立 OBJ 牌体）
- *   图片（打开与 PosterSelectScreen 完全相同的选图界面，带缩略图/路径/分页，选中回调到这一槽）
- *   出口编号（直接输入字符串，比如 1、2、G4）+ 位置（右上 / 左上），照海报路牌的 exitCode/exitCorner 设计
+  * 龙门架扳手编辑界面（灯杆 ArmEditScreen 的样式：每格一个槽位按钮，每格独立配置）。
+  * 选中一个槽位后在底部面板里改：
+  * 类型（空 / 违法抓拍牌 / 海报牌 / 海报牌+出口编号牌）
+  * 尺寸（6×4 / 5×4 / 4×4 / 3.5×3.5 / 7×4，对应独立 OBJ 牌体）
+  * 图片（打开与 PosterSelectScreen 完全相同的选图界面，带缩略图/路径/分页，选中回调到这一槽）
+  * 出口编号（直接输入字符串，比如 1、2、G4）+ 位置（右上 / 左上），照海报路牌的 exitCode/exitCorner 设计
  */
 public class GantryEditScreen extends Screen {
 
@@ -38,7 +38,7 @@ public class GantryEditScreen extends Screen {
     /** 路牌类型的下拉菜单（与红绿灯 ArmEditScreen 的部件下拉同一套交互：按钮展开 → 点选项选中） */
     private boolean kindMenuOpen;
     private int menuX, menuY;
-    private static final int KIND_MENU_W = 230, KIND_MENU_ITEM_H = 16, KIND_MENU_GAP = 2;
+    private static final int KIND_MENU_W = 250, KIND_MENU_ITEM_H = 18, KIND_MENU_GAP = 2;
     private EditBox exitBox;
 
     private static final String[] KIND_LABEL = {"空（不挂）", "违法抓拍牌", "海报牌（可编辑图片）", "海报牌 + 出口编号牌"};
@@ -259,9 +259,9 @@ public class GantryEditScreen extends Screen {
     /** 在某个槽位按钮上方弹出类型下拉（与灯杆界面一致：点槽位直接选部件/类型） */
     private void openKindMenuAt(int anchorX, int anchorY, int anchorH) {
         int n = KIND_LABEL.length;
-        menuX = Math.max(4, Math.min(anchorX, this.width - KIND_MENU_W - 4));
-        menuY = anchorY - KIND_MENU_GAP - n * KIND_MENU_ITEM_H - 10;
-        if (menuY < 4) menuY = anchorY + anchorH + KIND_MENU_GAP;
+        // 固定在屏幕中上部空白处展开：不再压在底部按钮行（尺寸/图片/编辑牌面/位置）上导致文字混叠
+        menuX = Math.max(4, (this.width - KIND_MENU_W) / 2);
+        menuY = 84;
         kindMenuOpen = true;
     }
 
@@ -323,6 +323,7 @@ public class GantryEditScreen extends Screen {
         }
         if (kindMenuOpen) {
             int n = KIND_LABEL.length;
+            g.fill(menuX - 4, menuY - 4, menuX + KIND_MENU_W + 4, menuY + n * KIND_MENU_ITEM_H + 4, 0xFF05070A);
             g.fill(menuX - 2, menuY - 2, menuX + KIND_MENU_W + 2, menuY + n * KIND_MENU_ITEM_H + 2, 0xFF10131A);
             for (int i = 0; i < n; i++) {
                 int yy = menuY + i * KIND_MENU_ITEM_H;
@@ -330,7 +331,7 @@ public class GantryEditScreen extends Screen {
                 int cur = selected >= 0 ? kinds[selected] : -1;
                 if (hov) g.fill(menuX, yy, menuX + KIND_MENU_W, yy + KIND_MENU_ITEM_H, 0x40FFFFFF);
                 else if (i == cur) g.fill(menuX, yy, menuX + KIND_MENU_W, yy + KIND_MENU_ITEM_H, 0x28FFD24A);
-                g.drawString(this.font, (i == cur ? "§e▸ " : "§f") + KIND_LABEL[i], menuX + 4, yy + 4, 0xFFFFFF);
+                g.drawString(this.font, (i == cur ? "§e▸ " : "§f") + KIND_LABEL[i], menuX + 6, yy + 5, 0xFFFFFF);
             }
         }
     }

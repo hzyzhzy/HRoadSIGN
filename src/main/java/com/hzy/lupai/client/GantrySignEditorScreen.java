@@ -882,6 +882,55 @@ public class GantrySignEditorScreen extends Screen {
 
     // 交互
 
+    /** 未旋转（图形本地坐标系）的屏幕像素顶点，供旋转态选中框绘制用 */
+    private double[][] handlesRawOf(Item it) {
+        List<double[]> out = new ArrayList<>();
+        if (it.shape >= 0) {
+            if (it.shape == 3 && it.circ != null) {
+                float ccx = (it.circ[0] + it.circ[2]) / 2, ccy = (it.circ[1] + it.circ[3]) / 2;
+                out.add(new double[]{px + it.circ[0] * pw, py + ccy * ph});
+                out.add(new double[]{px + it.circ[2] * pw, py + ccy * ph});
+                out.add(new double[]{px + ccx * pw, py + it.circ[1] * ph});
+                out.add(new double[]{px + ccx * pw, py + it.circ[3] * ph});
+            } else if (it.poly != null) {
+                for (int i = 0; i + 1 < it.poly.length; i += 2) out.add(new double[]{px + it.poly[i] * pw, py + it.poly[i + 1] * ph});
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    /** 选中框（未旋转屏幕像素）：{中心x, 中心y, 半宽, 半高} */
+    private double[] selBox(Item it) {
+        if (it.shape >= 0) {
+            double[][] hs = handlesRawOf(it);
+            if (hs.length == 0) return null;
+            double minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+            for (double[] h : hs) { minx = Math.min(minx, h[0]); maxx = Math.max(maxx, h[0]); miny = Math.min(miny, h[1]); maxy = Math.max(maxy, h[1]); }
+            return new double[]{(minx + maxx) / 2.0, (miny + maxy) / 2.0, (maxx - minx) / 2.0 + 4, (maxy - miny) / 2.0 + 4};
+        }
+        float targetH = it.size * ph;
+        int cx = Math.round(px + it.x * pw), cy = Math.round(py + it.y * ph);
+        int bw;
+        if (it.icon >= 0) {
+            GantryIconLibrary.Icon ic = GantryIconLibrary.at(it.icon);
+            bw = Math.max(10, Math.round(targetH * (ic == null ? 1f : (float) ic.w / Math.max(1, ic.h)) / 2f)) + 4;
+        } else {
+            float s = Math.max(0.25f, targetH / 9f);
+            String txt = it.dyn >= 0 ? dynText(it.dyn) : (it.text == null ? "" : it.text);
+            bw = Math.max(10, Math.round(this.font.width(txt) * s / 2f)) + 4;
+        }
+        int bh = Math.max(8, Math.round(targetH / 2f)) + 4;
+        return new double[]{cx, cy, bw, bh};
+    }
+
+    /** 旋转手柄屏幕坐标：未旋转时在选中框上边中点上方 18px，随 rot 绕中心旋转 */
+    private double[] rotHandlePos(Item it) {
+        double[] b = selBox(it);
+        double rad = Math.toRadians(it.rot), cs = Math.cos(rad), sn = Math.sin(rad);
+        double dy = -(b[3] + 18);
+        return new double[]{b[0] - dy * sn, b[1] + dy * cs};
+    }
+
     /** 屏幕像素下的选中项顶点（供顶点拖动命中测试）：返回 [x,y] 数组 */
     private double[][] handlesOf(Item it) {
         List<double[]> out = new ArrayList<>();
@@ -984,27 +1033,17 @@ public class GantrySignEditorScreen extends Screen {
         if (mx >= px && mx < px + pw && my >= py && my < py + ph) {
             if (selected >= 0 && selected < items.size()) {
                 Item selIt = items.get(selected);
-                int rhx = Integer.MIN_VALUE, rhy = Integer.MIN_VALUE;
-                if (selIt.shape >= 0) {
-                    double minx = 1e9, maxx = -1e9, miny = 1e9;
-                    for (double[] hh : handlesOf(selIt)) { minx = Math.min(minx, hh[0]); maxx = Math.max(maxx, hh[0]); miny = Math.min(miny, hh[1]); }
-                    rhx = (int) Math.round((minx + maxx) / 2.0); rhy = (int) Math.round(miny - 18);
-                } else if (selIt.icon >= 0) {
-                    float targetH = selIt.size * ph;
-                    int cx = Math.round(px + selIt.x * pw), cy = Math.round(py + selIt.y * ph);
-                    GantryIconLibrary.Icon ic = GantryIconLibrary.at(selIt.icon);
-                    int bw2 = Math.max(10, Math.round(targetH * (ic == null ? 1f : (float) ic.w / Math.max(1, ic.h)) / 2f)) + 4;
-                    int bh2 = Math.max(8, Math.round(targetH / 2f)) + 4;
-                    rhx = cx; rhy = cy - bh2 - 18;
-                }
-                if (rhx > -100000 && Math.hypot(mx - rhx, my - rhy) <= 10) {
-                    pushUndo();
-                    rotating = true;
-                    rotCenterX = px + selIt.x * pw;
-                    rotCenterY = py + selIt.y * ph;
-                    rotStartAngle = Math.atan2(my - rotCenterY, mx - rotCenterX);
-                    rotStartRot = selIt.rot;
-                    return true;
+                if (selIt.shape >= 0 || selIt.icon >= 0) {
+                    double[] rh = rotHandlePos(selIt);
+                    if (Math.hypot(mx - rh[0], my - rh[1]) <= 10) {
+                        pushUndo();
+                        rotating = true;
+                        rotCenterX = px + selIt.x * pw;
+                        rotCenterY = py + selIt.y * ph;
+                        rotStartAngle = Math.atan2(my - rotCenterY, mx - rotCenterX);
+                        rotStartRot = selIt.rot;
+                        return true;
+                    }
                 }
             }
             // 选中图形 → 先看顶点手柄
@@ -1269,41 +1308,36 @@ public class GantrySignEditorScreen extends Screen {
             g.blit(previewId, px, py, pw, ph, 0f, 0f, previewW, previewH, previewW, previewH);
         }
 
-        // 选中项轮廓 + 图形顶点手柄
+        // 选中项轮廓 + 图形顶点手柄：整组（选框/手柄/旋转手柄）随图形绕中心一起旋转
         if (selected >= 0 && selected < items.size()) {
             Item it = items.get(selected);
-            if (it.shape >= 0) {
-                for (double[] h : handlesOf(it)) {
-                    int hx = (int) Math.round(h[0]), hy = (int) Math.round(h[1]);
-                    g.fill(hx - 3, hy - 3, hx + 3, hy + 3, 0xFFFF9F0A);
-                    g.fill(hx - 1, hy - 1, hx + 1, hy + 1, 0xFFFFFFFF);
+            boolean isShape = it.shape >= 0, isIcon = it.icon >= 0;
+            double[] sbx = selBox(it);
+            if (sbx != null) {
+                double cx0 = sbx[0], cy0 = sbx[1], bw0 = sbx[2], bh0 = sbx[3];
+                g.pose().pushPose();
+                if ((isShape || isIcon) && it.rot != 0f) {
+                    g.pose().translate(cx0, cy0, 0);
+                    g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(it.rot));
+                    g.pose().translate(-cx0, -cy0, 0);
                 }
-                double sminx = 1e9, smaxx = -1e9, sminy = 1e9;
-                for (double[] hh : handlesOf(it)) { sminx = Math.min(sminx, hh[0]); smaxx = Math.max(smaxx, hh[0]); sminy = Math.min(sminy, hh[1]); }
-                int shx = (int) Math.round((sminx + smaxx) / 2.0), shy = (int) Math.round(sminy - 18);
-                g.fill(shx - 1, (int) Math.round(sminy) - 2, shx + 1, shy, 0xFFFF9F0A);
-                g.fill(shx - 5, shy - 5, shx + 5, shy + 5, 0xFFFF9F0A);
-                g.fill(shx - 2, shy - 2, shx + 2, shy + 2, 0xFFFFFFFF);
-            } else {
-                float targetH = it.size * ph;
-                int cx = Math.round(px + it.x * pw), cy = Math.round(py + it.y * ph);
-                int bw;
-                if (it.icon >= 0) {
-                    GantryIconLibrary.Icon ic = GantryIconLibrary.at(it.icon);
-                    bw = Math.max(10, Math.round(targetH * (ic == null ? 1f : (float) ic.w / Math.max(1, ic.h)) / 2f)) + 4;
-                } else {
-                    float s = Math.max(0.25f, targetH / 9f);
-                    String txt = it.dyn >= 0 ? dynText(it.dyn) : (it.text == null ? "" : it.text);
-                    bw = Math.max(10, Math.round(this.font.width(txt) * s / 2f)) + 4;
+                if (isShape) {
+                    for (double[] h : handlesRawOf(it)) {
+                        int hx = (int) Math.round(h[0]), hy = (int) Math.round(h[1]);
+                        g.fill(hx - 3, hy - 3, hx + 3, hy + 3, 0xFFFF9F0A);
+                        g.fill(hx - 1, hy - 1, hx + 1, hy + 1, 0xFFFFFFFF);
+                    }
                 }
-                int bh = Math.max(8, Math.round(targetH / 2f)) + 4;
-                LupaiUi.outline(g, cx - bw, cy - bh, cx + bw, cy + bh, 3, 0xFFFF9F0A);
-                        if (it.icon >= 0) {
-                            int rhx = cx, rhy = cy - bh - 18;
-                            g.fill(cx - 1, cy - bh - 2, cx + 1, rhy, 0xFFFF9F0A);
-                            g.fill(rhx - 5, rhy - 5, rhx + 5, rhy + 5, 0xFFFF9F0A);
-                            g.fill(rhx - 2, rhy - 2, rhx + 2, rhy + 2, 0xFFFFFFFF);
-                        }
+                int bx0 = (int) Math.round(cx0 - bw0), bx1 = (int) Math.round(cx0 + bw0);
+                int by0 = (int) Math.round(cy0 - bh0), by1 = (int) Math.round(cy0 + bh0);
+                LupaiUi.outline(g, bx0, by0, bx1, by1, 3, 0xFFFF9F0A);
+                if (isShape || isIcon) {
+                    int rhx = (int) Math.round(cx0), rhy = (int) Math.round(cy0 - bh0 - 18);
+                    g.fill(rhx - 1, by0 - 2, rhx + 1, rhy, 0xFFFF9F0A);
+                    g.fill(rhx - 5, rhy - 5, rhx + 5, rhy + 5, 0xFFFF9F0A);
+                    g.fill(rhx - 2, rhy - 2, rhx + 2, rhy + 2, 0xFFFFFFFF);
+                }
+                g.pose().popPose();
             }
         }
         if (dragging && guideV) {
