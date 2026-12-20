@@ -13,9 +13,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * 槽位 0 = 上槽，1 = 下槽；每槽保存：形状 / 图案图标下标 / 底色下标。
  */
 public class RoadSignBlockEntity extends BlockEntity {
-    /** 形状（对应 Ocelotsign 模组的形状模型）：0 圆形，1 警告三角，2 让行倒三角，3 停车八角，4 矩形 */
-    public static final String[] SHAPE_NAMES = {"圆形", "警告三角", "让行倒三角", "停车八角", "矩形"};
-    public static final int SHAPE_COUNT = 5;
+    /** 形状：0 圆形，1 正三角，2 倒三角，3 八角形（几何为圆润牌体，贴图是选中的预制标志） */
+    public static final String[] SHAPE_NAMES = {"圆形", "正三角", "倒三角", "八角形"};
+    public static final int SHAPE_COUNT = 4;
     public static final String[] COLOR_NAMES = {"蓝", "黄", "红", "白", "绿"};
     public static final int[] COLORS = {0xFF1B4EA9, 0xFFFFC20E, 0xFFD7263D, 0xFFFFFFFF, 0xFF007A33};
 

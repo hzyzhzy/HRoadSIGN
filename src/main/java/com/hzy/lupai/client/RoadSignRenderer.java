@@ -70,52 +70,16 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             VertexConsumer vc = buf.getBuffer(RenderType.entityCutout(SKEL_TEX));
             MODEL.feedWorldFiltered(vc, pose.last().pose(), light, 1f, 1f, 1f, 1f, null);
         }
-        Matrix4f mat = pose.last().pose();
         for (int slot = 0; slot < 2; slot++) {
             if (!be.isEnabled(slot)) continue;   // 关闭：不显示这一槽的牌
             float y0 = slot == 0 ? TOP_Y0 : BOT_Y0;
             float y1 = slot == 0 ? TOP_Y1 : BOT_Y1;
             float cy = (y0 + y1) / 2f;
-
-            // 1) 牌板底（米白），整块不透明
-            VertexConsumer mv = buf.getBuffer(RenderType.entityCutout(MASK_TEX));
-            quad(mv, mat, -PLATE_HALF_W, PLATE_HALF_W, y0, y1, PLATE_Z, light);
-
-            // 2) 替换上 Ocelotsign 的形状模型（圆牌按颜色换模型；三角/倒三角/八角固定模型；矩形用蓝 middle）
-            // 圆润形状牌体（由 Ocelotsign 形状设计转成的平滑圆角轮廓 + 挤出厚度）
-            RoadSignShapes.renderPlate(pose, buf, light, be.getShape(slot), be.getColor(slot), cy, PLATE_Z, PLATE_HALF_W);
-
-            // 3) 图案（图标库图标，透明底，居中在牌面前）
+            int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
-            if (icon >= 0) {
-                ResourceLocation itex = RoadSignTextures.getIcon(icon);
-                if (itex != null) {
-                    float hw = PLATE_HALF_W * 0.70f;
-                    VertexConsumer iv = buf.getBuffer(RenderType.entityCutoutNoCull(itex));
-                    quad(iv, mat, -hw, hw, cy - hw, cy + hw, PLATE_Z + 0.0625f + 0.002f, light);
-                }
-            }
+            if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
+            RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z, PLATE_HALF_W);
         }
     }
 
-    private static String modelKey(int shape, int color) {
-        int c = Math.max(0, Math.min(COLOR_KEYS.length - 1, color));
-        return switch (shape) {
-            case 0 -> COLOR_KEYS[c] + "_round";   // 圆形
-            case 1 -> "warning";                  // 警告三角
-            case 2 -> "yield";                    // 让行倒三角
-            case 3 -> "stop";                     // 停车八角
-            case 4 -> "rect";                     // 矩形
-            default -> null;
-        };
-    }
-
-    /** +Z 朝向的牌面四边形：UV v=0 在顶部 */
-    private static void quad(VertexConsumer vc, Matrix4f m, float x0, float x1, float y0, float y1, float z, int light) {
-        Matrix3f nm = new Matrix3f(m);
-        vc.vertex(m, x0, y0, z).color(255, 255, 255, 255).uv(0f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y0, z).color(255, 255, 255, 255).uv(1f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y1, z).color(255, 255, 255, 255).uv(1f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x0, y1, z).color(255, 255, 255, 255).uv(0f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-    }
 }

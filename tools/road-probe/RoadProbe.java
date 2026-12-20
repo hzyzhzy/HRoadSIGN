@@ -232,8 +232,10 @@ public final class RoadProbe {
         System.out.printf(Locale.ROOT,"%s cells=%d sections=%d pageBytes=%d uniqueShapes=%d aabbs=%d maxPerCell=%d sweeps=%d maxPointError=%.6f maxStep=%.6f IVextra=%d/%d IVmaxExtra=%.6f at s=%.3f u=%.2f above0.15=%d%n",
                 label,index.cells,index.sections.size(),bytes,index.palette.size()-1,boxes,maxBoxes,tests,maxError,maxStep,extra,ivHits,ivExtra,worstS,worstU,large);
     }
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws Exception { run(args); }
+    static RoadBake.Index run(String[] args) throws Exception {
         controls();
+        RoadBake.Index mixed=null;
         Path folder=Path.of(args[1]);
         var longPaint=RoadSamples.decor(folder,"fishbone_line_a");
         var shortPaint=RoadSamples.decor(folder,"fishbone_line_b");
@@ -280,10 +282,11 @@ public final class RoadProbe {
                 }
                 System.out.println("fence center misses at 1/"+n+" = "+miss+"/"+((int)L*8-1));
                 if(n==8)check(miss==0,"细网格护栏中线仍有漏碰");
-                if(n!=deckN)drive(after);
+                if(n!=deckN){drive(after);mixed=after;}
             }
             mesh(solids,paint,List.of(rail,start,end,side,iron,thin,arrow,ramp,slab,cone,drain));
         }
-        System.out.println("PASS");
+        System.out.println("ROAD PASS");
+        return Objects.requireNonNull(mixed);
     }
 }

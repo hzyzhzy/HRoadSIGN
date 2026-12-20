@@ -66,22 +66,22 @@ public class RoadSignEditScreen extends Screen {
                 RoadSignBlockEntity e = be();
                 if (e == null) return;
                 e.setShape(slot, s);
-                // 换形状后：原来的图案若不属于这个形状，就清掉
-                if (e.getIcon(slot) >= 0 && !RoadSignTextures.allowedForShape(s, e.getIcon(slot))) e.setIcon(slot, -1);
+                // 换形状后：原来的图案若不属于这个形状，就换成该形状的默认预制标志
+                OcelotSignLibrary.Entry cur = OcelotSignLibrary.at(e.getIcon(slot));
+                if (cur == null || cur.shape != s) e.setIcon(slot, OcelotSignLibrary.firstOfShape(s));
                 send();
                 refreshLabels();
             }).bounds(panelX + col * (bw + 6), y + row * 23, bw, 20).build());
         }
         y += ((RoadSignBlockEntity.SHAPE_COUNT + 1) / 2) * 23 + 4;
         bIcon = addRenderableWidget(Button.builder(Component.literal("图案"), b -> {
-            Minecraft.getInstance().setScreen(new GantryIconPickerScreen(this, idx -> {
-                RoadSignBlockEntity e = be();
-                if (e == null) return;
-                e.setIcon(slot, idx);
+            RoadSignBlockEntity e = be();
+            if (e == null) return;
+            Minecraft.getInstance().setScreen(new OcelotIconPickerScreen(this, e.getShape(slot), idx -> {
+                RoadSignBlockEntity e2 = be();
+                if (e2 == null) return;
+                e2.setIcon(slot, idx);
                 send();
-            }, idx -> {
-                RoadSignBlockEntity e = be();
-                return e != null && RoadSignTextures.allowedForShape(e.getShape(slot), idx);
             }));
         }).bounds(panelX, y, panelW, 20).build());
         y += 24;
@@ -120,7 +120,9 @@ public class RoadSignEditScreen extends Screen {
         if (bOn != null) bOn.setMessage(Component.literal("本槽显示：" + (e.isEnabled(slot) ? "开" : "关")));
         if (bIcon != null) {
             int ic = e.getIcon(slot);
-            bIcon.setMessage(Component.literal("图案：" + (ic >= 0 ? GantryIconLibrary.label(ic) : "无") + " →"));
+            String nm = ic >= 0 && OcelotSignLibrary.at(ic) != null ? OcelotSignLibrary.label(ic) : "默认";
+            if (nm.length() > 14) nm = nm.substring(0, 13) + "…";
+            bIcon.setMessage(Component.literal("图案：" + nm + " →"));
         }
     }
 
@@ -139,7 +141,7 @@ public class RoadSignEditScreen extends Screen {
         pose.translate(pvX + pvW / 2.0, pvY + pvH / 2.0, 200.0);
         pose.scale(scale, -scale, scale);
         org.joml.Quaternionf rot = new org.joml.Quaternionf();
-        rot.rotationY((float) Math.toRadians(180.0) + tiltY);
+        rot.rotationY(tiltY);   // 正面朝玩家（之前多了 180° 是背面朝人）
         rot.mul(new org.joml.Quaternionf().rotationX(tiltX));
         pose.mulPose(rot);
         pose.translate(0f, -1.23f, 0f);
@@ -165,30 +167,12 @@ public class RoadSignEditScreen extends Screen {
         renderPreview(g, mouseX, mouseY);
         RoadSignBlockEntity e = be();
         g.drawString(this.font, "编辑：" + (slot == 0 ? "上槽位" : "下槽位"), panelX, panelY + 14, LupaiUi.TXT);
-        int selColor = e == null ? 0 : e.getColor(slot);
-        g.drawString(this.font, "底色：" + RoadSignBlockEntity.COLOR_NAMES[selColor] + "（点色块改）", panelX, chipY - 12, LupaiUi.SUB);
-        for (int i = 0; i < RoadSignBlockEntity.COLORS.length; i++) {
-            int x = panelX + i * (chipS + chipGap);
-            boolean sel = i == selColor;
-            boolean hov = LupaiUi.hit(mouseX, mouseY, x, chipY, chipS, chipS);
-            if (sel) LupaiUi.rr(g, x - 3, chipY - 3, x + chipS + 3, chipY + chipS + 3, 7, 0xFFFF9F0A);
-            else if (hov) LupaiUi.rr(g, x - 3, chipY - 3, x + chipS + 3, chipY + chipS + 3, 7, 0x66FFFFFF);
-            LupaiUi.rr(g, x, chipY, x + chipS, chipY + chipS, 5, RoadSignBlockEntity.COLORS[i]);
-            if (RoadSignBlockEntity.COLORS[i] == 0xFFFFFFFF) LupaiUi.outline(g, x, chipY, x + chipS, chipY + chipS, 5, 0x55000000);
-        }
+        g.drawString(this.font, "图案直接选用预制标志（按形状选择）", panelX, chipY - 12, LupaiUi.SUB);
         super.render(g, mouseX, mouseY, partial);
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        for (int i = 0; i < RoadSignBlockEntity.COLORS.length; i++) {
-            int x = panelX + i * (chipS + chipGap);
-            if (LupaiUi.hit(mx, my, x, chipY, chipS, chipS)) {
-                RoadSignBlockEntity e = be();
-                if (e != null) { e.setColor(slot, i); send(); }
-                return true;
-            }
-        }
         return super.mouseClicked(mx, my, button);
     }
 

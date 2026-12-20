@@ -1,0 +1,56 @@
+0	no_bus.png	no bus
+0	no_entry.png	no entry
+0	no_entry_for_vehicles.png	no entry for vehicles
+0	no_horn.png	no horn
+0	no_left_or_right_turn.png	no left or right turn
+0	no_left_turn.png	no left turn
+0	no_long_term_parking.png	no long term parking
+0	no_motor_vehicles.png	no motor vehicles
+0	no_motorcycles.png	no motorcycles
+0	no_non_motor_vehicles.png	no non motor vehicles
+0	no_overtaking.png	no overtaking
+0	no_overtaking_2.png	no overtaking 2
+0	no_parking.png	no parking
+0	no_pedestrians.png	no pedestrians
+0	no_right_turn.png	no right turn
+0	no_small_passenger_vehicles.png	no small passenger vehicles
+0	no_straight_ahead.png	no straight ahead
+0	no_tractors.png	no tractors
+0	no_trucks.png	no trucks
+0	no_u_turn.png	no u turn
+1	accident_prone_area.png	accident prone area
+1	both_lanes_narrowing.png	both lanes narrowing
+1	children_crossing.png	children crossing
+1	construction.png	construction
+1	continuous_turns.png	continuous turns
+1	cross_junction.png	cross junction
+1	crossroads.png	crossroads
+1	crosswind.png	crosswind
+1	danger.png	danger
+1	falling_rocks_1.png	falling rocks 1
+1	livestock_crossing.png	livestock crossing
+1	narrow_bridge.png	narrow bridge
+1	pedestrian_crossing.png	pedestrian crossing
+1	reverse_turn_1.png	reverse turn 1
+1	reverse_turn_2.png	reverse turn 2
+1	road_bump.png	road bump
+1	road_closed.png	road closed
+1	roundabout.png	roundabout
+1	sharp_curve_1.png	sharp curve 1
+1	sharp_curve_2.png	sharp curve 2
+1	sharp_left_turn.png	sharp left turn
+1	sharp_right_turn.png	sharp right turn
+1	slippery_road.png	slippery road
+1	slow_down.png	slow down
+1	steep_downhill.png	steep downhill
+1	steep_uphill.png	steep uphill
+1	t_intersection_1.png	t intersection 1
+1	traffic_light.png	traffic light
+1	tunnel.png	tunnel
+1	uneven_road.png	uneven road
+1	village.png	village
+1	wildlife_crossing.png	wildlife crossing
+1	y_intersection_1.png	y intersection 1
+2	yield_to_oncoming_traffic.png	yield to oncoming traffic
+2	yield.png	yield
+3	stop.png	stop
