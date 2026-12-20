@@ -97,16 +97,20 @@ public final class RoadSignBars {
             if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);
             float cy = slot == 0 ? (RoadSignRenderer.TOP_Y0 + RoadSignRenderer.TOP_Y1) * 0.5f
                     : (RoadSignRenderer.BOT_Y0 + RoadSignRenderer.BOT_Y1) * 0.5f;
-            float maxAbsX = 0f, hw = Float.MAX_VALUE;
+            // 逐顶点按轮廓在该高度的半宽裁剪：超出标志轮廓的部分直接删掉，不残留任何贴图片
+            float[] xs = new float[4];
+            float minx = Float.MAX_VALUE, maxx = -Float.MAX_VALUE;
             for (int i = 0; i < 4; i++) {
-                maxAbsX = Math.max(maxAbsX, Math.abs(f.x[i]));
                 float yn = (f.y[i] - cy) / 1.125f;
-                hw = Math.min(hw, RoadSignShapes.halfWidthAt(shape, icon, yn) * 1.125f);
+                float hw = Math.max(0f, RoadSignShapes.halfWidthAt(shape, icon, yn) * 1.125f);
+                float xx = Math.max(-hw, Math.min(hw, f.x[i]));
+                xs[i] = xx;
+                minx = Math.min(minx, xx);
+                maxx = Math.max(maxx, xx);
             }
-            if (hw == Float.MAX_VALUE) hw = 0f;
-            float k = maxAbsX > 1e-4f ? Math.max(0f, Math.min(1f, hw / maxAbsX)) : 1f;
+            if (maxx - minx < 1e-4f) continue;   // 整面都被裁掉 → 不画
             for (int i = 0; i < 4; i++) {
-                vc.vertex(m, f.x[i] * k, f.y[i], f.z[i]).color(255, 255, 255, 255)
+                vc.vertex(m, xs[i], f.y[i], f.z[i]).color(255, 255, 255, 255)
                         .uv(f.u[i], f.v[i]).overlayCoords(0).uv2(light)
                         .normal(nm, f.nx[i], f.ny[i], f.nz[i]).endVertex();
             }
