@@ -23,15 +23,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 交通信号杆渲染器。
- * <p>
- * <b>主杆直接用大路牌的模型</b>：{@code pole.obj} 是从 {@code big.obj} 里裁出来的 ——
- * 底座 + 柱身 + 中间那根横档的转接头，牌面和上下两根横档都删掉了，柱子顶在 8.9。
- * 所以主杆的形状、UV、贴图（metal.png）和路牌完全一致。
- * <p>
- * 横杆从转接头末端（X = -0.75）接着往外伸，半径从 {@code 0.30} 线性收到 {@code 0.20}。
- * 挂件（红绿灯）竖直挂在横杆上：背面贴着横杆表面，贴的深度按该格处的实际半径算，
- * 不会陷进去也不会浮空。
+  * 交通信号杆渲染器。
+  * <p>
+  * 主杆直接用大路牌的模型：pole.obj 是从 big.obj 里裁出来的 ——
+  * 底座 + 柱身 + 中间那根横档的转接头，牌面和上下两根横档都删掉了，柱子顶在 8.9。
+  * 所以主杆的形状、UV、贴图（metal.png）和路牌完全一致。
+  * <p>
+  * 横杆从转接头末端（X = -0.75）接着往外伸，半径从 0.30 线性收到 0.20。
+  * 挂件（红绿灯）竖直挂在横杆上：背面贴着横杆表面，贴的深度按该格处的实际半径算，
+  * 不会陷进去也不会浮空。
  */
 public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlockEntity> {
 
@@ -61,20 +61,20 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final ResourceLocation DOTS_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_dots.png");
     /**
-     * 灯面贴图：做旧白 + LabPBR 自发光。
-     * <p>
-     * albedo 是带噪点和污渍的白（做旧感），同目录 {@code light_lamp_s.png} 的 A 通道给满，
-     * 光影（Oculus/Iris 走 LabPBR）会把整个灯面当<b>自发光</b>处理 —— 这才是亮度够的根因；
-     * 光靠 uv2 给 FULL_BRIGHT 不够，那只是「被照亮」，不会被当成光源。
-     * 必须是<b>静态文件</b>才能配 _s：动态贴图（DynamicTexture）没有同名 _s 可查。
+      * 灯面贴图：做旧白 + LabPBR 自发光。
+      * <p>
+      * albedo 是带噪点和污渍的白（做旧感），同目录 light_lamp_s.png 的 A 通道给满，
+      * 光影（Oculus/Iris 走 LabPBR）会把整个灯面当自发光处理 —— 这才是亮度够的根因；
+      * 光靠 uv2 给 FULL_BRIGHT 不够，那只是「被照亮」，不会被当成光源。
+      * 必须是静态文件才能配 _s：动态贴图（DynamicTexture）没有同名 _s 可查。
      */
     private static final ResourceLocation LAMP_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_lamp.png");
     /**
-     * 箭头灯面专用：<b>纯白无噪点</b> + 同样带 _s 自发光。
-     * <p>
-     * 箭头比圆灯小得多，做旧贴图的随机暗点会让箭头边缘发毛、辨识度明显变低，
-     * 所以箭头灯（左转 / 直行 / 右转）用这张干净的纯白；圆形灯（full）继续用 {@link #LAMP_TEX}。
+      * 箭头灯面专用：纯白无噪点 + 同样带 _s 自发光。
+      * <p>
+      * 箭头比圆灯小得多，做旧贴图的随机暗点会让箭头边缘发毛、辨识度明显变低，
+      * 所以箭头灯（左转 / 直行 / 右转）用这张干净的纯白；圆形灯（full）继续用 {@link #LAMP_TEX}。
      */
     /** 四种灯面拼成的一张图集（左上圆灯 / 右上左转 / 左下右转 / 右下直行）—— 共用一个 RenderType */
     private static final ResourceLocation FACE_ATLAS =
@@ -89,26 +89,26 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final ResourceLocation ARROW_TEX_D =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_arrow_d.png");
     /**
-     * 灯罩内壁的漆面（深灰 + 细颗粒）。
-     * <p>
-     * 同目录带 {@code _s}（LabPBR：R=168 弱光滑 → 有层薄薄的高光，G=0 电介质、
-     * B=0、A=0 <b>不自发光</b>）和 {@code _n}（平法线）。
-     * 光影下这圈内壁会把灯面的亮度映出来 —— 就是「灯罩里被灯照亮的那一圈」。
+      * 灯罩内壁的漆面（深灰 + 细颗粒）。
+      * <p>
+      * 同目录带 _s（LabPBR：R=168 弱光滑 → 有层薄薄的高光，G=0 电介质、
+      * B=0、A=0 不自发光）和 _n（平法线）。
+      * 光影下这圈内壁会把灯面的亮度映出来 —— 就是「灯罩里被灯照亮的那一圈」。
      */
     private static final ResourceLocation LAMP_INNER_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_inner.png");
     /**
-     * 灭灯时那块反光片：PBR + 半透明。
-     * 同目录带 {@code _s}（LabPBR：G=26 很光滑 → 强反射，B=0 非金属，A=0 不自发光）
-     * 和 {@code _n}（平法线），光影会把这块渲染成光滑的暗玻璃而不是一片死黑。
+      * 灭灯时那块反光片：PBR + 半透明。
+      * 同目录带 _s（LabPBR：G=26 很光滑 → 强反射，B=0 非金属，A=0 不自发光）
+      * 和 _n（平法线），光影会把这块渲染成光滑的暗玻璃而不是一片死黑。
      */
     private static final ResourceLocation OFF_LAMP_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/light_off.png");
     /**
-     * 白框的圆角边框贴图（36×104，alpha 之外透明）。
-     * <p>
-     * 圆角靠这张图的 alpha 实现：cutout 会把透明像素丢掉，所以几何还是直角矩形、
-     * 视觉上是圆角，<b>零额外顶点</b>。正面因此从「4 条边的四边形」合成 1 个面片。
+      * 白框的圆角边框贴图（36×104，alpha 之外透明）。
+      * <p>
+      * 圆角靠这张图的 alpha 实现：cutout 会把透明像素丢掉，所以几何还是直角矩形、
+      * 视觉上是圆角，零额外顶点。正面因此从「4 条边的四边形」合成 1 个面片。
      */
     private static final ResourceLocation FRAME_ROUND_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/frame_round.png");
@@ -116,28 +116,28 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final ResourceLocation PLATE_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/violation_capture.png");
     /**
-     * 牌子侧/背面用的金属贴图 —— <b>和大路牌同一张</b>。
-     * <p>
-     * 关键在于 {@code textures/sign/} 下有配套的 {@code metal_n.png}（法线）和
-     * {@code metal_s.png}（LabPBR），MC 会自动按同名加载，所以和路牌一样有法线细节和金属反射。
-     * 之前用的 {@code metal_aged.png} 没有配套 _n/_s，光影里就是一张平贴图。
+      * 牌子侧/背面用的金属贴图 —— 和大路牌同一张。
+      * <p>
+      * 关键在于 textures/sign/ 下有配套的 metal_n.png（法线）和
+      * metal_s.png（LabPBR），MC 会自动按同名加载，所以和路牌一样有法线细节和金属反射。
+      * 之前用的 metal_aged.png 没有配套 _n/_s，光影里就是一张平贴图。
      */
     private static final ResourceLocation PLATE_METAL_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
     /**
-     * 横杆 / 竖杆 / 扣件专用贴图。
-     * <p>
-     * 和 metal.png 像素完全一样，但<b>故意不带 _s / _n</b>：带了的话光影会按 LabPBR
-     * 把它当金属（metalness 由 _s 的 G 通道决定），纯金属的漫反射被乘 0，
-     * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
-     * 不带 _s 就走默认电介质，漫反射正常。
+      * 横杆 / 竖杆 / 扣件专用贴图。
+      * <p>
+      * 和 metal.png 像素完全一样，但故意不带 _s / _n：带了的话光影会按 LabPBR
+      * 把它当金属（metalness 由 _s 的 G 通道决定），纯金属的漫反射被乘 0，
+      * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
+      * 不带 _s 就走默认电介质，漫反射正常。
      */
     /**
-     * 交通灯杆件专用贴图：做旧金属（主杆、横杆、扣件、竖杆都用它）。
-     * <p>
-     * 和路牌共用的 metal.png 分开，是因为路牌那边是崭新招牌，交通杆要带点风吹日晒的痕迹。
-     * 故意<b>不带 _s / _n</b>：带了的话光影会按 LabPBR 判成纯金属，漫反射被乘 0，
-     * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
+      * 交通灯杆件专用贴图：做旧金属（主杆、横杆、扣件、竖杆都用它）。
+      * <p>
+      * 和路牌共用的 metal.png 分开，是因为路牌那边是崭新招牌，交通杆要带点风吹日晒的痕迹。
+      * 故意不带 _s / _n：带了的话光影会按 LabPBR 判成纯金属，漫反射被乘 0，
+      * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
      */
     private static final ResourceLocation AGED_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_aged.png");
@@ -176,10 +176,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 灯面专用的纯白贴图（16×16 无噪点）。
-     * <p>
-     * 不能直接用 {@link #whiteTex()} —— 那张是白框的做旧版，带噪点和暗斑，
-     * 铺到灯面上会被放大成一片噪点，看着像脏了。
+      * 灯面专用的纯白贴图（16×16 无噪点）。
+      * <p>
+      * 不能直接用 {@link #whiteTex()} —— 那张是白框的做旧版，带噪点和暗斑，
+      * 铺到灯面上会被放大成一片噪点，看着像脏了。
      */
     private static ResourceLocation lampTex() {
         if (lampTex != null) return lampTex;
@@ -222,7 +222,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // 登记到 LOD 索引：区块卸载、方块实体对象没了之后，远处由 TrafficLightLodRenderer 画粗模
         TrafficLightLodRenderer.remember(be);
 
-        // ---- 远景 LOD：视距内画完整模型，视距外交给粗模（和 SignRenderer 同一套口径）
+        // 远景 LOD：视距内画完整模型，视距外交给粗模（和 SignRenderer 同一套口径）
         double dist;
         final float camX, camY, camZ;
         {
@@ -253,10 +253,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
         PoseStack.Pose p = pose.last();
 
-        // ⚠ 光影的 shadow pass 只留<b>杆子的影子</b>。
-        //   灯箱外壳在 shadow 里本来就没画（VBO 那条路在 shadow pass 被吞掉），
-        //   所以竖杆/扣件/白框/灯面这些细节件在 shadow map 里画了也没有本体 ——
-        //   实测 shadow pass 每秒要多跑一遍 slot 段（65~120 ms/秒 里的近一半），跳过是纯赚。
+        // 光影的 shadow pass 只留杆子的影子。
+        // 灯箱外壳在 shadow 里本来就没画（VBO 那条路在 shadow pass 被吞掉），
+        // 所以竖杆/扣件/白框/灯面这些细节件在 shadow map 里画了也没有本体 ——
+        // 实测 shadow pass 每秒要多跑一遍 slot 段（65~120 ms/秒 里的近一半），跳过是纯赚。
         if (inShadowPass()) {
             if (poleModel != null) {
                 if (poleModelSub == null) poleModelSub = poleModel.subdivided(0.6f);
@@ -282,10 +282,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         }
 
         if (POOL_ENABLED) {
-            // ---- 静态件（主杆/横杆/竖杆/扣件/白框/灯罩内壁/灰盘/灯箱模型）
-            //      只登记本杆，顶点在世界空间池里，帧末 AFTER_BLOCK_ENTITIES 统一 draw。
+            // 静态件（主杆/横杆/竖杆/扣件/白框/灯罩内壁/灰盘/灯箱模型）
+            // 只登记本杆，顶点在世界空间池里，帧末 AFTER_BLOCK_ENTITIES 统一 draw。
             registerPool(be, light);
-            // ---- 每帧会变的只有：点阵灯面（颜色）+ 标志牌/路名牌（运行时贴图）
+            // 每帧会变的只有：点阵灯面（颜色）+ 标志牌/路名牌（运行时贴图）
             for (int i = 0; i < len; i++) {
                 int kind = be.getSlot(i);
                 if (kind == TrafficLightBlockEntity.SLOT_EMPTY) continue;
@@ -294,11 +294,11 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                 if (_tSlot != 0L) com.hzy.lupai.debug.BenchStats.rectNs += System.nanoTime() - _tSlot;
             }
         } else {
-            // ---- 回退路径：完全逐顶点（含灯箱模型）。只在 pool 出问题时用，
-            //      性能大约回到「灯箱 VBO 之前」的水平。
+            // 回退路径：完全逐顶点（含灯箱模型）。只在 pool 出问题时用，
+            // 性能大约回到「灯箱 VBO 之前」的水平。
             if (poleModel != null) {
-                // ⚠ 不能用 renderCulled（按法线剔除）：这套 OBJ 绕序不统一，
-                //   主杆上可见的面也会被当成背面剔掉，杆子直接破洞。
+                // 不能用 renderCulled（按法线剔除）：这套 OBJ 绕序不统一，
+                // 主杆上可见的面也会被当成背面剔掉，杆子直接破洞。
                 poleModel.render(pose, buf, 1.0f, light, m -> AGED_TEX);
             }
             VertexConsumer vcPole = buf.getBuffer(cutout(AGED_TEX));
@@ -334,20 +334,20 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
     @Override
     public boolean shouldRenderOffScreen(TrafficLightBlockEntity be) {
-        // ⚠ 必须是 false。返回 true 会让视锥外的方块实体也提交渲染，
+        // 必须是 false。返回 true 会让视锥外的方块实体也提交渲染，
         // 配合下面的 getViewDistance 会把远处的灯箱全部画进缓冲 —— 这是掉帧的主要原因之一。
         return false;
     }
 
     @Override
     public int getViewDistance() {
-        // ⚠ 和路牌用同一个口径：max(512, 视距×2)。
-        //   原来写死 96，结果同一个路口里"杆先没了、牌子还在"，看起来就像杆被砍掉了。
-        //   面数开销由 lodDetailed() 兜着：超过 LOD 距离的槽位会退化成一个盒子，不是全模型。
+        // 和路牌用同一个口径：max(512, 视距×2)。
+        // 原来写死 96，结果同一个路口里"杆先没了、牌子还在"，看起来就像杆被砍掉了。
+        // 面数开销由 lodDetailed() 兜着：超过 LOD 距离的槽位会退化成一个盒子，不是全模型。
         return (int) Math.max(512.0, SignRenderer.viewDistanceBlocks() * 2.0);
     }
 
-    // ------------------------------------------------------------------ 挂载件
+    // 挂载件
 
     /** 接头段在 +X 侧的端面（big.obj Y=8.5 处横档接头的外缘） */
     private static final float JOINT_RIGHT_X = 0.58f;
@@ -362,12 +362,12 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 是否用高细节模型。
-     * <p>
-     * ⚠ 阈值必须跟玩家视距走，不能写死一个 48 之类的小值 ——
-     * 那样会在视距还很远的时候就换成粗盒子，玩家正对着路口就能看出切换。
-     * 视距以内一律用真实模型，超出视距由 {@link TrafficLightLodRenderer} 接管，
-     * 再远才交给 voxy 的 LOD 地形。
+      * 是否用高细节模型。
+      * <p>
+      * 阈值必须跟玩家视距走，不能写死一个 48 之类的小值 ——
+      * 那样会在视距还很远的时候就换成粗盒子，玩家正对着路口就能看出切换。
+      * 视距以内一律用真实模型，超出视距由 {@link TrafficLightLodRenderer} 接管，
+      * 再远才交给 voxy 的 LOD 地形。
      */
     private static boolean lodDetailed(TrafficLightBlockEntity be) {
         var mc = Minecraft.getInstance();
@@ -404,9 +404,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         String type = lampType(kind);
         if (type == null) return;   // 交通标志等型号还没接
 
-        // ---- 每帧会变的部分：点阵灯面的颜色（红/黄/绿）与图集子区。
-        //      一个灯箱只有 4 个顶点，留在逐顶点路径里最省事；
-        //      其余静态件全部进世界空间池，整场景每帧只 draw 几次。
+        // 每帧会变的部分：点阵灯面的颜色（红/黄/绿）与图集子区。
+        // 一个灯箱只有 4 个顶点，留在逐顶点路径里最省事；
+        // 其余静态件全部进世界空间池，整场景每帧只 draw 几次。
         if (liveOnly) {
             String liveColor = be.activeColorFor(kind);
             final float lu0, lv0, lu1, lv1;
@@ -437,8 +437,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                     pose.mulPose(Axis.ZP.rotationDegrees(90f));
                 }
                 pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
-                // ---- 灯面（灰反光面 + 点阵灯珠）：留在每帧路径上（颜色随相位变，不能烘进静态池）。
-                //      坐标与静态分支的灯罩完全同一套：横灯时 pushSlotPose 摆位置、几何转回竖直。
+                // 灯面（灰反光面 + 点阵灯珠）：留在每帧路径上（颜色随相位变，不能烘进静态池）。
+                // 坐标与静态分支的灯罩完全同一套：横灯时 pushSlotPose 摆位置、几何转回竖直。
                 float lpx = lHoriz ? 0f : lcx;
                 float lpy = lHoriz ? 0f : lcy;
                 if (lHoriz) {
@@ -476,10 +476,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         VertexConsumer vcM = vcOf.apply(AGED_TEX);
         VertexConsumer vcInner = vcOf.apply(LAMP_INNER_TEX);
 
-        // ---- 灯箱背后那根固定杆
-        //      竖灯：薄竖长方杆（宽 0.10、厚 0.025），高度就是灯箱高度；
-        //      横灯：同一根杆转成横杆，长度铺满灯箱宽度、粗细不变
-        //      （几何要跟着灯箱朝向走，不能留一根竖杆戳在横灯后面）
+        // 灯箱背后那根固定杆
+        // 竖灯：薄竖长方杆（宽 0.10、厚 0.025），高度就是灯箱高度；
+        // 横灯：同一根杆转成横杆，长度铺满灯箱宽度、粗细不变
+        // （几何要跟着灯箱朝向走，不能留一根竖杆戳在横灯后面）
         final float barHalfW = 0.050f;    // 细杆半宽（竖灯的 X 半宽 / 横灯的 Y 半高）
         final float barHalfT = 0.0125f;   // Z 半厚（薄）
         // 灯箱、固定杆挂在横杆的 +Z 侧（模型正面朝 +Z）
@@ -496,8 +496,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                 0f, 0f, 1f, light);
         pose.popPose();
 
-        // ---- 圆形扣件：套在横杆上的短环。
-        //      侧面用 coneX，两端必须补<b>环形</b>端盖 —— 只画侧面就是一张没厚度的纸片。
+        // 圆形扣件：套在横杆上的短环。
+        // 侧面用 coneX，两端必须补环形端盖 —— 只画侧面就是一张没厚度的纸片。
         float collarR = radius * 1.35f;
         final float collarHalf = 0.085f;
         pose.pushPose();
@@ -507,23 +507,23 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
         pose.popPose();
 
-        // ---- 灯箱：贴在竖杆外侧（+Z，模型正面朝这一侧）
+        // 灯箱：贴在竖杆外侧（+Z，模型正面朝这一侧）
         float zCenterWorld = radius + barHalfT * 2f + backHalf;
 
-        // 灯箱外壳 = DARK_TEX（traffic_dark.png，32×32 **纯色近黑** (18,19,21)，没有白边），
-        // 用 normalizeUV=true 让这张纯色图铺满整个模型；白边框<b>不在这张贴图里</b>，
+        // 灯箱外壳 = DARK_TEX（traffic_dark.png，32×32 纯色近黑 (18,19,21)，没有白边），
+        // 用 normalizeUV=true 让这张纯色图铺满整个模型；白边框不在这张贴图里，
         // 是下面 frameZ() 用 frame_round.png（78% 透明 + 20.6% 纯白，靠 cutout 抠出圆角框）
         // 单独画的一圈实体框 —— 见 :561 那段。
-        // ⚠ 历史（别再走回去）：以前是「同一个模型放大 1.012 铺一遍纯白、再盖正常尺寸的黑灯箱」，
-        //   那个做法根本出不来白边：白模在外侧、深度更近，直接把黑模全遮住，整个灯箱变成纯白。
-        //   同心双模型做不出描边，描边只能靠贴图或独立几何。
-        // ---- 横灯外壳：用烘焙模型 + 独立 pose（在灯箱块之前画，避免叠加灯箱块的 rotateZ）
+        // 历史（别再走回去）：以前是「同一个模型放大 1.012 铺一遍纯白、再盖正常尺寸的黑灯箱」，
+        // 那个做法根本出不来白边：白模在外侧、深度更近，直接把黑模全遮住，整个灯箱变成纯白。
+        // 同心双模型做不出描边，描边只能靠贴图或独立几何。
+        // 横灯外壳：用烘焙模型 + 独立 pose（在灯箱块之前画，避免叠加灯箱块的 rotateZ）
         boolean bodyDrawnOutside = horiz && bodyModelH != null && lodDetailed(be);
         if (bodyDrawnOutside) {
             pose.pushPose();
             pose.translate(cx, centerY, zCenterWorld);
             pose.scale(scale, scale, scale);
-            // 这里<b>不加</b> rotateZ：模型自身已经是横式姿态（主体转了 90°、帽檐保持朝下）
+            // 这里不加 rotateZ：模型自身已经是横式姿态（主体转了 90°、帽檐保持朝下）
             pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
             bodyModelH.renderTinted(pose, buf, 1.0f,
                     TrafficLightRenderer::bodyColor, m -> light, DARK_TEX, true);
@@ -540,13 +540,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         pose.translate(-LAMP_CX, -LAMP_CY, -LAMP_CZ);
         float[] bb = bbBody;          // minX,minY,minZ,maxX,maxY,maxZ
 
-        // ---- 灯箱外壳
+        // 灯箱外壳
         // 横灯时外壳已经在上面的独立 pose 里用烘焙模型画过了（bodyDrawnOutside），
         // 这个块只负责白框 / 灯位。
         if (bodyDrawnOutside) {
             // 跳过外壳
         } else if (lodDetailed(be)) {
-            // ⚠ 同上：灯箱也用不剔除的版本，否则正面黑板会整块消失
+            // 同上：灯箱也用不剔除的版本，否则正面黑板会整块消失
             long _tBody = benchAA ? System.nanoTime() : 0L;
             if (POOL_ENABLED) {
                 // 顶点直接乘上世界变换烘进静态池：整场景每帧一次 draw，
@@ -568,9 +568,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         }
 
 
-        // ---- 白色实体框架：套在灯箱外沿（4 条实心矩形）
+        // 白色实体框架：套在灯箱外沿（4 条实心矩形）
         // 参数来自 Blockbench 里手工调好的位置（bbmodel 的 白框 元素）：
-        //   X -2.97~2.85、Y -0.49~16.24、Z 1.57（像素 / 16 = 方块）
+        // X -2.97~2.85、Y -0.49~16.24、Z 1.57（像素 / 16 = 方块）
         VertexConsumer vcW = vcOf.apply(FRAME_ROUND_TEX);
         final float fx0 = -0.18563f, fx1 = 0.17813f;
         final float fy0 = -0.03063f, fy1 = 1.01500f;
@@ -580,13 +580,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // 白框用普通环境光（不是 FULL_BRIGHT）—— 它是金属件，亮度和主框一致才像实物；
         // 之前给满亮度，白框比灯还亮，整块糊成一片。
         final int wl = light;
-        // ---- 白框：改成「环形框」一次画完
+        // 白框：改成「环形框」一次画完
         // 原来是 4 条边各画一个 6 面盒子（96 顶点），但框的内侧和背面都被灯箱挡住看不到；
         // 现在只画「前面 4 条 + 外侧面 4 条」= 8 个四边形 = 32 顶点（省 64/灯箱）。
         frameZ(pose.last(), vcW, vcOf.apply(whiteTex()), fx0, fy0, fx1, fy1, bw, fz, fz + fw, wl);
 
         String color = be.activeColorFor(kind);
-        // ---- 灭掉的灯位也要画，否则会露出灯箱内部的空腔（看着是三个洞）。
+        // 灭掉的灯位也要画，否则会露出灯箱内部的空腔（看着是三个洞）。
         // 只用 1 个面片 + OFF_LAMP_TEX（带 _s 的 PBR 灰），不用整套弧面模型 ——
         // 三个灯位都上弧面模型的话是 344×3 面/灯箱，实测帧率直接掉到 6。
 
@@ -594,16 +594,16 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
         for (String c : new String[]{"r", "y", "g"}) {
             if (c.equals(color)) continue;
-            // ⚠ 不要用 LAMPS.get(type + "_" + c) 来判断 —— 箭头灯（left/straight/right）
-            //   对应的 *_y / *_g 模型不一定存在，一旦取到 null 整个灯位就直接跳过了，
-            //   表现就是「箭头灯那格完全看不到圆盘，另外两格却有」。
-            //   灯位本身永远是三个，尺寸也用标准灯位（full）的，所以直接按 full 取。
+            // 不要用 LAMPS.get(type + "_" + c) 来判断 —— 箭头灯（left/straight/right）
+            // 对应的 *_y / *_g 模型不一定存在，一旦取到 null 整个灯位就直接跳过了，
+            // 表现就是「箭头灯那格完全看不到圆盘，另外两格却有」。
+            // 灯位本身永远是三个，尺寸也用标准灯位（full）的，所以直接按 full 取。
             ObjModel ref = LAMPS.get("full_" + c);
             if (ref == null) continue;
             float[] b = ref.bounds();
             // 和亮的灯同一个平面（灯面模型的最大 Z），别往外浮。
-            // ⚠ 用 discZ（垂直于 Z 轴，面朝观察者）而不是 capXn —— 后者是垂直于 X 轴的圆盘，
-            //   摆出来方向是错的。
+            // 用 discZ（垂直于 Z 轴，面朝观察者）而不是 capXn —— 后者是垂直于 X 轴的圆盘，
+            // 摆出来方向是错的。
             final float discZ = b[5];
             final float cxLamp = (b[0] + b[3]) * 0.5f;
             final float cyLamp = (b[1] + b[4]) * 0.5f;
@@ -642,10 +642,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             case "right"    -> { u0 = 0f;    v0 = 0.5f;  u1 = 0.5f;  v1 = 1f;   }
             default         -> { u0 = 0.5f;  v0 = 0f;    u1 = 1f;    v1 = 0.5f; }
         }
-        // ⚠ 灯面不再用 lamp_*.obj 渲染。
-        //   那些 OBJ 的 vt 全部只有「一条 (0,1)」——整张脸只采样贴图的一个角像素，
-        //   贴图内容根本出不来，印在脸上的其实是模型几何（一堆窄条），
-        //   所以看起来又糊又小、不填满灯位。这里改成一张铺满灯位的 UV 0..1 面片。
+        // 灯面不再用 lamp_*.obj 渲染。
+        // 那些 OBJ 的 vt 全部只有「一条 (0,1)」——整张脸只采样贴图的一个角像素，
+        // 贴图内容根本出不来，印在脸上的其实是模型几何（一堆窄条），
+        // 所以看起来又糊又小、不填满灯位。这里改成一张铺满灯位的 UV 0..1 面片。
         ObjModel refFull = LAMPS.get("full_" + color);
         if (refFull != null) {
             // 灯面一律按灯位（full 模型）的包围盒铺满 —— 三个灯位的凹槽尺寸本来就是一个规格，
@@ -656,8 +656,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             float cyL = (fb[1] + fb[4]) * 0.5f;
             float rxL = (fb[3] - fb[0]) * 0.5f;
             float ryL = (fb[4] - fb[1]) * 0.5f;
-            // ---- 灰底：灭灯位那套 PBR 灰盘，垫在点阵后面。
-            //      点阵贴图是透明底，点与点之间的空隙会露出这层灰 —— 这就是「灰色灯面」。
+            // 灰底：灭灯位那套 PBR 灰盘，垫在点阵后面。
+            // 点阵贴图是透明底，点与点之间的空隙会露出这层灰 —— 这就是「灰色灯面」。
             // 横灯时同样「位置跟随、几何转回竖直」；竖灯保持原写法
             float fpx = horiz ? 0f : cxL;
             float fpy = horiz ? 0f : cyL;
@@ -669,9 +669,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             }
             discZ(pose.last(), vcInner, fb[5] - 0.035f, fpx, fpy, rxL, ryL, 8,
                     LightTexture.FULL_BRIGHT);
-            // ---- 灯罩内壁：弱反光的漆面喇叭口，从灯面边缘往后退并向外扩。
-            //      光影按 _s 的 R=168 给它一层薄高光，灯面的亮度会被映在这圈上。
-            //      z 和灯面拉开 1.4 cm：远处深度精度不足，贴太近会和灯面糊成一片。
+            // 灯罩内壁：弱反光的漆面喇叭口，从灯面边缘往后退并向外扩。
+            // 光影按 _s 的 R=168 给它一层薄高光，灯面的亮度会被映在这圈上。
+            // z 和灯面拉开 1.4 cm：远处深度精度不足，贴太近会和灯面糊成一片。
             coneZ(pose.last(), vcInner, fb[5] - 0.010f, fb[5] - 0.060f,
                     fpx, fpy, rxL * 1.02f, ryL * 1.02f, rxL * 1.30f, ryL * 1.30f, 10,
                     LightTexture.FULL_BRIGHT);
@@ -683,13 +683,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             if (horiz) {
                 pose.popPose();
             }
-            // ---- 点阵灯面：铺满整个灯位，emissive（不受光照、自己发亮）。
-            //      每个灯珠本身就是柔和渐变的「光点」贴图，珠与珠之间自然形成发光感。
+            // 点阵灯面：铺满整个灯位，emissive（不受光照、自己发亮）。
+            // 每个灯珠本身就是柔和渐变的「光点」贴图，珠与珠之间自然形成发光感。
             //
-            // ⚠ 必须用 <b>cutout</b>（不透明、写深度），不能用 translucent：
-            //   translucent 不写深度，远处深度精度不够时灯面会和内壁/灰盘糊在一起
-            //   （表现就是「离太远灯珠和灯面重合」）。贴图是透明底 + 不透明点，
-            //   cutout 的 alpha test 正好把透明部分丢掉，外观一致还更省。
+            // 必须用 cutout（不透明、写深度），不能用 translucent：
+            // translucent 不写深度，远处深度精度不够时灯面会和内壁/灰盘糊在一起
+            // （表现就是「离太远灯珠和灯面重合」）。贴图是透明底 + 不透明点，
+            // cutout 的 alpha test 正好把透明部分丢掉，外观一致还更省。
 
             // 点阵灯面不在这里画：它随红绿灯颜色变，已移到 drawSlot(liveOnly=true) 那条路径
             // （每灯箱 4 个顶点，每帧重提交；静态的灰底/内壁留在池里）
@@ -698,25 +698,25 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 灯面用的 emissive RenderType —— 缓存住。
-     * <p>
-     * {@code RenderType.entityTranslucentEmissive(tex)} 每次调用都会重新拼一个
-     * CompositeRenderType（构造 lambda + map 查找），而它每帧每个灯位都要取一次；
-     * 缓存后同样的场景省掉这部分分配。
+      * 灯面用的 emissive RenderType —— 缓存住。
+      * <p>
+      * RenderType.entityTranslucentEmissive(tex) 每次调用都会重新拼一个
+      * CompositeRenderType（构造 lambda + map 查找），而它每帧每个灯位都要取一次；
+      * 缓存后同样的场景省掉这部分分配。
      */
-    // ---------------------------------------------------------------- 世界空间静态几何池
+    // 世界空间静态几何池
     /**
-     * 静态几何池开关：true = 把静态件的顶点烘成<b>世界坐标</b>、每张纹理每帧只 draw 一次；
-     * false = 回退到逐顶点（性能约等于「灯箱 VBO 之前」）。
+      * 静态几何池开关：true = 把静态件的顶点烘成世界坐标、每张纹理每帧只 draw 一次；
+      * false = 回退到逐顶点（性能约等于「灯箱 VBO 之前」）。
      */
     static final boolean POOL_ENABLED = false;
 
     /**
-     * 收集器：把几何函数写出的顶点搬进世界空间顶点缓冲。
-     * <p>
-     * 关键点：几何函数统一走 {@code vc.vertex(M, x,y,z)} 和 {@code vc.normal(N, ...)}，
-     * 而这两个方法在 {@link VertexConsumer} 里的默认实现会<b>先做矩阵变换</b>再调无矩阵版本 ——
-     * 所以这里只要接住变换后的世界坐标就够了，不需要自己乘矩阵。
+      * 收集器：把几何函数写出的顶点搬进世界空间顶点缓冲。
+      * <p>
+      * 关键点：几何函数统一走 vc.vertex(M, x,y,z) 和 vc.normal(N, ...)，
+      * 而这两个方法在 {@link VertexConsumer} 里的默认实现会先做矩阵变换再调无矩阵版本 ——
+      * 所以这里只要接住变换后的世界坐标就够了，不需要自己乘矩阵。
      */
     private static final class WorldVC implements VertexConsumer {
         private final com.mojang.blaze3d.vertex.BufferBuilder bb;
@@ -821,10 +821,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 把一杆的全部静态几何写进池。
-     * <p>
-     * ⚠ 这里的 PoseStack 是<b>自己构造的世界 pose</b>，不含 view ——
-     * 用 BER 那个 pose 会把 view 也乘进顶点，下一帧 view 一变就整体错位/重影。
+      * 把一杆的全部静态几何写进池。
+      * <p>
+      * 这里的 PoseStack 是自己构造的世界 pose，不含 view ——
+      * 用 BER 那个 pose 会把 view 也乘进顶点，下一帧 view 一变就整体错位/重影。
      */
     private static void collectPole(PoolEntry en) {
         TrafficLightBlockEntity be = en.be;
@@ -839,13 +839,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         wp.mulPose(Axis.YP.rotationDegrees(180f - facing * 90f));
         PoseStack.Pose p = wp.last();
 
-        // ---- 主杆
+        // 主杆
         if (poleModel != null) {
             poleModel.feedWorld(collectorFor(AGED_TEX), p.pose(), light, false, 1f, 1f, 1f, 1f);
         }
-        // ---- 柱顶封口
+        // 柱顶封口
         capYn(p, collectorFor(AGED_TEX), 8.90f, 0.22f, 1f, 8, light);
-        // ---- 横杆 + 两端封盖
+        // 横杆 + 两端封盖
         float x0 = JOINT_RIGHT_X;
         float x1 = -len + TrafficLightBlockEntity.ARM_ROOT_X;
         coneX(p, collectorFor(AGED_TEX), x0, x1, TrafficLightBlockEntity.ARM_Y,
@@ -855,7 +855,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                 TrafficLightBlockEntity.ARM_RADIUS_ROOT, 1f, 8, light);
         capXn(p, collectorFor(AGED_TEX), x1, TrafficLightBlockEntity.ARM_Y,
                 TrafficLightBlockEntity.ARM_RADIUS_TIP, -1f, 8, light);
-        // ---- 挂载位的静态部分
+        // 挂载位的静态部分
         for (int i = 0; i < len; i++) {
             int kind = be.getSlot(i);
             if (kind == TrafficLightBlockEntity.SLOT_EMPTY) continue;
@@ -905,10 +905,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 帧末（AFTER_BLOCK_ENTITIES）统一绘制静态池。
-     * <p>
-     * 为什么必须在这个阶段：BER 在 {@code AFTER_ENTITIES} 之后才跑，
-     * 更早的阶段画出来的是上一帧的矩阵（静止看不出、移动就重影、队列空就"外壳消失"）。
+      * 帧末（AFTER_BLOCK_ENTITIES）统一绘制静态池。
+      * <p>
+      * 为什么必须在这个阶段：BER 在 AFTER_ENTITIES 之后才跑，
+      * 更早的阶段画出来的是上一帧的矩阵（静止看不出、移动就重影、队列空就"外壳消失"）。
      */
     public static void drawStaticPool() {
         if (!POOL_ENABLED) return;
@@ -958,41 +958,41 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         }
     }
 
-    // ---------------------------------------------------------------- 静态 VBO
+    // 静态 VBO
     /**
-     * 灯箱模型的静态顶点缓冲。
-     * <p>
-     * 灯箱的 1501 面是<b>世界坐标固定</b>的（方块实体不会移动），所以可以上传一次，
-     * 之后每个灯杆只做「换 modelview → drawWithShader」。实测这是这套模型唯一
-     * 还剩下的 CPU 大头：一次 BER 4.4 ms 里 600 ms/秒 全花在逐顶点提交上。
+      * 灯箱模型的静态顶点缓冲。
+      * <p>
+      * 灯箱的 1501 面是世界坐标固定的（方块实体不会移动），所以可以上传一次，
+      * 之后每个灯杆只做「换 modelview → drawWithShader」。实测这是这套模型唯一
+      * 还剩下的 CPU 大头：一次 BER 4.4 ms 里 600 ms/秒 全花在逐顶点提交上。
      */
     private static com.mojang.blaze3d.vertex.VertexBuffer BODY_BUF;
     private static boolean bodyBufReady, bodyBufFailed;
     /** VBO 烘焙时写死的光照（灯箱在杆顶，取满亮度） */
     private static final int VBO_LIGHT = LightTexture.FULL_BRIGHT;
         /**
-     * 灯箱静态 VBO 开关 —— <b>关闭</b>。
-     * <p>
-     * 实测结论：在 MC 的 BER + Iris 下，{@code drawWithShader} 每次调用约 1 ms，
-     * 12 个灯杆就是 12 ms/帧；而逐顶点提交（1501 面）约 24 ms/帧 —— 但 VBO 那条路
-     * 还会和光影的多个 pass 抢状态，表现为「重影 / 天上虚影 / 帧率忽高忽低
-     * （同样代码测到过 111、64、27、24）」。NTE 能靠 VBO 提速是因为它一次 draw
-     * 画完整组部件，不受 MC 这个 per-block-entity 框架的约束。
-     * 代码保留在这里，需要时把下面改成 true 再评估。
+      * 灯箱静态 VBO 开关 —— 关闭。
+      * <p>
+      * 实测结论：在 MC 的 BER + Iris 下，drawWithShader 每次调用约 1 ms，
+      * 12 个灯杆就是 12 ms/帧；而逐顶点提交（1501 面）约 24 ms/帧 —— 但 VBO 那条路
+      * 还会和光影的多个 pass 抢状态，表现为「重影 / 天上虚影 / 帧率忽高忽低
+      * （同样代码测到过 111、64、27、24）」。NTE 能靠 VBO 提速是因为它一次 draw
+      * 画完整组部件，不受 MC 这个 per-block-entity 框架的约束。
+      * 代码保留在这里，需要时把下面改成 true 再评估。
      */
     /**
-     * 灯箱静态 VBO —— <b>关闭</b>。
-     * <p>
-     * 12 次尝试的结论（都实测过）：
-     * <ul>
-     *   <li>AFTER_ENTITIES 绘制：能画，但光影 TAA 的历史缓冲里没有它 → 晃动视角拖影（重影），
-     *       开光影天上还有虚影</li>
-     *   <li>AFTER_CUTOUT_BLOCKS 绘制：帧率最高（134 fps），但外壳整块不显示</li>
-     *   <li>自构造矩阵 / 显式绑纹理 / 各种 shadow 判据 / 去重：都修不掉上面两条中的任何一条</li>
-     * </ul>
-     * 根因：Iris 只接管 RenderType 的 buffer 路径，延迟的 VertexBuffer.drawWithShader 绕开了它，
-     * 和后处理（TAA/bloom）对不上。NTE 能做是因为它整套自研（sowcer：自管 shader + 实例化 + 合批），
-     * 不走 MC 这条路径。
+      * 灯箱静态 VBO —— 关闭。
+      * <p>
+      * 12 次尝试的结论（都实测过）：
+      * <ul>
+      * <li>AFTER_ENTITIES 绘制：能画，但光影 TAA 的历史缓冲里没有它 → 晃动视角拖影（重影），
+      * 开光影天上还有虚影</li>
+      * <li>AFTER_CUTOUT_BLOCKS 绘制：帧率最高（134 fps），但外壳整块不显示</li>
+      * <li>自构造矩阵 / 显式绑纹理 / 各种 shadow 判据 / 去重：都修不掉上面两条中的任何一条</li>
+      * </ul>
+      * 根因：Iris 只接管 RenderType 的 buffer 路径，延迟的 VertexBuffer.drawWithShader 绕开了它，
+      * 和后处理（TAA/bloom）对不上。NTE 能做是因为它整套自研（sowcer：自管 shader + 实例化 + 合批），
+      * 不走 MC 这条路径。
      */
     private static final boolean VBO_ENABLED = true;
     /** 灯箱走自管 shader 管线（NTE 路线第一步） */
@@ -1021,13 +1021,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 本帧要画的灯箱变换（延迟合批）。
-     * <p>
-     * NTE 的 VBO 之所以快，是因为它一个渲染入口就把整组部件画完，状态只切一次。
-     * 我们每个灯杆都是一个 BER 调用，如果在这里就 draw，每次都要
-     * setupRenderState / bind / draw / clear 一整套 —— 12 个灯杆就是 12 遍，
-     * VBO 省下的顶点提交全被状态切换吃回去（实测 body 段 558 ms/秒，纹丝不动）。
-     * 所以这里只登记矩阵，统一到 drawPendingBodies() 里画。
+      * 本帧要画的灯箱变换（延迟合批）。
+      * <p>
+      * NTE 的 VBO 之所以快，是因为它一个渲染入口就把整组部件画完，状态只切一次。
+      * 我们每个灯杆都是一个 BER 调用，如果在这里就 draw，每次都要
+      * setupRenderState / bind / draw / clear 一整套 —— 12 个灯杆就是 12 遍，
+      * VBO 省下的顶点提交全被状态切换吃回去（实测 body 段 558 ms/秒，纹丝不动）。
+      * 所以这里只登记矩阵，统一到 drawPendingBodies() 里画。
      */
     private static final java.util.List<org.joml.Matrix4f> BODY_PENDING = new java.util.ArrayList<>();
     /** 本帧参与的灯杆（坐标+朝向+长度），用来判断「集合有没有变」，变了才重建 VBO */
@@ -1039,16 +1039,16 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
     /** BER 里调用：登记灯箱矩阵；VBO 不可用时返回 false 走逐顶点老路 */
     /**
-     * 自己构造灯箱的<b>世界矩阵</b>，完全不依赖 BER 的 PoseStack。
-     * <p>
-     * 这条链子和 drawSlot 里那段 pose 操作必须逐项对应（顺序不能变）：
-     * <pre>
-     *   T(方块世界坐标) × T(0.5,0,0.5) × Ry(180 - facing*90)
-     *   × T(cx, centerY, zCenterWorld) × S(scale) × T(-LAMP_CX,-LAMP_CY,-LAMP_CZ)
-     * </pre>
-     * 为什么不用 pose：Iris 会把实体渲染跑多个 pass，BER 的 pose 里带着<b>各 pass 自己的 view</b>，
-     * 拿它登记就会得到几份位置不同的矩阵（重影 / 天上虚影）。自己按方块坐标算，
-     * 无论被调用几次都是同一个矩阵（NTE 也是这个路子：rawPose 只取一次，再乘方块 baseMatrix）。
+      * 自己构造灯箱的世界矩阵，完全不依赖 BER 的 PoseStack。
+      * <p>
+      * 这条链子和 drawSlot 里那段 pose 操作必须逐项对应（顺序不能变）：
+      * <pre>
+      * T(方块世界坐标) × T(0.5,0,0.5) × Ry(180 - facing*90)
+      * × T(cx, centerY, zCenterWorld) × S(scale) × T(-LAMP_CX,-LAMP_CY,-LAMP_CZ)
+      * </pre>
+      * 为什么不用 pose：Iris 会把实体渲染跑多个 pass，BER 的 pose 里带着各 pass 自己的 view，
+      * 拿它登记就会得到几份位置不同的矩阵（重影 / 天上虚影）。自己按方块坐标算，
+      * 无论被调用几次都是同一个矩阵（NTE 也是这个路子：rawPose 只取一次，再乘方块 baseMatrix）。
      */
     private static org.joml.Matrix4f lampBlockMatrix(TrafficLightBlockEntity be, int i, int len) {
         int facing = be.getFacing();
@@ -1103,18 +1103,18 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static boolean queueBody(PoseStack pose, net.minecraft.core.BlockPos pos, int facing, int len) {
         if (!VBO_ENABLED) return false;
 
-        // ⚠ 这里只做一次矩阵拷贝，别加别的：实测在 BER 里做 view⁻¹×pose 这种运算
-        //   每个灯杆要多花 1 ms（body 段从 0.08 ms 涨到 355 ms），把 VBO 的收益全吃掉。
-        // ⚠ 这里只做登记 + 一个 shadow 判断，不要加别的（clear 会让外壳整块消失）。
+        // 这里只做一次矩阵拷贝，别加别的：实测在 BER 里做 view⁻¹×pose 这种运算
+        // 每个灯杆要多花 1 ms（body 段从 0.08 ms 涨到 355 ms），把 VBO 的收益全吃掉。
+        // 这里只做登记 + 一个 shadow 判断，不要加别的（clear 会让外壳整块消失）。
         //
         // 重影的根因：Iris 开光影时会把实体渲染跑两遍（shadow map + 主画面），
-        // 两个 pass 都会让 BER 登记一次，而<b>矩阵里含各自的 view</b>——
+        // 两个 pass 都会让 BER 登记一次，而矩阵里含各自的 view——
         // shadow pass 的相机是光源，位置完全不同，两份一起画就是错位的重影。
         // 所以：只有「开着光影 + 当前确实在 shadow pass」时才走逐顶点，其余一律 VBO。
-        // ⚠ 存「方块自己的变换」，不要存 BER 那一刻的完整 pose（那是 view × block）。
-        //   完整 pose 里含<b>各自 pass 的 view</b>：Iris 会把实体渲染跑两遍（shadow + 主画面），
-        //   两份矩阵的 view 不同 → 同一个灯箱错位画两次 = 晃动视角时的重影 + 天上虚影。
-        //   NTE 也是这么做的：commit 里只取一次 rawPose（view），再乘每个方块自己的 baseMatrix。
+        // 存「方块自己的变换」，不要存 BER 那一刻的完整 pose（那是 view × block）。
+        // 完整 pose 里含各自 pass 的 view：Iris 会把实体渲染跑两遍（shadow + 主画面），
+        // 两份矩阵的 view 不同 → 同一个灯箱错位画两次 = 晃动视角时的重影 + 天上虚影。
+        // NTE 也是这么做的：commit 里只取一次 rawPose（view），再乘每个方块自己的 baseMatrix。
         org.joml.Matrix4f view = new org.joml.Matrix4f(
                 com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix());
         view.invert().mul(pose.last().pose());
@@ -1122,31 +1122,31 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         return true;
     }
 
-    // ---- 光影的阴影 pass 判定（Oculus / Iris，反射调用，不装光影时为 false）
+    // 光影的阴影 pass 判定（Oculus / Iris，反射调用，不装光影时为 false）
     private static java.lang.reflect.Method irisInstance, irisShadowPass, irisShaderInUse;
     private static boolean irisProbed;
 
     /**
-     * 当前是不是光影的 shadow pass。
-     * <p>
-     * Iris 会把实体渲染跑两遍（shadow map + 主画面）。VBO 用的矩阵是 BER 那一刻的
-     * modelview（含 view 变换），如果拿去配 shadow pass 的正交投影，就会画到天上 ——
-     * 也就是「天上出现灯箱虚影并跟着视角转」。所以 shadow pass 只清队列、不画。
+      * 当前是不是光影的 shadow pass。
+      * <p>
+      * Iris 会把实体渲染跑两遍（shadow map + 主画面）。VBO 用的矩阵是 BER 那一刻的
+      * modelview（含 view 变换），如果拿去配 shadow pass 的正交投影，就会画到天上 ——
+      * 也就是「天上出现灯箱虚影并跟着视角转」。所以 shadow pass 只清队列、不画。
      */
     private static boolean inShadowPass() {
-        // 判据：<b>投影矩阵的水平缩放</b>。
-        //   主画面透视：m00 ≈ 0.5~2（由 FOV/aspect 决定）
-        //   光影 shadow pass 用正交投影覆盖几百格：m00 ≈ 0.005~0.02
-        // ⚠ 不要用 m33：实测 MC 主画面的 m33 也是 1，那个判据会把主 pass 也判成 shadow。
-        // ⚠ 也不要每帧去反射 IrisApi：getInstance() 实测约 1 ms/次，
-        //   每个灯杆查一遍就是 9 ms/帧，比要省的东西还贵。
+        // 判据：投影矩阵的水平缩放。
+        // 主画面透视：m00 ≈ 0.5~2（由 FOV/aspect 决定）
+        // 光影 shadow pass 用正交投影覆盖几百格：m00 ≈ 0.005~0.02
+        // 不要用 m33：实测 MC 主画面的 m33 也是 1，那个判据会把主 pass 也判成 shadow。
+        // 也不要每帧去反射 IrisApi：getInstance() 实测约 1 ms/次，
+        // 每个灯杆查一遍就是 9 ms/帧，比要省的东西还贵。
         return shadowPassNow();
     }
 
     /**
-     * 当前是不是光影的 shadow pass：必须「光影包确实启用」+「投影是 shadow 正交」两条同时成立。
-     * ⚠ 不能只靠投影 m00：没有开光影时 RenderSystem 的投影可能取到 0（或未设置），
-     *   会被误判成 shadow pass —— 装饰会走进简化影子盒分支、VBO 也不会绘制（关光影后整片变成白盒子）。
+      * 当前是不是光影的 shadow pass：必须「光影包确实启用」+「投影是 shadow 正交」两条同时成立。
+      * 不能只靠投影 m00：没有开光影时 RenderSystem 的投影可能取到 0（或未设置），
+      * 会被误判成 shadow pass —— 装饰会走进简化影子盒分支、VBO 也不会绘制（关光影后整片变成白盒子）。
      */
     static boolean shadowPassNow() {
         if (!irisInUse()) return false;
@@ -1168,18 +1168,18 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             if (!bodyBufReady) { BODY_PENDING.clear(); return; }
             RenderType rt = cutout(DARK_TEX);
             rt.setupRenderState();
-            // ⚠ 显式再绑一次 Sampler0。drawWithShader 只补 ModelViewMat / ProjectionMat，
-            //   **不补纹理 uniform**；而这条管线是在「杆件（AGED_TEX / metal_aged.png，浅灰金属）」
-            //   之后跑的，某些驱动 + 渲染优化 mod 的组合下 ShaderInstance.apply 会读到残留的 sampler，
-            //   于是整个灯箱外壳采样到杆件那张浅灰图 —— 表现正是「外壳显示成灯杆的浅灰金属色」。
-            //   setupRenderState() 本该设好，这里再设一次是幂等的（同一个 ResourceLocation → 同一个 id），
-            //   代价接近零，但能挡住这条环境相关的路径。
+            // 显式再绑一次 Sampler0。drawWithShader 只补 ModelViewMat / ProjectionMat，
+            // 不补纹理 uniform；而这条管线是在「杆件（AGED_TEX / metal_aged.png，浅灰金属）」
+            // 之后跑的，某些驱动 + 渲染优化 mod 的组合下 ShaderInstance.apply 会读到残留的 sampler，
+            // 于是整个灯箱外壳采样到杆件那张浅灰图 —— 表现正是「外壳显示成灯杆的浅灰金属色」。
+            // setupRenderState() 本该设好，这里再设一次是幂等的（同一个 ResourceLocation → 同一个 id），
+            // 代价接近零，但能挡住这条环境相关的路径。
             com.mojang.blaze3d.systems.RenderSystem.setShaderTexture(0, lampBodyTex());
 
             BODY_BUF.bind();
             // 用原版 entity shader（14:09 那版实测开光影也能画出来）。
-            // ⚠ 不要换成 RenderSystem.getShader()：Iris 下拿到的是还没配置 uniform 的实例，
-            //   drawWithShader 不会补，结果是外壳一个像素都出不来。
+            // 不要换成 RenderSystem.getShader()：Iris 下拿到的是还没配置 uniform 的实例，
+            // drawWithShader 不会补，结果是外壳一个像素都出不来。
             var shader = net.minecraft.client.renderer.GameRenderer.getRendertypeEntityCutoutNoCullShader();
             var proj = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix();
             for (org.joml.Matrix4f m : BODY_PENDING) {
@@ -1198,7 +1198,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         BODY_PENDING.clear();
     }
 
-    // ---- 光影判定：isShaderPackInUse 每秒最多查一次，没开光影就完全没有额外开销
+    // 光影判定：isShaderPackInUse 每秒最多查一次，没开光影就完全没有额外开销
     private static long irisCheckMs = Long.MIN_VALUE;
     /** 灯箱走自管 shader 管线：无光影时生效；有光影时 Iris 的 deferred 会让它不可见，自动退回逐顶点 */
     private static final boolean SELF_SHADER = Boolean.getBoolean("lupai.selfshader.on");
@@ -1230,8 +1230,8 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     static boolean irisInUse() {
         if (!irisProbed) { irisProbed = true; probeIris(); Lupai.LOG.info("[lupai] IrisApi probe: {}", mIrisInst != null); }
         long now = System.currentTimeMillis();
-        // ⚠ irisCheckMs 初值 Long.MIN_VALUE：直接 now - Long.MIN_VALUE 会 long 溢出成负数，
-        //   导致「距上次检查不足 1 秒」恒成立、永远返回初始缓存 false（光影永远检测不到）。
+        // irisCheckMs 初值 Long.MIN_VALUE：直接 now - Long.MIN_VALUE 会 long 溢出成负数，
+        // 导致「距上次检查不足 1 秒」恒成立、永远返回初始缓存 false（光影永远检测不到）。
         if (irisCheckMs != Long.MIN_VALUE && now - irisCheckMs < 1000L) return irisInUseCache;
         irisCheckMs = now;
         boolean use = false;
@@ -1271,9 +1271,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     private static boolean shadowNow() {
-        // ⚠ 这里不判断 shadow pass。14:09 那版（不做判断、用原版 shader）实测
-        //   开光影是能画出灯箱的，只是重影；重影的根因是队列跨帧残留，已由按帧清空解决。
-        //   后来加的 IrisApi / m00 两个判据都会误判，把主 pass 也拦成 shadow → 外壳整块消失。
+        // 这里不判断 shadow pass。14:09 那版（不做判断、用原版 shader）实测
+        // 开光影是能画出灯箱的，只是重影；重影的根因是队列跨帧残留，已由按帧清空解决。
+        // 后来加的 IrisApi / m00 两个判据都会误判，把主 pass 也拦成 shadow → 外壳整块消失。
         return false;
     }
     /** 当前帧的相机位置（背面剔除用；渲染是单线程，静态字段足够） */
@@ -1309,12 +1309,12 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 白框（圆角版）：正面用一整张「圆角边框」贴图（alpha 之外丢弃），
-     * 外侧面仍是 4 条窄条给厚度。
-     * <p>
-     * 顶点数：正面 1 个四边形(4) + 外侧 4 个(16) = <b>20</b>，
-     * 比原来「前面 4 + 背面 4 + 外侧 4 = 48」还省 58%，圆角是贴图免费的。
-     * 背面省略 —— 它紧贴灯箱，永远看不到。
+      * 白框（圆角版）：正面用一整张「圆角边框」贴图（alpha 之外丢弃），
+      * 外侧面仍是 4 条窄条给厚度。
+      * <p>
+      * 顶点数：正面 1 个四边形(4) + 外侧 4 个(16) = 20，
+      * 比原来「前面 4 + 背面 4 + 外侧 4 = 48」还省 58%，圆角是贴图免费的。
+      * 背面省略 —— 它紧贴灯箱，永远看不到。
      */
     private static void frameZ(PoseStack.Pose p, VertexConsumer vc, VertexConsumer vcSide,
                                float x0, float y0, float x1, float y1, float t,
@@ -1400,15 +1400,15 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 灯箱材质色。
-     * <p>
-     * 灯箱外壳贴图是 {@link #DARK_TEX}（traffic_dark.png，32×32 <b>纯色近黑</b> (18,19,21)），
-     * 所以这里统一给满亮度系数，颜色完全由贴图决定（黑就是黑）。
-     * <p>
-     * ⚠ 这里以前写「贴图是近黑底 + 边缘白线（lamp_body.png）」—— 那张图<b>已经不存在</b>
-     * （`assets/lupai/textures/sign/lamp_body.png` 缺失，全仓库只在注释里出现过）。
-     * 白边现在不是贴图内容，而是 {@code frameZ()} 用 frame_round.png 单独画的实体框；
-     * 也正因为贴图是纯黑，之前按材质压暗的做法会把整块压得更死，所以改成给满。
+      * 灯箱材质色。
+      * <p>
+      * 灯箱外壳贴图是 {@link #DARK_TEX}（traffic_dark.png，32×32 纯色近黑 (18,19,21)），
+      * 所以这里统一给满亮度系数，颜色完全由贴图决定（黑就是黑）。
+      * <p>
+      * 这里以前写「贴图是近黑底 + 边缘白线（lamp_body.png）」—— 那张图已经不存在
+      * （`assets/lupai/textures/sign/lamp_body.png` 缺失，全仓库只在注释里出现过）。
+      * 白边现在不是贴图内容，而是 frameZ() 用 frame_round.png 单独画的实体框；
+      * 也正因为贴图是纯黑，之前按材质压暗的做法会把整块压得更死，所以改成给满。
      */
     private static int[] bodyColor(String mat) {
         return new int[]{255, 255, 255};
@@ -1426,16 +1426,16 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 灭掉的灯位：中性偏冷的灰，模拟红绿灯里那块暗反光片。
-     * <p>
-     * 不用纯黑 —— 纯黑在灯位凹槽里看起来就是个洞；给到 130 左右再乘环境光，
-     * 白天是灰玻璃，夜里自己变暗，正好。
+      * 灭掉的灯位：中性偏冷的灰，模拟红绿灯里那块暗反光片。
+      * <p>
+      * 不用纯黑 —— 纯黑在灯位凹槽里看起来就是个洞；给到 130 左右再乘环境光，
+      * 白天是灰玻璃，夜里自己变暗，正好。
      */
     private static int[] offLampColor() {
         return new int[]{134, 138, 146};
     }
 
-    // ------------------------------------------------------------------ 几何
+    // 几何
 
     /** 沿 X 轴的圆台（中心轴在本地 Y=yc / Z=0），x0 → x1 */
     private static void coneX(PoseStack.Pose p, VertexConsumer vc,
@@ -1454,9 +1454,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
             float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
             float u0 = i / (float) SIDES, u1 = (i + 1) / (float) SIDES;
-            // ⚠ 顶点顺序必须是 x0 → x1 → x1 → x0（先沿轴向再绕圆周），
-            //   否则三角形绕向反了，渲染器把外法线当背面翻转 → 每个面的明暗跳变，
-            //   整根杆上排满「缝隙」（这就是之前那个查了很久的「横杆缝隙」）。
+            // 顶点顺序必须是 x0 → x1 → x1 → x0（先沿轴向再绕圆周），
+            // 否则三角形绕向反了，渲染器把外法线当背面翻转 → 每个面的明暗跳变，
+            // 整根杆上排满「缝隙」（这就是之前那个查了很久的「横杆缝隙」）。
             for (int sg = 0; sg < segs; sg++) {
                 float t0 = sg / (float) segs, t1 = (sg + 1) / (float) segs;
                 float xa = x0 + (x1 - x0) * t0, xb = x0 + (x1 - x0) * t1;
@@ -1500,41 +1500,41 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 沿 Z 的椭圆面片（面朝 +Z，在 XY 平面）—— 灭灯位用。
-     * <p>
-     * 半径 X/Y 分开传：灯位形状不都是正圆（箭头灯就是细长的），
-     * 取 min 半径会盖不住、露出灯罩内部。
+      * 沿 Z 的椭圆面片（面朝 +Z，在 XY 平面）—— 灭灯位用。
+      * <p>
+      * 半径 X/Y 分开传：灯位形状不都是正圆（箭头灯就是细长的），
+      * 取 min 半径会盖不住、露出灯罩内部。
      */
     private static void discZ(PoseStack.Pose p, VertexConsumer vc,
                               float z, float xc, float yc, float rx, float ry, int sides, int light) {
         discZ(p, vc, z, xc, yc, rx, ry, sides, light, 1f, 1f, 1f);
     }
     /**
-     * 把一个灯位摆到「灯箱中心坐标系」里的正确位置（调用方原点已是灯箱中心）。
-     * <p>
-     * 横式灯箱里三个灯位是横排的，但箭头/灯罩要<b>保持竖直朝向</b>，
-     * 所以这里先把原点挪到旋转后的灯位位置，再反向转 90° 让几何转回原位。
-     * 调用方负责 popPose。
-     * <p>
-     * ⚠ 传的是<b>模型绝对坐标</b>，不是「相对灯箱中心」的偏移：
-     * 调用方的 pose 里已经做过 translate(-LAMP_CX,-LAMP_CY,-LAMP_CZ)，
-     * 这里再减一次中心就会整体偏出 0.492×缩放（实测正好偏 1.5 个灯位）。
+      * 把一个灯位摆到「灯箱中心坐标系」里的正确位置（调用方原点已是灯箱中心）。
+      * <p>
+      * 横式灯箱里三个灯位是横排的，但箭头/灯罩要保持竖直朝向，
+      * 所以这里先把原点挪到旋转后的灯位位置，再反向转 90° 让几何转回原位。
+      * 调用方负责 popPose。
+      * <p>
+      * 传的是模型绝对坐标，不是「相对灯箱中心」的偏移：
+      * 调用方的 pose 里已经做过 translate(-LAMP_CX,-LAMP_CY,-LAMP_CZ)，
+      * 这里再减一次中心就会整体偏出 0.492×缩放（实测正好偏 1.5 个灯位）。
      */
     private static void pushSlotPose(PoseStack pose, boolean horiz, float cxL, float cyL) {
         pose.pushPose();
         pose.translate(cxL, cyL, 0f);
         if (horiz) {
             // 父坐标系已含 R(90)（灯箱横放）：
-            //   父 R(90) × T(cxL,cyL) × R(-90) × v  →  灯位在旋转后的位置、几何朝向原样
+            // 父 R(90) × T(cxL,cyL) × R(-90) × v  →  灯位在旋转后的位置、几何朝向原样
             pose.mulPose(Axis.ZP.rotationDegrees(-90f));
         }
     }
 
     /**
-     * 带顶点色（tint）的圆盘。
-     * <p>
-     * 灰色反光灯面用它压亮度：光照仍给 FULL_BRIGHT（贴图本身是暗玻璃，
-     * 跟环境光走会黑成一片），但顶点色乘一个 &lt;1 的灰，亮度就下来了。
+      * 带顶点色（tint）的圆盘。
+      * <p>
+      * 灰色反光灯面用它压亮度：光照仍给 FULL_BRIGHT（贴图本身是暗玻璃，
+      * 跟环境光走会黑成一片），但顶点色乘一个 &lt;1 的灰，亮度就下来了。
      */
     private static void discZ(PoseStack.Pose p, VertexConsumer vc,
                               float z, float xc, float yc, float rx, float ry, int sides, int light,
@@ -1613,11 +1613,11 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 横杆上的一块可选标志牌（目前是「违法抓拍」）。
-     * <p>
-     * <b>固定方式照抄灯箱那套</b>：竖杆贴在横杆 +Z 面 → 圆形扣件套在横杆上 → 牌子贴在竖杆外侧。
-     * 差别只在尺寸和内容：牌子高度取灯箱的一半
-     * （{@code LAMP_HEIGHT × LAMP_SCALE × 0.5}），宽高比照贴图原始 196:246 走，图片不会被拉变形。
+      * 横杆上的一块可选标志牌（目前是「违法抓拍」）。
+      * <p>
+      * 固定方式照抄灯箱那套：竖杆贴在横杆 +Z 面 → 圆形扣件套在横杆上 → 牌子贴在竖杆外侧。
+      * 差别只在尺寸和内容：牌子高度取灯箱的一半
+      * （LAMP_HEIGHT × LAMP_SCALE × 0.5），宽高比照贴图原始 196:246 走，图片不会被拉变形。
      */
     /** 灯杆上的「标志牌」（圆/正三角/倒三角/八角）：同路牌挂法，竖杆 + 扣件 + 按图标形状生成的牌体 */
     private static void drawRoundSign(PoseStack pose, MultiBufferSource buf,
@@ -1639,7 +1639,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         final float halfT = 0.015f;
         float collarR = radius * 1.35f;
         float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
-        float zBack = zCenter - 0.008f;   // 牌体背面所在 z（传给 RoadSignShapes 的 zFront）
+        float zBack = zCenter - 0.0006f;   // 使正面 z = zBack + THICK = zCenter + 0.015，与路名牌正面（zCenter + halfT）齐平，远离横杆/扣件避免光影吃 AO
         // 背部竖杆：紧贴牌体背面，高度按该标志轮廓实际 y 范围（三角牌就只有三角那么高）
         float top = centerY + halfW, bot = centerY - halfW;
         float[] yr = RoadSignShapes.iconYRange(icon);
@@ -1684,13 +1684,13 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         float top = centerY + plateH * 0.5f;
         float bot = centerY - plateH * 0.5f;
 
-        // ---- 竖杆（和灯箱同一套）
+        // 竖杆（和灯箱同一套）
         pose.pushPose();
         pose.translate(cx, 0f, barZ);
         boxLit(pose.last(), vcM, -barHalfW, bot, -barHalfT, barHalfW, top, barHalfT, 0f, 0f, 1f, light);
         pose.popPose();
 
-        // ---- 圆形扣件套在横杆上
+        // 圆形扣件套在横杆上
         float collarR = radius * 1.35f;
         final float collarHalf = 0.085f;
         pose.pushPose();
@@ -1700,20 +1700,20 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
         pose.popPose();
 
-        // ---- 牌体：厚度 0.03（半厚 0.015）—— 大路牌板面的薄层在 Z≈±0.014~0.021，
-        //      这里取它的一半左右，贴着横杆看不会鼓出一大块。
-        //      侧/背面用大路牌同款 metal.png（同目录有 metal_n / metal_s，法线与 PBR 一致）。
+        // 牌体：厚度 0.03（半厚 0.015）—— 大路牌板面的薄层在 Z≈±0.014~0.021，
+        // 这里取它的一半左右，贴着横杆看不会鼓出一大块。
+        // 侧/背面用大路牌同款 metal.png（同目录有 metal_n / metal_s，法线与 PBR 一致）。
         final float halfT = 0.015f;
-        // ⚠ 牌背面必须让开扣件：扣件外径是 radius×1.35，比 radius+2×barHalfT 更大，
-        //    不让开就会从牌面里穿出来（用户看到的就是「扣件穿模」）。
+        // 牌背面必须让开扣件：扣件外径是 radius×1.35，比 radius+2×barHalfT 更大，
+        // 不让开就会从牌面里穿出来（用户看到的就是「扣件穿模」）。
         float zCenter = Math.max(radius + barHalfT * 2f + halfT, collarR + halfT + 0.008f);
         pose.pushPose();
         pose.translate(cx, centerY, zCenter);
 
         VertexConsumer vcPlate = buf.getBuffer(cutout(PLATE_METAL_TEX));
-        // ⚠ 用「不画 +Z 面」的版本：正面整块留给下面的贴图片。
-        //    之前用 boxLit 画满 6 个面，它的 +Z 面和贴图片深度几乎相同，
-        //    两片互相抢深度缓冲 —— 贴在牌子上看就是一格一格的闪烁。
+        // 用「不画 +Z 面」的版本：正面整块留给下面的贴图片。
+        // 之前用 boxLit 画满 6 个面，它的 +Z 面和贴图片深度几乎相同，
+        // 两片互相抢深度缓冲 —— 贴在牌子上看就是一格一格的闪烁。
         boxLitNoFront(pose.last(), vcPlate,
                 -plateW * 0.5f, -plateH * 0.5f, -halfT,
                 plateW * 0.5f, plateH * 0.5f, halfT,
@@ -1732,35 +1732,35 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 和 {@link #boxLit} 一样，但<b>跳过 +Z 那一面</b>。
-     * <p>
-     * 那一面留给单独一片贴图（标志牌正面图案）。如果盒子也画 +Z 面，两片几乎同深度，
-     * 会互相抢深度缓冲 —— 表现出来就是牌面一格一格地闪。
+      * 和 {@link #boxLit} 一样，但跳过 +Z 那一面。
+      * <p>
+      * 那一面留给单独一片贴图（标志牌正面图案）。如果盒子也画 +Z 面，两片几乎同深度，
+      * 会互相抢深度缓冲 —— 表现出来就是牌面一格一格地闪。
      */
     /** 路名牌贴图缓存：内容签名 → 已上传的纹理 */
     private static final java.util.Map<String, ResourceLocation> ROAD_TEX = new java.util.HashMap<>();
 
     /**
-     * 「补算灯杆路名」的全局节流（见 {@link #ensureLoadedThrottled()}）。
+      * 「补算灯杆路名」的全局节流（见 {@link #ensureLoadedThrottled()}）。
      */
     private static final long ENSURE_RETRY_MS = 500L;
     private static long lastEnsureAt;
 
     /**
-     * ⚠⚠ 灯杆路名取不到时，<b>绝不能每帧都去 ensureLoaded()</b>。
-     * <p>
-     * 实测证据（{@code docs/test-evidence/2026-12-12-2.log}）：
-     * 「路网按世界匹配成功」在 12 分钟里刷了 <b>2001 条</b>，其中
-     * <b>1990 条来自 Render thread</b>、只有 11 条来自 Server thread，
-     * 相邻两条的间隔<b>中位数 33ms</b>（1784/2000 条 ≤60ms）—— 正好是「每帧一次」。
-     * <p>
-     * 真因就是 {@link #roadNameTexture} 里那一行：灯杆的路名没手填时 {@code cn/en} 为空串，
-     * 于是<b>每一帧、每一根灯杆</b>都要先调用一次 ensureLoaded
-     * （→ {@code SignContent.findDataFile} 的 {@code Files.walk} 目录遍历），
-     * 之后才轮到查 {@code ROAD_TEX} 贴图缓存。一个路口四五根灯杆 ⇒ 每帧几十趟目录遍历。
-     * <p>
-     * 改成全局 500ms 最多尝试一次：缓存命中路径完全不碰文件系统；
-     * 而「路网异步读完 → 牌面自己补上路名」只需要最多晚 500ms，肉眼无感。
+      * 灯杆路名取不到时，绝不能每帧都去 ensureLoaded()。
+      * <p>
+      * 实测证据（docs/test-evidence/2026-12-12-2.log）：
+      * 「路网按世界匹配成功」在 12 分钟里刷了 2001 条，其中
+      * 1990 条来自 Render thread、只有 11 条来自 Server thread，
+      * 相邻两条的间隔中位数 33ms（1784/2000 条 ≤60ms）—— 正好是「每帧一次」。
+      * <p>
+      * 真因就是 {@link #roadNameTexture} 里那一行：灯杆的路名没手填时 cn/en 为空串，
+      * 于是每一帧、每一根灯杆都要先调用一次 ensureLoaded
+      * （→ SignContent.findDataFile 的 Files.walk 目录遍历），
+      * 之后才轮到查 ROAD_TEX 贴图缓存。一个路口四五根灯杆 ⇒ 每帧几十趟目录遍历。
+      * <p>
+      * 改成全局 500ms 最多尝试一次：缓存命中路径完全不碰文件系统；
+      * 而「路网异步读完 → 牌面自己补上路名」只需要最多晚 500ms，肉眼无感。
      */
     private static void ensureLoadedThrottled() {
         long now = System.currentTimeMillis();
@@ -1770,12 +1770,12 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 灯杆路名牌（宽 2.7 / 高 1 格）。
-     * <p>
-     * 挂法和「违法抓拍」那块完全一样：<b>1 根竖杆 + 1 个扣件</b>，没有底座。
-     * 区别是牌面不是静态贴图 —— 它按当前路名和方向现场画一张
-     * （{@link com.hzy.lupai.render.RoadNamePainter}），再上传成纹理并缓存；
-     * 路名/方向/自定义方向图都没变就直接复用，不会每帧重画。
+      * 灯杆路名牌（宽 2.7 / 高 1 格）。
+      * <p>
+      * 挂法和「违法抓拍」那块完全一样：1 根竖杆 + 1 个扣件，没有底座。
+      * 区别是牌面不是静态贴图 —— 它按当前路名和方向现场画一张
+      * （{@link com.hzy.lupai.render.RoadNamePainter}），再上传成纹理并缓存；
+      * 路名/方向/自定义方向图都没变就直接复用，不会每帧重画。
      */
     private static void drawRoadNamePlate(PoseStack pose, MultiBufferSource buf,
                                           TrafficLightBlockEntity be, int i, int len, int light) {
@@ -1792,14 +1792,14 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         VertexConsumer vcInner = buf.getBuffer(cutout(LAMP_INNER_TEX));
         VertexConsumer vcOff = buf.getBuffer(cutout(OFF_LAMP_TEX));
 
-        // ---- 竖杆
+        // 竖杆
         pose.pushPose();
         pose.translate(cx, 0f, radius + barHalfT);
         boxLit(pose.last(), vcM, -0.050f, centerY - halfH, -barHalfT,
                 0.050f, centerY + halfH, barHalfT, 0f, 0f, 1f, light);
         pose.popPose();
 
-        // ---- 圆形扣件
+        // 圆形扣件
         float collarR = radius * 1.35f;
         final float collarHalf = 0.085f;
         pose.pushPose();
@@ -1809,7 +1809,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         ringX(pose.last(), vcM, collarHalf, 0f, radius, collarR, 1f, light);
         pose.popPose();
 
-        // ---- 牌体 + 正面贴图
+        // 牌体 + 正面贴图
         ResourceLocation tex = roadNameTexture(be);
         pose.pushPose();
         // 同上：牌背面让开扣件外径，避免扣件从牌面穿出
@@ -1832,22 +1832,22 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
 
     /** 路名牌贴图：路名/方向/自定义图都没变就复用上次那张 */
     private static ResourceLocation roadNameTexture(TrafficLightBlockEntity be) {
-        // ⚠ 方向要取「玩家面对的方向」，不是方块朝向：
-        //   放置时 FACING = getHorizontalDirection().getOpposite()，即方块是<b>面向玩家</b>的，
-        //   所以牌面朝向和玩家朝向正好差 180°。用 getFacing() 直接取会让「面朝北看牌子、
-        //   牌子写着南」—— 也就是之前的方向反了。这里 +2 转回来。
+        // 方向要取「玩家面对的方向」，不是方块朝向：
+        // 放置时 FACING = getHorizontalDirection().getOpposite()，即方块是面向玩家的，
+        // 所以牌面朝向和玩家朝向正好差 180°。用 getFacing() 直接取会让「面朝北看牌子、
+        // 牌子写着南」—— 也就是之前的方向反了。这里 +2 转回来。
         int dir = (be.getFacing() + 2) & 3;
         String cn = be.getRoadCn();
         String en = be.getRoadEn();
 
-        // 没手填就自动取：<b>灯杆牌用自己的语义</b>（和小路牌相反）。
+        // 没手填就自动取：灯杆牌用自己的语义（和小路牌相反）。
         // 灯杆牌是顺着道路走向挂的 —— 牌面朝哪个方向就显示那个方向的本路名；
         // 而小路牌是侧立的，朝南北时取的是东西向那条路。之前这里错用了 smallAt。
         //
-        // ⚠⚠ 这里以前是 `... && SignDataProvider.ensureLoaded()` —— 每帧每根灯杆都会
-        //   先做一遍路网目录遍历（它跑在 ROAD_TEX 缓存检查之前）。
-        //   现在改成：先用节流函数决定「这一轮要不要尝试补数据」，再看 isReady() 取路名。
-        //   灯杆平时（路网已就绪）走的还是纯内存路径，一次文件系统都不碰。
+        // 这里以前是 `... && SignDataProvider.ensureLoaded()` —— 每帧每根灯杆都会
+        // 先做一遍路网目录遍历（它跑在 ROAD_TEX 缓存检查之前）。
+        // 现在改成：先用节流函数决定「这一轮要不要尝试补数据」，再看 isReady() 取路名。
+        // 灯杆平时（路网已就绪）走的还是纯内存路径，一次文件系统都不碰。
         if (cn.isEmpty() && en.isEmpty()) {
             ensureLoadedThrottled();
             if (com.hzy.lupai.data.SignContent.isReady()) {
@@ -1948,9 +1948,9 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     }
 
     /**
-     * 面向 +Z 的整块面片，UV 铺满 0..1 —— 灯面点阵贴图专用。
-     * <p>
-     * 用面片而不是 OBJ，是因为 lamp_*.obj 的 vt 只有一条 (0,1)，贴图根本贴不上去。
+      * 面向 +Z 的整块面片，UV 铺满 0..1 —— 灯面点阵贴图专用。
+      * <p>
+      * 用面片而不是 OBJ，是因为 lamp_*.obj 的 vt 只有一条 (0,1)，贴图根本贴不上去。
      */
     private static void faceZ(PoseStack.Pose p, VertexConsumer vc, float z,
                               float x0, float y0, float x1, float y1,
