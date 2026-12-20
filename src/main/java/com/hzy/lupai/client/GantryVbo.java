@@ -73,12 +73,11 @@ public final class GantryVbo {
     private static boolean haveFrustum;
     private static long groupVisibleSum, groupStatMs;
 
-    /** 由 proj × (FRAME_VIEW × T(−cam)) 提取 6 个视锥平面（Gribb-Hartmann，内部 a·x+b·y+c·z+d ≥ 0） */
+    /** 由 proj × FRAME_VIEW 提取 6 个视锥平面（Gribb-Hartmann，内部 a·x+b·y+c·z+d ≥ 0） */
     private static void buildFrustum(Matrix4f proj) {
-        var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        // FRAME_VIEW 已是 view × T(−相机位置)（去掉方块坐标后剩下的就是完整相机矩阵），v_clip = proj × FRAME_VIEW × 世界坐标
         Matrix4f m = new Matrix4f(proj);
         m.mul(FRAME_VIEW);
-        m.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
         // JOML mXY = 列 X 行 Y；裁剪空间 v' = M × v，行向量的组合给出六个裁剪平面
         float r00 = m.m00(), r10 = m.m10(), r20 = m.m20(), r30 = m.m30();
         float r01 = m.m01(), r11 = m.m11(), r21 = m.m21(), r31 = m.m31();
