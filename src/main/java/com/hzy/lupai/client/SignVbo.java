@@ -227,7 +227,7 @@ public final class SignVbo {
         if (code.isEmpty() || SignRenderer.exitBadgeModel == null) return;
         int corner = side == 1 ? be.getExitCorner2() : be.getExitCorner();
         float W = panelRight - panelLeft;
-        float bw = W * SignRenderer.EXIT_BADGE_W_RATIO;
+        float bw = Math.max(W, 6.0f) * SignRenderer.EXIT_BADGE_W_RATIO;   // 6:4 参考宽：双面牌左右两侧宽度不同也保持同样大小
         float bh = bw * 0.5f;
         float y0 = SignRenderer.EXIT_PANEL_TOP;
         float y1 = y0 + bh;
