@@ -465,7 +465,7 @@ public class GantrySignEditorScreen extends Screen {
         g.setColor(new java.awt.Color(BG[bg], true));
         g.fillRect(0, 0, W, H);
         // 边框：大路牌底图 big_base 的样式（贴外沿的圆角细框），内收 3 个预览像素
-        int bw = Math.max(2, Math.round(W * 0.008f));
+        int bw = 13;   // 固定边框宽度：不随牌面大小缩放，统一取最宽时的宽度（原 1600 宽导出 0.008*1600≈13）
         int m = Math.max(1, Math.round(W * 0.004f)) + Math.max(3, Math.round(W * 0.006f));
         int rr = Math.round(W * 0.024f);
         g.setColor(fg);
