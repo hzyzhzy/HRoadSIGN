@@ -26,8 +26,7 @@ import java.io.InputStream;
  */
 public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity> {
     private static final ResourceLocation SKEL_TEX = new ResourceLocation("lupai", "textures/sign/ylupai2.png");
-    /** 之前的牌面外壳贴图（金属外壳，自带 metal_n 法线 + metal_s PBR） */
-    private static final ResourceLocation METAL_TEX = new ResourceLocation("lupai", "textures/sign/metal.png");
+    private static final ResourceLocation MASK_TEX = new ResourceLocation("lupai", "textures/sign/ocelot/plate_mask.png");
     private static ObjModel MODEL;
     private static boolean tried;
 
@@ -68,7 +67,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
     public static void renderModel(PoseStack pose, MultiBufferSource buf, int light, RoadSignBlockEntity be) {
         ensure();
         if (MODEL != null) {
-            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(SKEL_TEX));
+            VertexConsumer vc = buf.getBuffer(RenderType.entityCutout(SKEL_TEX));
             MODEL.feedWorldFiltered(vc, pose.last().pose(), light, 1f, 1f, 1f, 1f, null);
         }
         for (int slot = 0; slot < 2; slot++) {
@@ -79,20 +78,8 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
             if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
-            // 牌面背后的外壳板：直接用之前的金属外壳贴图（metal.png + metal_n + metal_s）
-            VertexConsumer mv = buf.getBuffer(RenderType.entityCutoutNoCull(METAL_TEX));
-            quad(mv, pose.last().pose(), -PLATE_HALF_W, PLATE_HALF_W, y0, y1, PLATE_Z, light);
-            RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z + 0.0005f, PLATE_HALF_W);
+            RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z, PLATE_HALF_W);
         }
     }
 
-
-    /** +Z 朝向的牌面四边形：UV v=0 在顶部 */
-    private static void quad(VertexConsumer vc, Matrix4f m, float x0, float x1, float y0, float y1, float z, int light) {
-        Matrix3f nm = new Matrix3f(m);
-        vc.vertex(m, x0, y0, z).color(255, 255, 255, 255).uv(0f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y0, z).color(255, 255, 255, 255).uv(1f, 1f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x1, y1, z).color(255, 255, 255, 255).uv(1f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-        vc.vertex(m, x0, y1, z).color(255, 255, 255, 255).uv(0f, 0f).overlayCoords(0).uv2(light).normal(nm, 0f, 0f, 1f).endVertex();
-    }
 }
