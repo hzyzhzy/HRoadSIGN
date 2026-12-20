@@ -93,6 +93,13 @@ public class PosterSelectScreen extends Screen {
     /** 选完要返回的上一屏；null = 直接关掉回游戏 */
     private final net.minecraft.client.gui.screens.Screen parent;
 
+    /** 带初始 side 的构造：从编辑器返回时保持原来编辑的那一面（0 左 / 1 右），避免两面互相串改 */
+    public PosterSelectScreen(BlockPos pos, net.minecraft.client.gui.screens.Screen parent,
+                              java.util.function.Consumer<String> onPick, int side) {
+        this(pos, parent, onPick);
+        this.side = side == 1 ? 1 : 0;
+    }
+
     public PosterSelectScreen(BlockPos pos) {
         this(pos, null, null);
     }
@@ -283,7 +290,7 @@ public class PosterSelectScreen extends Screen {
         Minecraft.getInstance().setScreen(new GantrySignEditorScreen(pos, aspect, name, nm -> {
             com.hzy.lupai.net.PosterNet.CHANNEL.sendToServer(
                     new com.hzy.lupai.net.PosterNet.SetPoster(pos, nm, sendSide, sendRatio));
-        }, true));
+        }, true, this.side));
     }
 
     /** 网络直链图片：直接把 URL 作为图片名交给调用方（龙门架槽位），渲染端按 URL 在线加载并缓存，不再下载到本地。 */

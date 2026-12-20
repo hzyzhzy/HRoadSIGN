@@ -38,6 +38,9 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
 
     /** 大牌的杆贴图（自带 metal_n / metal_s 的 PBR + 法线） */
     private static final ResourceLocation METAL_TEX =
+            new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
+    /** 杆件用平法线金属（metal_pole_n 为 128,128,255 正向） */
+    private static final ResourceLocation METAL_POLE_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_pole.png");
     /** 屏幕外壳暗色 */
     private static final ResourceLocation DARK_TEX =
@@ -300,7 +303,8 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     private static BakedElem[] BAKED = new BakedElem[0];
 
     private static ResourceLocation texFor(String name) {
-        if (name.contains("bezel") || name.contains("back") || name.contains("ribs")) return DARK_TEX;
+        // 信息屏正面（screen_*）与边框/背面/肋条用纯色贴图，不带法线贴图与 PBR；仅其余金属外壳走 metal.png
+        if (name.startsWith("screen_") || name.contains("bezel") || name.contains("back") || name.contains("ribs")) return DARK_TEX;
         return METAL_TEX;
     }
 
@@ -461,7 +465,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     private static void drawPole(PoseStack pose, MultiBufferSource buf, int light, float dx) {
         if (poleVerts == null) return;
         PoseStack.Pose p = pose.last();
-        VertexConsumer vc = buf.getBuffer(cutout(METAL_TEX));
+        VertexConsumer vc = buf.getBuffer(cutout(METAL_POLE_TEX));
         // 主杆光照采样一直是最低的（在桁架/屏幕阴影里 + 方块自身 lightLevel 低），看起来发黑。
         // 给一个最低天空光 13 兜底 —— 不会夜间发亮，但不会被压到全黑。
         int lit = light;   // 绕序已修正（见 gen_info_pole_obj.py），无需再兜底光照

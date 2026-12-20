@@ -42,6 +42,8 @@ import java.util.Map;
 public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
 
     private static final ResourceLocation METAL = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_pole.png");
+    /** 牌面类（抓拍牌、牌体金属边、出口小牌/竖杆延伸）：带回 metal_n/metal_s 的金属贴图（法线细节恢复） */
+    private static final ResourceLocation METAL_PLATE = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
     private static final ResourceLocation CAPTURE = new ResourceLocation(Lupai.MOD_ID, "textures/sign/violation_capture.png");
     private static final Map<ResourceLocation, RenderType> CUT = new HashMap<>();
     private static final Map<String, ResourceLocation> TEXC = new HashMap<>();
@@ -464,7 +466,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 pose.pushPose();
                 pose.translate(xc, CHORD_Y, zC);
                 PoseStack.Pose pp = pose.last();
-                VertexConsumer vcp = sink.vc(METAL);
+                VertexConsumer vcp = sink.vc(METAL_PLATE);
                 boxLitNoFront(pp, vcp, -w * 0.5f, -h * 0.5f, -halfT, w * 0.5f, h * 0.5f, halfT, light);
                 VertexConsumer vct = sink.vc(CAPTURE);
                 float zFace = halfT;
@@ -488,7 +490,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                     pose.translate(xc, 0f, POSTER_Z_SHIFT);
                     model.feedWorldFiltered(sink.vc(tex), pose.last().pose(), light, 1f, 1f, 1f, 1f,
                             mat -> mat == null || !mat.contains("metal"));
-                    model.feedWorldFiltered(sink.vc(METAL), pose.last().pose(), light, 1f, 1f, 1f, 1f,
+                    model.feedWorldFiltered(sink.vc(METAL_PLATE), pose.last().pose(), light, 1f, 1f, 1f, 1f,
                             mat -> mat != null && mat.contains("metal"));
                     pose.popPose();
                 }
@@ -529,7 +531,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             pose.scale(bw / 2f, bh, 1f);        // exit_badge.obj 是 2.0 × 1.0
             badgeM.feedWorldFiltered(sink.vc(tex), pose.last().pose(), light, 1f, 1f, 1f, 1f,
                     mat -> mat == null || !mat.contains("metal"));
-            badgeM.feedWorldFiltered(sink.vc(METAL), pose.last().pose(), light, 1f, 1f, 1f, 1f,
+            badgeM.feedWorldFiltered(sink.vc(METAL_PLATE), pose.last().pose(), light, 1f, 1f, 1f, 1f,
                     mat -> mat != null && mat.contains("metal"));
             pose.popPose();
         }
@@ -545,7 +547,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                     pose.pushPose();
                     pose.translate(cx, ribTop, POSTER_Z_SHIFT);
                     pose.scale(1f, len, 1f);
-                    ribM.feedWorldFiltered(sink.vc(METAL), pose.last().pose(), light, 1f, 1f, 1f, 1f, null);
+                    ribM.feedWorldFiltered(sink.vc(METAL_PLATE), pose.last().pose(), light, 1f, 1f, 1f, 1f, null);
                     pose.popPose();
                 }
             }
