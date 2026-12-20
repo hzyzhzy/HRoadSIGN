@@ -31,8 +31,8 @@ import java.util.function.Supplier;
  */
 public class GantrySignEditorScreen extends Screen {
 
-    private static final int[] BG = {0xFF1B4EA9, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFFFFFFFF};
-    private static final String[] BG_NAMES = {"蓝 · 一般道路指路", "绿 · 高速指路", "黄 · 警告", "橙 · 作业区", "白 · 辅助/补充"};
+    private static final int[] BG = {0xFF1B4EA9, 0xFF007A33, 0xFFFFC20E, 0xFFF36F21, 0xFFFFFFFF, 0xFF8A4B24};
+    private static final String[] BG_NAMES = {"蓝 · 一般道路指路", "绿 · 高速指路", "黄 · 警告", "橙 · 作业区", "白 · 辅助/补充", "棕 · 旅游区指路"};
     private static final int FG_LIGHT = 0xFFFFFFFF, FG_DARK = 0xFF101010;
     private static final int PREVIEW_W = 800;
     private static final String[] SHAPE_NAMES = {"矩形", "三角形", "平行四边形", "圆形"};
@@ -127,7 +127,8 @@ public class GantrySignEditorScreen extends Screen {
         this.onPick = onPick;
     }
 
-    private int fgColor() { return (bg == 0 || bg == 1) ? FG_LIGHT : FG_DARK; }
+    private static boolean lightBg(int b) { return b == 0 || b == 1 || b == 5; }
+    private int fgColor() { return lightBg(bg) ? FG_LIGHT : FG_DARK; }
 
     // ------------------------------------------------------------------ 数据
 
@@ -625,8 +626,8 @@ public class GantrySignEditorScreen extends Screen {
         y += 22;
         bWarn = addBtn(sx, y, sw, 18, () -> "出口警示：" + (warn ? "开" : "关"), () -> { warn = !warn; previewDirty = true; });
         y += 26;
-        chipS = Math.max(11, Math.min(24, (sw - 16) / 5));
-        chipGap = sw > 5 * chipS ? (sw - 5 * chipS) / 4 : 3;
+        chipS = Math.max(10, Math.min(22, (sw - 20) / 6));
+        chipGap = sw > 6 * chipS ? (sw - 6 * chipS) / 5 : 2;
         chipX = sx; chipY = y;
         layerX = sx; layerY = chipY + chipS + 16; layerW = sw; layerRowH = 13;
 
