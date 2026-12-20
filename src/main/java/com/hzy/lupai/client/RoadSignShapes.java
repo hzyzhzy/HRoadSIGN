@@ -19,36 +19,33 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 道路标牌「照着标志图形建模的牌体」：
- *  - 选中了预制标志（OcelotSignLibrary）时：读该标志贴图的 alpha 轮廓，按中心 240 方向径向采样生成多边形轮廓
- *    （阈值 alpha>8、步长 0.3px），圆角/尖角完全跟随标志图形本身，UV 使用贴图坐标（u=0.5+x, v=0.5-y）；
- *    轮廓外扩 1.5% 且 UV clamp 到 [0.002,0.998]，保证边缘抗锯齿不被裁切；
- *  - 没选图案时：默认形状轮廓（圆/正三角/倒三角/八角）白底板；
- *  - 正面：标志贴图（不改形状）；背面 + 侧边：之前的金属外壳贴图 metal.png（带 metal_n 法线 + metal_s PBR）；
- *  - 牌体厚度 1/64 格。
+ *  - 选中了预制标志（OcelotSignLibrary）时：读该标志贴图的 alpha，逐行扫描出左右边界点链
+ *    （左链自上而下 + 右链自下而上），Douglas-Peucker 简化：直线边保持纯直线、圆弧保留密集弧点，
+ *    UV 就是贴图坐标（与几何一一对应），边缘不会裁切也不会歪扭；
+ *  - 没选图案时：用默认形状轮廓（圆 / 正三角 / 倒三角 / 八角）白底板；
+ *  - 牌体是挤出的薄板（正面 + 背面 + 侧边），厚度 1/64 格；正面标志贴图，背面/侧边用之前的 metal.png（带金属法线/PBR）。
  */
 public final class RoadSignShapes {
     private static final int S = 512;
     private static final int N = 240;
     private static final float THICK = 0.0625f / 4f;
-    private static final float EXP = 1.015f;
-    private static final ResourceLocation METAL = new ResourceLocation("lupai", "textures/sign/metal.png");
-    private static final Map<Integer, float[][]> DEFAULT_OUTLINES = new HashMap<>();
     private static final Map<Integer, float[][]> ICON_OUTLINES = new HashMap<>();
     private static final Map<Integer, ResourceLocation> BLANK = new HashMap<>();
 
     private RoadSignShapes() {
     }
 
-    /** 默认形状轮廓（没选图案的白底板用）：圆 / 正三角 / 倒三角 / 八角，240 点 */
+    // ------------------------------------------------------------ 默认形状（无图案白底板）
+
     private static float[][] defaultOutline(int shape) {
-        float[][] o = DEFAULT_OUTLINES.get(shape);
-        if (o != null) return o;
-        o = new float[N][2];
+        float[][] o = new float[N][2];
         if (shape == 1 || shape == 2) {
             double dir = shape == 1 ? 1 : -1;
             double[][] tri = {{0, 0.5 * dir}, {-0.433, -0.25 * dir}, {0.433, -0.25 * dir}};
@@ -68,87 +65,111 @@ public final class RoadSignShapes {
                 o[i][0] = (float) (dx * best);
                 o[i][1] = (float) (dy * best);
             }
-        } else {
-            double R = 0.5;
-            for (int i = 0; i < N; i++) {
-                double a = Math.PI * 2 * i / N;
-                double rr = R;
-                if (shape == 3) {
-                    double sector = Math.PI / 4;
-                    double rel = ((a % sector) + sector) % sector;
-                    double d = Math.abs(rel - sector / 2);
-                    rr = Math.min(R / Math.cos(sector / 2), R / Math.cos(d));
-                }
-                o[i][0] = (float) (rr * Math.cos(a));
-                o[i][1] = (float) (rr * Math.sin(a));
-            }
+            return o;
         }
-        DEFAULT_OUTLINES.put(shape, o);
+        for (int i = 0; i < N; i++) {
+            double a = Math.PI * 2 * i / N;
+            double rr = 0.5;
+            if (shape == 3) {
+                double sector = Math.PI / 4;
+                double rel = ((a % sector) + sector) % sector;
+                double d = Math.abs(rel - sector / 2);
+                rr = Math.min(0.5 / Math.cos(sector / 2), 0.5 / Math.cos(d));
+            }
+            o[i][0] = (float) (rr * Math.cos(a));
+            o[i][1] = (float) (rr * Math.sin(a));
+        }
         return o;
     }
 
-    /** 从标志贴图 alpha 轮廓采样（240 方向；阈值 8；步长 0.3px）；坐标直接是贴图相对中心的坐标（u=0.5+x, v=0.5-y） */
+    // ------------------------------------------------------------ 按贴图 alpha 扫描线提取轮廓
+
+    private static double distToSeg(double px, double py, double[] a, double[] b) {
+        double dx = b[0] - a[0], dy = b[1] - a[1];
+        double l2 = dx * dx + dy * dy;
+        if (l2 < 1e-12) return Math.hypot(px - a[0], py - a[1]);
+        double t = ((px - a[0]) * dx + (py - a[1]) * dy) / l2;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+    }
+
+    private static void dpMark(List<double[]> pts, int i, int j, double eps, boolean[] keep) {
+        if (j <= i + 1) return;
+        double maxd = -1;
+        int idx = -1;
+        for (int k = i + 1; k < j; k++) {
+            double d = distToSeg(pts.get(k)[0], pts.get(k)[1], pts.get(i), pts.get(j));
+            if (d > maxd) { maxd = d; idx = k; }
+        }
+        if (maxd > eps && idx > 0) {
+            keep[idx] = true;
+            dpMark(pts, i, idx, eps, keep);
+            dpMark(pts, idx, j, eps, keep);
+        }
+    }
+
+    private static List<double[]> simplify(List<double[]> pts, double eps) {
+        int n = pts.size();
+        if (n < 3) return pts;
+        boolean[] keep = new boolean[n];
+        keep[0] = true;
+        keep[n - 1] = true;
+        dpMark(pts, 0, n - 1, eps, keep);
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (keep[i]) out.add(pts.get(i));
+        return out;
+    }
+
+    /** 读标志贴图 alpha：逐行左右边界 → 左链(上→下)+右链(下→上) → DP 简化 → 统一为相对中心的坐标（u=0.5+x, v=0.5-y） */
     private static synchronized float[][] iconOutline(int icon) {
-        if (ICON_OUTLINES.containsKey(icon)) return ICON_OUTLINES.get(icon);
-        try {
-            OcelotSignLibrary.Entry en = OcelotSignLibrary.at(icon);
-            if (en == null) { ICON_OUTLINES.put(icon, null); return null; }
-            try (InputStream in = RoadSignShapes.class.getResourceAsStream(
-                    "/assets/lupai/textures/sign/ocelot_icons/" + en.shape + "/" + en.name)) {
-                BufferedImage img = javax.imageio.ImageIO.read(in);
-                if (img == null) { ICON_OUTLINES.put(icon, null); return null; }
-                int W = img.getWidth(), H = img.getHeight();
-                int[] alpha = new int[W * H];
-                for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) alpha[y * W + x] = (img.getRGB(x, y) >>> 24) & 255;
-                float[][] o = new float[N][2];
-                double cx = (W - 1) / 2.0, cy = (H - 1) / 2.0;
-                double tTop = Math.hypot(W, H) * 0.6;
-                for (int i = 0; i < N; i++) {
-                    double th = Math.PI * 2 * i / N;
-                    double dx = Math.cos(th), dy = -Math.sin(th);
-                    double maxT = 0;
-                    for (double t = tTop; t >= 0; t -= 0.3) {
-                        int px = (int) Math.round(cx + dx * t), py = (int) Math.round(cy + dy * t);
-                        if (px < 0 || py < 0 || px >= W || py >= H) continue;
-                        if (alpha[py * W + px] > 8) { maxT = t; break; }
-                    }
-                    o[i][0] = (float) (dx * maxT / W);
-                    o[i][1] = (float) (-dy * maxT / H);
-                }
-                ICON_OUTLINES.put(icon, o);
-                return o;
+        float[][] c = ICON_OUTLINES.get(icon);
+        if (c != null) return c;
+        try (InputStream in = RoadSignShapes.class.getResourceAsStream(
+                "/assets/lupai/textures/sign/ocelot_icons/" + OcelotSignLibrary.at(icon).shape + "/" + OcelotSignLibrary.at(icon).name)) {
+            BufferedImage img = javax.imageio.ImageIO.read(in);
+            if (img == null) { ICON_OUTLINES.put(icon, null); return null; }
+            int W = img.getWidth(), H = img.getHeight();
+            int[] ar = new int[W * H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) ar[y * W + x] = (img.getRGB(x, y) >>> 24) & 255;
+            List<double[]> left = new ArrayList<>(), right = new ArrayList<>();
+            for (int y = 0; y < H; y++) {
+                int l = -1, r = -1;
+                for (int x = 0; x < W; x++) if (ar[y * W + x] > 24) { l = x; break; }
+                for (int x = W - 1; x >= 0; x--) if (ar[y * W + x] > 24) { r = x; break; }
+                if (l >= 0) { left.add(new double[]{l, y}); right.add(new double[]{r, y}); }
             }
+            if (left.size() < 4) { ICON_OUTLINES.put(icon, null); return null; }
+            // 左链：上→下；右链：下→上（与左链反向，形成闭合多边形）
+            List<double[]> chain = new ArrayList<>();
+            // 顶部如果有连续相同行先合并为一个顶点（简化后自然会保留端点）
+            chain.addAll(simplify(left, 0.9));
+            List<double[]> rr = new ArrayList<>(right);
+            java.util.Collections.reverse(rr);
+            chain.addAll(simplify(rr, 0.9));
+            // 去掉相邻重复点
+            List<double[]> clean = new ArrayList<>();
+            for (double[] p : chain) {
+                if (clean.isEmpty() || Math.hypot(p[0] - clean.get(clean.size() - 1)[0], p[1] - clean.get(clean.size() - 1)[1]) > 1e-6)
+                    clean.add(p);
+            }
+            // 去重后再 DP 一次（消掉左右链首尾相接处的共线点）
+            List<double[]> fin = simplify(clean, 0.9);
+            if (fin.size() < 3) { ICON_OUTLINES.put(icon, null); return null; }
+            float[][] o = new float[fin.size()][2];
+            for (int i = 0; i < fin.size(); i++) {
+                double px = fin.get(i)[0], py = fin.get(i)[1];
+                o[i][0] = (float) ((px + 0.5) / W - 0.5);
+                o[i][1] = (float) (0.5 - (py + 0.5) / H);
+            }
+            ICON_OUTLINES.put(icon, o);
+            return o;
         } catch (Throwable t) {
             ICON_OUTLINES.put(icon, null);
             return null;
         }
     }
 
-    /** 形状+图标的实际轮廓（有标志图时按标志图形轮廓，否则用默认形状轮廓） */
-    public static float[][] outlineFor(int shape, int icon) {
-        if (icon >= 0 && OcelotSignLibrary.at(icon) != null) {
-            float[][] o = iconOutline(icon);
-            if (o != null) return o;
-        }
-        return defaultOutline(shape);
-    }
-
-    /** 轮廓在归一化高度 yn（相对中心，单位=牌位宽 1.125）处的半宽（同一单位），用于横杆同步缩短 */
-    public static float halfWidthAt(int shape, int icon, float yn) {
-        float[][] o = outlineFor(shape, icon);
-        int n = o.length;
-        float best = 0;
-        for (int i = 0; i < n; i++) {
-            float[] p = o[i], q = o[(i + 1) % n];
-            float y1 = p[1], y2 = q[1];
-            if (yn >= Math.min(y1, y2) - 1e-5f && yn <= Math.max(y1, y2) + 1e-5f) {
-                float t = Math.abs(y2 - y1) < 1e-7f ? 0f : (yn - y1) / (y2 - y1);
-                float x = p[0] + (q[0] - p[0]) * t;
-                best = Math.max(best, Math.abs(x));
-            }
-        }
-        return best;
-    }
+    // ------------------------------------------------------------ 空白底板
 
     private static Path2D path(float[][] pts, double scale) {
         Path2D p = new Path2D.Double();
@@ -192,38 +213,57 @@ public final class RoadSignShapes {
         vc.vertex(m, x, y, z).color(255, 255, 255, 255).uv(u, v).overlayCoords(0).uv2(light).normal(nm, nx, ny, nz).endVertex();
     }
 
-    /**
-     * 在牌位处画牌体：正面为标志图形轮廓（贴图=所选预制标志），背面/侧边用 metal.png（带法线/PBR）。
-     * @param cy    牌位中心 Y（上槽 2.9375 / 下槽 1.75）
-     * @param half  牌位半宽 0.5625
-     */
+    /** 该标志轮廓在相对高度 yn（-0.5..0.5，相对牌位中心）处的半宽（单位：牌位宽，0..0.5）；横杆按它缩短 */
+    public static float halfWidthAt(int shape, int icon, float yn) {
+        float[][] o = null;
+        if (icon >= 0 && OcelotSignLibrary.at(icon) != null) o = iconOutline(icon);
+        if (o == null) o = defaultOutline(shape);
+        if (o == null) return 0f;
+        float max = 0f;
+        int n = o.length;
+        for (int i = 0; i < n; i++) {
+            float[] a = o[i], b = o[(i + 1) % n];
+            if ((a[1] - yn) * (b[1] - yn) > 0) continue;
+            float dy = b[1] - a[1];
+            if (Math.abs(dy) < 1e-9f) {
+                max = Math.max(max, Math.max(Math.abs(a[0]), Math.abs(b[0])));
+                continue;
+            }
+            float t = (yn - a[1]) / dy;
+            if (t < 0f || t > 1f) continue;
+            max = Math.max(max, Math.abs(a[0] + (b[0] - a[0]) * t));
+        }
+        return max;
+    }
+
     public static void renderPlate(PoseStack pose, MultiBufferSource buf, int light, int shape, int icon,
                                    float cy, float zFront, float half) {
-        ResourceLocation rl = icon >= 0 ? OcelotSignLibrary.rl(icon) : null;
-        float[][] o = outlineFor(shape, icon);
-        if (rl == null || icon < 0) {
+        ResourceLocation rl;
+        float[][] o;
+        boolean useIcon = icon >= 0 && OcelotSignLibrary.at(icon) != null && iconOutline(icon) != null;
+        if (useIcon) {
+            rl = OcelotSignLibrary.rl(icon);
+            o = iconOutline(icon);
+        } else {
             rl = blank(shape);
             o = defaultOutline(shape);
         }
         if (rl == null || o == null) return;
         int n = o.length;
         VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(rl));
-        VertexConsumer vm = buf.getBuffer(RenderType.entityCutoutNoCull(METAL));
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
         float zf = zFront + THICK, zb = zFront;
         float[][] w = new float[n][2];
         float[][] uv = new float[n][2];
-        float[][] mUv = new float[n][2];
+        final float EXP = 1.015f;
         for (int i = 0; i < n; i++) {
             w[i][0] = o[i][0] * 2f * half * EXP;
             w[i][1] = cy + o[i][1] * 2f * half * EXP;
             uv[i][0] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * EXP));
             uv[i][1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * EXP));
-            mUv[i][0] = o[i][0] + 0.5f;
-            mUv[i][1] = 0.5f - o[i][1];
         }
-        // 正面（+Z）：标志贴图
+        // 正面（+Z）：凸多边形 → 中心扇形三角
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             vert(vc, m, nm, 0f, cy, zf, 0.5f, 0.5f, 0f, 0f, 1f, light);
@@ -231,22 +271,22 @@ public final class RoadSignShapes {
             vert(vc, m, nm, w[j][0], w[j][1], zf, uv[j][0], uv[j][1], 0f, 0f, 1f, light);
             vert(vc, m, nm, w[j][0], w[j][1], zf, uv[j][0], uv[j][1], 0f, 0f, 1f, light);
         }
-        // 背面（-Z）：metal.png（带 metal_n 法线 + metal_s PBR）
+        // 背面（-Z）+ 侧边：用之前的牌体金属材质（metal.png 自带 metal_n / metal_s）
+        VertexConsumer vm = buf.getBuffer(RenderType.entityCutoutNoCull(new ResourceLocation("lupai", "textures/sign/metal.png")));
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             vert(vm, m, nm, 0f, cy, zb, 0.5f, 0.5f, 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[j][0], w[j][1], zb, mUv[j][0], mUv[j][1], 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[i][0], w[i][1], zb, mUv[i][0], mUv[i][1], 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[i][0], w[i][1], zb, mUv[i][0], mUv[i][1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[j][0], w[j][1], zb, uv[j][0], uv[j][1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[i][0], w[i][1], zb, uv[i][0], uv[i][1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[i][0], w[i][1], zb, uv[i][0], uv[i][1], 0f, 0f, -1f, light);
         }
-        // 侧边：metal.png
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             float ex = w[j][0] - w[i][0], ey = w[j][1] - w[i][1];
             float l = (float) Math.hypot(ex, ey);
             if (l < 1e-6f) continue;
             float nx = ey / l, ny = -ex / l;
-            float uu = mUv[i][0], vv = mUv[i][1];
+            float uu = uv[i][0], vv = uv[i][1];
             vert(vm, m, nm, w[i][0], w[i][1], zf, uu, vv, nx, ny, 0f, light);
             vert(vm, m, nm, w[i][0], w[i][1], zb, uu, vv, nx, ny, 0f, light);
             vert(vm, m, nm, w[j][0], w[j][1], zb, uu, vv, nx, ny, 0f, light);

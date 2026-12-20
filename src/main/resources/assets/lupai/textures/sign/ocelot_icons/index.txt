@@ -122,3 +122,26 @@
 2	yield_bus.png	yield bus
 2	yield.png	yield
 3	stop.png	stop
+0	limit_max_30.png	最高限速 30
+0	limit_max_40.png	最高限速 40
+0	limit_max_50.png	最高限速 50
+0	limit_max_60.png	最高限速 60
+0	limit_max_70.png	最高限速 70
+0	limit_max_80.png	最高限速 80
+0	limit_max_90.png	最高限速 90
+0	limit_max_100.png	最高限速 100
+0	limit_max_110.png	最高限速 110
+0	limit_max_120.png	最高限速 120
+0	limit_min_40.png	最低限速 40
+0	limit_min_50.png	最低限速 50
+0	limit_min_60.png	最低限速 60
+0	limit_unlimited.png	不限速道路
+0	g_icon_min_speed.png	最低限速
+0	g_icon_speed_limit.png	限速
+0	g_icon_unlimited.png	不限速道路
+0	g_pdf_bus_lane.png	公交专用车道
+0	g_pdf_check.png	检查
+0	g_pdf_check2.png	检查（2）
+0	g_pdf_check_border.png	口岸检查
+0	g_pdf_keep_distance.png	车距确认
+0	g_pdf_yield_down.png	会车让行

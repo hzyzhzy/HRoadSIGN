@@ -78,7 +78,8 @@ public final class OcelotSignLibrary {
 
     public static String label(int i) { Entry e = at(i); return e == null ? "" : e.label; }
 
-    public static ResourceLocation rl(int i) { Entry e = at(i); return e == null ? null : e.rl(); }
+    /** 渲染用贴图：统一用动态注册贴图（与 GUI 缩略图同一张），避免静态资源在 GUI/渲染里加载不一致 */
+    public static ResourceLocation rl(int i) { return thumb(i); }
 
     public static int firstOfShape(int shape) {
         ensure();
