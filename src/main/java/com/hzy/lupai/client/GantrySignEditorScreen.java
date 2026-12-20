@@ -85,6 +85,9 @@ public class GantrySignEditorScreen extends Screen {
     private Btn bSave, bCancel, bDel, bAddShape, bAddDyn, bColor, bWarn;
 
     private boolean dragging;
+    private boolean rotating;
+    private double rotCenterX, rotCenterY, rotStartAngle;
+    private float rotStartRot;
     private int dragIdx = -1;
     private double dragOffX, dragOffY;
     private int vertexDrag = -1;
@@ -996,8 +999,11 @@ public class GantrySignEditorScreen extends Screen {
                 }
                 if (rhx > -100000 && Math.hypot(mx - rhx, my - rhy) <= 10) {
                     pushUndo();
-                    selIt.rot = (selIt.rot + 15f) % 360f;
-                    previewDirty = true;
+                    rotating = true;
+                    rotCenterX = px + selIt.x * pw;
+                    rotCenterY = py + selIt.y * ph;
+                    rotStartAngle = Math.atan2(my - rotCenterY, mx - rotCenterX);
+                    rotStartRot = selIt.rot;
                     return true;
                 }
             }
@@ -1048,6 +1054,15 @@ public class GantrySignEditorScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (rotating && selected >= 0 && selected < items.size()) {
+            Item it = items.get(selected);
+            double ang = Math.atan2(my - rotCenterY, mx - rotCenterX);
+            float deg = (float) Math.toDegrees(ang - rotStartAngle);
+            float nr = Math.round((rotStartRot + deg) / 15f) * 15f;
+            it.rot = ((nr % 360f) + 360f) % 360f;
+            previewDirty = true;
+            return true;
+        }
         // 拖动图层行重排
         if (layerDragFrom >= 0) {
             int n = items.size();
@@ -1166,6 +1181,7 @@ public class GantrySignEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (rotating) { rotating = false; return true; }
         if (layerDragFrom >= 0 && layerDragTo >= 0) {
             pushUndo();
             int n = items.size();
