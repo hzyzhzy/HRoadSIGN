@@ -69,8 +69,51 @@ public final class SignVbo {
         ResourceLocation tex;
         VertexBuffer vbo;
         int verts;
+        float minX, minY, minZ, maxX, maxY, maxZ;   // 世界 AABB（保守外扩），用于视锥剔除
     }
-    private static final Map<ResourceLocation, Group> GROUPS = new LinkedHashMap<>();
+    private static final Map<String, Group> GROUPS = new LinkedHashMap<>();
+    private static final float[] FRUSTUM = new float[24];
+    private static boolean haveFrustum;
+    private static long groupVisibleSum, groupStatMs;
+
+    /** 由 proj × (FRAME_VIEW × T(−cam)) 提取 6 个视锥平面（Gribb-Hartmann，内部 a·x+b·y+c·z+d ≥ 0） */
+    private static void buildFrustum(Matrix4f proj) {
+        var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        Matrix4f m = new Matrix4f(proj);
+        m.mul(FRAME_VIEW);
+        m.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
+        // JOML mXY = 列 X 行 Y；裁剪空间 v' = M × v，行向量的组合给出六个裁剪平面
+        float r00 = m.m00(), r10 = m.m10(), r20 = m.m20(), r30 = m.m30();
+        float r01 = m.m01(), r11 = m.m11(), r21 = m.m21(), r31 = m.m31();
+        float r02 = m.m02(), r12 = m.m12(), r22 = m.m22(), r32 = m.m32();
+        float r03 = m.m03(), r13 = m.m13(), r23 = m.m23(), r33 = m.m33();
+        setPlane(0, r03 + r00, r13 + r10, r23 + r20, r33 + r30);   // left：   w + x ≥ 0
+        setPlane(1, r03 - r00, r13 - r10, r23 - r20, r33 - r30);   // right：  w − x ≥ 0
+        setPlane(2, r03 + r01, r13 + r11, r23 + r21, r33 + r31);   // bottom： w + y ≥ 0
+        setPlane(3, r03 - r01, r13 - r11, r23 - r21, r33 - r31);   // top：    w − y ≥ 0
+        setPlane(4, r03 + r02, r13 + r12, r23 + r22, r33 + r32);   // near：   w + z ≥ 0
+        setPlane(5, r03 - r02, r13 - r12, r23 - r22, r33 - r32);   // far：    w − z ≥ 0
+        haveFrustum = true;
+    }
+
+    private static void setPlane(int i, float a, float b, float c, float d) {
+        int o = i * 4;
+        FRUSTUM[o] = a; FRUSTUM[o + 1] = b; FRUSTUM[o + 2] = c; FRUSTUM[o + 3] = d;
+    }
+
+    /** 保守 AABB 视锥测试：六个平面都判在外侧才剔除；贴近平面的保留 */
+    private static boolean aabbVisible(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        if (!haveFrustum) return true;
+        for (int i = 0; i < 6; i++) {
+            int o = i * 4;
+            float a = FRUSTUM[o], b = FRUSTUM[o + 1], c = FRUSTUM[o + 2], d = FRUSTUM[o + 3];
+            float px = a >= 0 ? maxX : minX;
+            float py = b >= 0 ? maxY : minY;
+            float pz = c >= 0 ? maxZ : minZ;
+            if (a * px + b * py + c * pz + d < 0f) return false;
+        }
+        return true;
+    }
     private static final Matrix4f FRAME_VIEW = new Matrix4f();
     private static boolean gDirty = true, frameViewSet, loggedGroupDraw;
     private static int groupFrames;
@@ -163,8 +206,9 @@ public final class SignVbo {
         }
     }
 
-    private static BufferBuilder bb(Map<ResourceLocation, BufferBuilder> bufs, ResourceLocation tex) {
-        return bufs.computeIfAbsent(tex, k -> {
+    private static BufferBuilder bb(Map<String, BufferBuilder> bufs, String prefix, ResourceLocation tex) {
+        String key = prefix + "|" + tex;
+        return bufs.computeIfAbsent(key, k -> {
             BufferBuilder b = new BufferBuilder(1 << 15);
             b.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
             return b;
@@ -173,7 +217,7 @@ public final class SignVbo {
 
     /** 把一块牌的完整几何烘成若干层（按贴图分 VBO） */
     /** 写一块牌的几何到按贴图分的 BufferBuilder；origin=null 本地（无光影 per-BE），非 null 世界坐标（光影组 VBO） */
-    private static void emitGeometry(LinkedHashMap<ResourceLocation, BufferBuilder> bufs, Matrix4f origin,
+    private static void emitGeometry(Map<String, BufferBuilder> bufs, String prefix, Matrix4f origin,
                                      SignBlockEntity be, int light, ObjModel model, ResourceLocation panelLoc,
                                      ResourceLocation panelLocR, boolean poster2Kind, boolean posterKind, int facing,
                                      int ratioL, int ratioR, ResourceLocation tex0, ResourceLocation tex1) {
@@ -181,12 +225,12 @@ public final class SignVbo {
         base.translate(0.5f, 0.0f, 0.5f);
         base.rotateY((float) Math.toRadians(180f - facing * 90f));
         // 主模型：m_metal → metal.png；m_panel_r → 右面板贴图；其余（m_panel）→ 左面板贴图
-        model.feedWorldFiltered(bb(bufs, SignRenderer.METAL_TEX), base, light, 1f, 1f, 1f, 1f,
+        model.feedWorldFiltered(bb(bufs, prefix, SignRenderer.METAL_TEX), base, light, 1f, 1f, 1f, 1f,
                 mat -> mat != null && mat.contains("metal"));
-        model.feedWorldFiltered(bb(bufs, panelLoc), base, light, 1f, 1f, 1f, 1f,
+        model.feedWorldFiltered(bb(bufs, prefix, panelLoc), base, light, 1f, 1f, 1f, 1f,
                 mat -> mat == null || (!mat.contains("metal") && !mat.contains("panel_r")));
         if (poster2Kind) {
-            model.feedWorldFiltered(bb(bufs, panelLocR), base, light, 1f, 1f, 1f, 1f,
+            model.feedWorldFiltered(bb(bufs, prefix, panelLocR), base, light, 1f, 1f, 1f, 1f,
                     mat -> mat != null && !mat.contains("metal") && mat.contains("panel_r"));
         }
 
@@ -194,52 +238,15 @@ public final class SignVbo {
         if (poster2Kind) {
             float wl = (float) (4.0 * SignBlockEntity.ratioWH(ratioL));
             float wr = (float) (4.0 * SignBlockEntity.ratioWH(ratioR));
-            exitInto(bufs, base, light, be, 0, -1.25f - wl, -1.25f, tex0);
-            exitInto(bufs, base, light, be, 1, 1.25f, 1.25f + wr, tex1);
+            exitInto(bufs, prefix, base, light, be, 0, -1.25f - wl, -1.25f, tex0);
+            exitInto(bufs, prefix, base, light, be, 1, 1.25f, 1.25f + wr, tex1);
         } else if (posterKind) {
             float wl = (float) (4.0 * SignBlockEntity.ratioWH(ratioL));
-            exitInto(bufs, base, light, be, 0, -0.75f - wl, -0.75f, tex0);
+            exitInto(bufs, prefix, base, light, be, 0, -0.75f - wl, -0.75f, tex0);
         }
     }
 
-    private static Inst bake(SignBlockEntity be, int light, ObjModel model,
-            ResourceLocation panelLoc, ResourceLocation panelLocR,
-            boolean poster2Kind, boolean posterKind, int facing,
-            int ratioL, int ratioR, ResourceLocation tex0, ResourceLocation tex1, long sig) {
-        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
-        emitGeometry(bufs, null, be, light, model, panelLoc, panelLocR, poster2Kind, posterKind, facing, ratioL, ratioR, tex0, tex1);
-        List<Layer> layers = new ArrayList<>();
-        for (var en : bufs.entrySet()) {
-            BufferBuilder.RenderedBuffer rb = en.getValue().end();
-            if (rb == null || rb.isEmpty()) {
-                if (rb != null) rb.release();
-                continue;
-            }
-            int n = rb.drawState().vertexCount();
-            if (n <= 0) { rb.release(); continue; }
-            VertexBuffer vbo = new VertexBuffer(VertexBuffer.Usage.STATIC);
-            vbo.bind();
-            vbo.upload(rb);
-            VertexBuffer.unbind();
-            Layer ly = new Layer();
-            ly.vbo = vbo;
-            ly.verts = n;
-            ly.tex = en.getKey();
-            layers.add(ly);
-        }
-        Inst inst = new Inst();
-        inst.sig = sig;
-        inst.layers = layers.toArray(new Layer[0]);
-        if (!loggedBake) {
-            loggedBake = true;
-            int tv = 0;
-            for (Layer ly : layers) tv += ly.verts;
-            Lupai.LOG.info("[lupai] 路牌 VBO 已接管渲染: 首次烘焙 pos={} 层={} 顶点={}", be.getBlockPos().toShortString(), layers.size(), tv);
-        }
-        return inst;
-    }
-
-    private static void exitInto(Map<ResourceLocation, BufferBuilder> bufs, Matrix4f base, int light,
+    private static void exitInto(Map<String, BufferBuilder> bufs, String prefix, Matrix4f base, int light,
                                  SignBlockEntity be, int side, float panelLeft, float panelRight, ResourceLocation tex) {
         String code = side == 1 ? be.getExitCode2() : be.getExitCode();
         if (code == null) return;
@@ -256,9 +263,9 @@ public final class SignVbo {
             Matrix4f m = new Matrix4f(base);
             m.translate(x0, y0, 0.20f);
             m.scale(bw / 2f, bh, 1f);
-            SignRenderer.exitBadgeModel.feedWorldFiltered(bb(bufs, tex), m, light, 1f, 1f, 1f, 1f,
+            SignRenderer.exitBadgeModel.feedWorldFiltered(bb(bufs, prefix, tex), m, light, 1f, 1f, 1f, 1f,
                     mat -> mat == null || !mat.contains("metal"));
-            SignRenderer.exitBadgeModel.feedWorldFiltered(bb(bufs, SignRenderer.METAL_TEX), m, light, 1f, 1f, 1f, 1f,
+            SignRenderer.exitBadgeModel.feedWorldFiltered(bb(bufs, prefix, SignRenderer.METAL_TEX), m, light, 1f, 1f, 1f, 1f,
                     mat -> mat != null && mat.contains("metal"));
         }
         if (SignRenderer.exitRibModel != null) {
@@ -271,22 +278,41 @@ public final class SignVbo {
                     Matrix4f mr = new Matrix4f(base);
                     mr.translate(cx, SignRenderer.EXIT_RIB_TOP, 0f);
                     mr.scale(1f, len, 1f);
-                    SignRenderer.exitRibModel.feedWorldFiltered(bb(bufs, SignRenderer.METAL_TEX), mr, light, 1f, 1f, 1f, 1f, null);
+                    SignRenderer.exitRibModel.feedWorldFiltered(bb(bufs, prefix, SignRenderer.METAL_TEX), mr, light, 1f, 1f, 1f, 1f, null);
                 }
             }
         }
     }
 
     /** 光影模式：把全部已登记方块按世界坐标重新烘进按贴图分组的组 VBO（只在脏时重建） */
+    /** 把全部已登记方块按世界坐标烘进「贴图 × 区块」组 VBO（只在脏时重建），每组记录保守世界 AABB 供视锥剔除 */
     private static void rebuildGroups() {
-        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
+        LinkedHashMap<String, BufferBuilder> bufs = new LinkedHashMap<>();
+        LinkedHashMap<String, float[]> boxOf = new LinkedHashMap<>();
         int nc = 0;
         for (Inst ins : CACHE.values()) {
-            if (ins.be == null || ins.model == null) continue;
+            if (ins.be == null) continue;
             int px = ins.be.getBlockPos().getX(), py = ins.be.getBlockPos().getY(), pz = ins.be.getBlockPos().getZ();
-            emitGeometry(bufs, new Matrix4f().translation(px, py, pz), ins.be, ins.light, ins.model,
+            String prefix = "c" + (px >> 4) + "_" + (pz >> 4);
+                        emitGeometry(bufs, prefix, new Matrix4f().translation(px, py, pz), ins.be, ins.light, ins.model,
                     ins.panelLoc, ins.panelLocR, ins.poster2Kind, ins.posterKind, ins.facing, ins.ratioL, ins.ratioR, ins.tex0, ins.tex1);
+            float[] b = boxOf.computeIfAbsent(prefix, k -> new float[]{Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE});
+            float bx0 = px - 1f, by0 = py + 0f, bz0 = pz - 1f;
+            float bx1 = px + 1f + 1f, by1 = py + 5f, bz1 = pz + 1f + 1f;
+            if (bx0 < b[0]) b[0] = bx0;
+            if (by0 < b[1]) b[1] = by0;
+            if (bz0 < b[2]) b[2] = bz0;
+            if (bx1 > b[3]) b[3] = bx1;
+            if (by1 > b[4]) b[4] = by1;
+            if (bz1 > b[5]) b[5] = bz1;
             nc++;
+        }
+        // 该区块内每个实际用到的贴图桶也记上同一份 AABB（贴图名从桶 key 取）
+        LinkedHashMap<String, float[]> bucketBox = new LinkedHashMap<>();
+        for (String k : bufs.keySet()) {
+            int bar = k.indexOf('|');
+            float[] b = boxOf.get(k.substring(0, bar));
+            if (b != null) bucketBox.put(k, b);
         }
         for (Group g : GROUPS.values()) {
             if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } }
@@ -302,10 +328,13 @@ public final class SignVbo {
             vbo.upload(rb);
             VertexBuffer.unbind();
             Group g = new Group();
-            g.tex = en.getKey();
+            String k = en.getKey();
+            g.tex = new ResourceLocation(k.substring(k.indexOf('|') + 1));
+            float[] bb = bucketBox.get(k);
+            if (bb != null) { g.minX = bb[0]; g.minY = bb[1]; g.minZ = bb[2]; g.maxX = bb[3]; g.maxY = bb[4]; g.maxZ = bb[5]; }
             g.vbo = vbo;
             g.verts = n;
-            GROUPS.put(en.getKey(), g);
+            GROUPS.put(k, g);
         }
         int tv = 0;
         for (Group g : GROUPS.values()) tv += g.verts;
@@ -347,10 +376,12 @@ public final class SignVbo {
             if (shader == null) return;
             if (frameNo % 30 == 0) pruneMissing();
             if (gDirty) { rebuildGroups(); gDirty = false; }
+            buildFrustum(proj);
             boolean iris = TrafficLightRenderer.irisInUse();
             int gd = 0;
             for (Group g : GROUPS.values()) {
                 if (g.vbo == null || g.verts <= 0) continue;
+                if (!aabbVisible(g.minX, g.minY, g.minZ, g.maxX, g.maxY, g.maxZ)) continue;
                 RenderType rt = RT.computeIfAbsent(g.tex, RenderType::entityCutoutNoCull);
                 rt.setupRenderState();
                 RenderSystem.setShaderTexture(0, g.tex);
@@ -366,7 +397,15 @@ public final class SignVbo {
                 loggedGroupDraw = true;
                 int tv = 0;
                 for (Group g : GROUPS.values()) tv += g.verts;
-                Lupai.LOG.info("[lupai] 路牌 VBO(世界组批) 绘制正常: iris={} 组={} 顶点={} 实例={}", iris, GROUPS.size(), tv, CACHE.size());
+                Lupai.LOG.info("[lupai] 路牌 VBO(世界组批) 绘制正常: iris={} 组={} 可见组={} 顶点={} 实例={}", iris, GROUPS.size(), gd, tv, CACHE.size());
+            }
+            groupVisibleSum += gd;
+            long nowMs = System.currentTimeMillis();
+            if (nowMs - groupStatMs >= 5000L) {
+                int frames = Math.max(1, groupFrames);
+                Lupai.LOG.info("[lupai] 路牌 VBO 世界组批 5s: iris={} frames={} 组={} 可见组/f={} draws/f={}", iris, frames, GROUPS.size(),
+                        String.format("%.1f", groupVisibleSum / (double) frames), String.format("%.1f", groupDraws / (double) frames));
+                groupFrames = 0; groupDraws = 0; groupVisibleSum = 0; groupStatMs = nowMs;
             }
             if (frameNo % 300 == 0) cleanup();
         } catch (Throwable t) {

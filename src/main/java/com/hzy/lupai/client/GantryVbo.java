@@ -66,8 +66,51 @@ public final class GantryVbo {
         ResourceLocation tex;
         VertexBuffer vbo;
         int verts;
+        float minX, minY, minZ, maxX, maxY, maxZ;   // 世界 AABB（保守外扩），用于视锥剔除
     }
-    private static final Map<ResourceLocation, Group> GROUPS = new LinkedHashMap<>();
+    private static final Map<String, Group> GROUPS = new LinkedHashMap<>();
+    private static final float[] FRUSTUM = new float[24];
+    private static boolean haveFrustum;
+    private static long groupVisibleSum, groupStatMs;
+
+    /** 由 proj × (FRAME_VIEW × T(−cam)) 提取 6 个视锥平面（Gribb-Hartmann，内部 a·x+b·y+c·z+d ≥ 0） */
+    private static void buildFrustum(Matrix4f proj) {
+        var cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        Matrix4f m = new Matrix4f(proj);
+        m.mul(FRAME_VIEW);
+        m.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
+        // JOML mXY = 列 X 行 Y；裁剪空间 v' = M × v，行向量的组合给出六个裁剪平面
+        float r00 = m.m00(), r10 = m.m10(), r20 = m.m20(), r30 = m.m30();
+        float r01 = m.m01(), r11 = m.m11(), r21 = m.m21(), r31 = m.m31();
+        float r02 = m.m02(), r12 = m.m12(), r22 = m.m22(), r32 = m.m32();
+        float r03 = m.m03(), r13 = m.m13(), r23 = m.m23(), r33 = m.m33();
+        setPlane(0, r03 + r00, r13 + r10, r23 + r20, r33 + r30);   // left：   w + x ≥ 0
+        setPlane(1, r03 - r00, r13 - r10, r23 - r20, r33 - r30);   // right：  w − x ≥ 0
+        setPlane(2, r03 + r01, r13 + r11, r23 + r21, r33 + r31);   // bottom： w + y ≥ 0
+        setPlane(3, r03 - r01, r13 - r11, r23 - r21, r33 - r31);   // top：    w − y ≥ 0
+        setPlane(4, r03 + r02, r13 + r12, r23 + r22, r33 + r32);   // near：   w + z ≥ 0
+        setPlane(5, r03 - r02, r13 - r12, r23 - r22, r33 - r32);   // far：    w − z ≥ 0
+        haveFrustum = true;
+    }
+
+    private static void setPlane(int i, float a, float b, float c, float d) {
+        int o = i * 4;
+        FRUSTUM[o] = a; FRUSTUM[o + 1] = b; FRUSTUM[o + 2] = c; FRUSTUM[o + 3] = d;
+    }
+
+    /** 保守 AABB 视锥测试：六个平面都判在外侧才剔除；贴近平面的保留 */
+    private static boolean aabbVisible(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        if (!haveFrustum) return true;
+        for (int i = 0; i < 6; i++) {
+            int o = i * 4;
+            float a = FRUSTUM[o], b = FRUSTUM[o + 1], c = FRUSTUM[o + 2], d = FRUSTUM[o + 3];
+            float px = a >= 0 ? maxX : minX;
+            float py = b >= 0 ? maxY : minY;
+            float pz = c >= 0 ? maxZ : minZ;
+            if (a * px + b * py + c * pz + d < 0f) return false;
+        }
+        return true;
+    }
     private static final Matrix4f FRAME_VIEW = new Matrix4f();
     private static boolean gDirty = true, frameViewSet, loggedGroupDraw;
     private static int groupFrames;
@@ -157,8 +200,9 @@ public final class GantryVbo {
         }
     }
 
-    private static BufferBuilder bb(Map<ResourceLocation, BufferBuilder> bufs, ResourceLocation tex) {
-        return bufs.computeIfAbsent(tex, k -> {
+    private static BufferBuilder bb(Map<String, BufferBuilder> bufs, String prefix, ResourceLocation tex) {
+        String key = prefix + "|" + tex;
+        return bufs.computeIfAbsent(key, k -> {
             BufferBuilder b = new BufferBuilder(1 << 15);
             b.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.NEW_ENTITY);
             return b;
@@ -166,59 +210,43 @@ public final class GantryVbo {
     }
 
     /** 写一座龙门架的几何到按贴图分的 BufferBuilder；origin=null 本地（无光影 per-BE），非 null 世界坐标（光影组 VBO） */
-    private static void emitGeometry(GantryBlockEntity be, int light, Matrix4f origin, LinkedHashMap<ResourceLocation, BufferBuilder> bufs) {
+    private static void emitGeometry(GantryBlockEntity be, int light, Matrix4f origin, Map<String, BufferBuilder> bufs, String prefix) {
         PoseStack local = new PoseStack();
         if (origin != null) local.mulPoseMatrix(origin);
         local.translate(0.5f, 0.0f, 0.5f);
         Direction dir = be.getBlockState().getValue(com.hzy.lupai.block.GantryBlock.FACING);
         local.mulPose(Axis.YP.rotationDegrees(180f - dir.toYRot() + 180f));
-        GantryRenderer.buildBody(be, local, light, tex -> bb(bufs, tex));
-    }
-
-    private static Inst bake(GantryBlockEntity be, int light, long sig) {
-        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
-        emitGeometry(be, light, null, bufs);
-        List<Layer> layers = new ArrayList<>();
-        for (var en : bufs.entrySet()) {
-            BufferBuilder.RenderedBuffer rb = en.getValue().end();
-            if (rb == null || rb.isEmpty()) {
-                if (rb != null) rb.release();
-                continue;
-            }
-            int n = rb.drawState().vertexCount();
-            if (n <= 0) { rb.release(); continue; }
-            VertexBuffer vbo = new VertexBuffer(VertexBuffer.Usage.STATIC);
-            vbo.bind();
-            vbo.upload(rb);
-            VertexBuffer.unbind();
-            Layer ly = new Layer();
-            ly.vbo = vbo;
-            ly.verts = n;
-            ly.tex = en.getKey();
-            layers.add(ly);
-        }
-        Inst inst = new Inst();
-        inst.sig = sig;
-        inst.layers = layers.toArray(new Layer[0]);
-        if (!loggedBake) {
-            loggedBake = true;
-            int tv = 0;
-            for (Layer ly : layers) tv += ly.verts;
-            Lupai.LOG.info("[lupai] 龙门架 VBO 已接管渲染: 首次烘焙 pos={} 层={} 顶点={}",
-                    be.getBlockPos().toShortString(), layers.size(), tv);
-        }
-        return inst;
+        GantryRenderer.buildBody(be, local, light, tex -> bb(bufs, prefix, tex));
     }
 
     /** 光影模式：把全部已登记龙门架按世界坐标重新烘进按贴图分组的组 VBO（只在脏时重建） */
+    /** 把全部已登记方块按世界坐标烘进「贴图 × 区块」组 VBO（只在脏时重建），每组记录保守世界 AABB 供视锥剔除 */
     private static void rebuildGroups() {
-        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
+        LinkedHashMap<String, BufferBuilder> bufs = new LinkedHashMap<>();
+        LinkedHashMap<String, float[]> boxOf = new LinkedHashMap<>();
         int nc = 0;
         for (Inst ins : CACHE.values()) {
             if (ins.be == null) continue;
             int px = ins.be.getBlockPos().getX(), py = ins.be.getBlockPos().getY(), pz = ins.be.getBlockPos().getZ();
-            emitGeometry(ins.be, ins.light, new Matrix4f().translation(px, py, pz), bufs);
+            String prefix = "c" + (px >> 4) + "_" + (pz >> 4);
+                        emitGeometry(ins.be, ins.light, new Matrix4f().translation(px, py, pz), bufs, prefix);
+            float[] b = boxOf.computeIfAbsent(prefix, k -> new float[]{Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE});
+            float bx0 = px - 3f, by0 = py + -1f, bz0 = pz - 3f;
+            float bx1 = px + 1f + 3f, by1 = py + 9f, bz1 = pz + 1f + 3f;
+            if (bx0 < b[0]) b[0] = bx0;
+            if (by0 < b[1]) b[1] = by0;
+            if (bz0 < b[2]) b[2] = bz0;
+            if (bx1 > b[3]) b[3] = bx1;
+            if (by1 > b[4]) b[4] = by1;
+            if (bz1 > b[5]) b[5] = bz1;
             nc++;
+        }
+        // 该区块内每个实际用到的贴图桶也记上同一份 AABB（贴图名从桶 key 取）
+        LinkedHashMap<String, float[]> bucketBox = new LinkedHashMap<>();
+        for (String k : bufs.keySet()) {
+            int bar = k.indexOf('|');
+            float[] b = boxOf.get(k.substring(0, bar));
+            if (b != null) bucketBox.put(k, b);
         }
         for (Group g : GROUPS.values()) {
             if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } }
@@ -234,10 +262,13 @@ public final class GantryVbo {
             vbo.upload(rb);
             VertexBuffer.unbind();
             Group g = new Group();
-            g.tex = en.getKey();
+            String k = en.getKey();
+            g.tex = new ResourceLocation(k.substring(k.indexOf('|') + 1));
+            float[] bb = bucketBox.get(k);
+            if (bb != null) { g.minX = bb[0]; g.minY = bb[1]; g.minZ = bb[2]; g.maxX = bb[3]; g.maxY = bb[4]; g.maxZ = bb[5]; }
             g.vbo = vbo;
             g.verts = n;
-            GROUPS.put(en.getKey(), g);
+            GROUPS.put(k, g);
         }
         int tv = 0;
         for (Group g : GROUPS.values()) tv += g.verts;
@@ -277,10 +308,12 @@ public final class GantryVbo {
             if (shader == null) return;
             if (frameNo % 30 == 0) pruneMissing();
             if (gDirty) { rebuildGroups(); gDirty = false; }
+            buildFrustum(proj);
             boolean iris = TrafficLightRenderer.irisInUse();
             int gd = 0;
             for (Group g : GROUPS.values()) {
                 if (g.vbo == null || g.verts <= 0) continue;
+                if (!aabbVisible(g.minX, g.minY, g.minZ, g.maxX, g.maxY, g.maxZ)) continue;
                 RenderType rt = RT.computeIfAbsent(g.tex, RenderType::entityCutoutNoCull);
                 rt.setupRenderState();
                 RenderSystem.setShaderTexture(0, g.tex);
@@ -296,7 +329,15 @@ public final class GantryVbo {
                 loggedGroupDraw = true;
                 int tv = 0;
                 for (Group g : GROUPS.values()) tv += g.verts;
-                Lupai.LOG.info("[lupai] 龙门架 VBO(世界组批) 绘制正常: iris={} 组={} 顶点={} 实例={}", iris, GROUPS.size(), tv, CACHE.size());
+                Lupai.LOG.info("[lupai] 龙门架 VBO(世界组批) 绘制正常: iris={} 组={} 可见组={} 顶点={} 实例={}", iris, GROUPS.size(), gd, tv, CACHE.size());
+            }
+            groupVisibleSum += gd;
+            long nowMs = System.currentTimeMillis();
+            if (nowMs - groupStatMs >= 5000L) {
+                int frames = Math.max(1, groupFrames);
+                Lupai.LOG.info("[lupai] 龙门架 VBO 世界组批 5s: iris={} frames={} 组={} 可见组/f={} draws/f={}", iris, frames, GROUPS.size(),
+                        String.format("%.1f", groupVisibleSum / (double) frames), String.format("%.1f", groupDraws / (double) frames));
+                groupFrames = 0; groupDraws = 0; groupVisibleSum = 0; groupStatMs = nowMs;
             }
             if (frameNo % 300 == 0) cleanup();
         } catch (Throwable t) {
