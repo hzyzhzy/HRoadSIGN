@@ -560,7 +560,9 @@ build.gradle:       minecraft { ... } 里的 forge 版本
 
 ### 发布
 
-- GitHub：`hzyzhzy/HRoadSIGN`，已有 tag `v0.1.0`、`v0.1.1`（0.1.2 未打 tag）；**0.1.3 发布见下方「0.1.3 本段状态」**
+- GitHub：`hzyzhzy/HRoadSIGN`，tag `v0.1.0`、`v0.1.1`、**`v0.1.3`**（0.1.2 未打 tag）。0.1.3：commit `3377e06`（AGENTS / RELEASE.md / docs/0.1.3-test-report.md + 4 截图），`main` 与 `master` 均指向它；Release `v0.1.3` id 489596246（https://github.com/hzyzhzy/HRoadSIGN/releases/tag/v0.1.3），6 个 jar asset 已上传，API 回读的 sha256 与本地一致
+- CurseForge：项目 1883636（HRoadSIGN）——2026-12-20 t17 经 Edge Authors 后台逐个 Add File 上传 0.1.3 六格（每个都是 Environment=Client+Server、Release Type=Release、Publish automatically once approved）。10:03 状态：**5 个 Approved**（1.21.1-fabric / 1.21.1-neoforge / 1.20.1-forge / 1.20.1-fabric / 1.19.2-forge），**1.19.2-fabric = Scanning For Malware**（刚传完 ~2 分钟，等 CurseForge 流水线转 Approved）
+- 历史：0.1.0 / 0.1.1 已发 GitHub + CurseForge
 - 本地发布包：`C:\Users\hzy\mcstudio\release\` —— **0.1.3 六格**（1.19.2-forge/fabric、1.20.1-forge/fabric、1.21.1-fabric、**1.21.1-neoforge**；六 jar + SHA256SUMS + RELEASE.md + DEPLOY + `rebuild-and-pack.ps1` / `check-buildver.ps1`），2026-12-20 t17 刷新，判据全过（`|v69`）
 
 ### 已知限制
@@ -577,7 +579,7 @@ build.gradle:       minecraft { ... } 里的 forge 版本
 **0.1.3 收尾状态（t16/t17 后更新）**：
 - 六格 0.1.3 已全部构建（t12/t14/t15）：1.19.2-Forge 6,656,051 B / 1.19.2-Fabric 6,862,291 B / 1.20.1-Forge 6,664,074 B / 1.20.1-Fabric 5,891,628 B / 1.21.1-Fabric 6,666,435 B / 1.21.1-NeoForge 6,660,336 B（均 `|v69`）。
 - 测试（t16）：只有 1.20.1-Forge dev 实机 PASS；其余 5 格仅静态核验（含 1.21.1-NeoForge 从未启动）。见 `docs/0.1.3-test-report.md`。
-- 发布包（t17）：`release/` 已刷新为 0.1.3 六格；`release/1.21.1-forge/` 已移除，新 `release/1.21.1-neoforge/`；`SHA256SUMS.txt` 已重算；`release/RELEASE.md` 为 0.1.3 版；仓库根 `RELEASE.md` 已更新。**GitHub / CurseForge 发布结果见 t17 交付记录**（本文件随 commit 一起入库）。
+- 发布包（t17）：`release/` 已刷新为 0.1.3 六格；`release/1.21.1-forge/` 已移除，新 `release/1.21.1-neoforge/`；`SHA256SUMS.txt` 已重算；`release/RELEASE.md` 为 0.1.3 版；仓库根 `RELEASE.md` 已更新。**GitHub Release v0.1.3 已发**（tag v0.1.3 → commit `3377e06`，6 个 jar asset，id 489596246）；**CurseForge 0.1.3 六格已提交**（2026-12-20 10:03：5 个 Approved，1.19.2-Fabric 处于 Scanning For Malware）。均**未部署到用户 HZYMTR 实例**。
 - **以下为 0.1.2 阶段的原始记录（历史）**：
 
 
