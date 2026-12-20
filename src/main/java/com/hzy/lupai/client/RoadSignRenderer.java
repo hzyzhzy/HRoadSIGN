@@ -9,7 +9,9 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Matrix3f;
@@ -46,6 +48,14 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             if (in != null) MODEL = ObjModel.load(in);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** 模型高约 3.5 格、宽约 1.2 格：默认 1×1×1 的视锥包围盒会让玩家抬头看牌时方块本体不在视锥 → 整个牌子被剔除消失。放宽渲染包围盒 */
+    @Override
+    public AABB getRenderBoundingBox(RoadSignBlockEntity be) {
+        BlockPos p = be.getBlockPos();
+        return new AABB(p.getX() - 1.0, p.getY() - 0.25, p.getZ() - 1.0,
+                p.getX() + 2.0, p.getY() + 4.25, p.getZ() + 2.0);
     }
 
     @Override
