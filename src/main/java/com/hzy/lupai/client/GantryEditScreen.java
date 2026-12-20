@@ -263,6 +263,21 @@ public class GantryEditScreen extends Screen {
         menuY = anchorY - KIND_MENU_GAP - n * KIND_MENU_ITEM_H - 10;
         if (menuY < 4) menuY = anchorY + anchorH + KIND_MENU_GAP;
         kindMenuOpen = true;
+        setMenuUnderlyingVisible(false);
+    }
+
+    /** 只临时隐藏会被菜单矩形压住的控件（尺寸/图片/编辑牌面/出口编号/位置）；槽位按钮、加减长度、完成始终可见 */
+    private void setMenuUnderlyingVisible(boolean v) {
+        if (sizeBtn != null) sizeBtn.visible = v;
+        if (imageBtn != null) imageBtn.visible = v;
+        if (editBtn != null) editBtn.visible = v;
+        if (exitBox != null) exitBox.setVisible(v);
+        if (cornerBtn != null) cornerBtn.visible = v;
+    }
+
+    private void closeKindMenu() {
+        kindMenuOpen = false;
+        setMenuUnderlyingVisible(true);
     }
 
     @Override
@@ -273,14 +288,14 @@ public class GantryEditScreen extends Screen {
                 int idx = (int) ((my - menuY) / KIND_MENU_ITEM_H);
                 if (idx >= 0 && idx < n && selected >= 0) {
                     kinds[selected] = idx;
-                    kindMenuOpen = false;
+                    closeKindMenu();
                     push();
                     refreshEditor();
                     rebuildSlotButtons();
                 }
                 return true;
             }
-            kindMenuOpen = false;
+            closeKindMenu();
         }
         return super.mouseClicked(mx, my, button);
     }
@@ -312,12 +327,7 @@ public class GantryEditScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
-        if (kindMenuOpen) {
-            // 下拉菜单是覆盖层：这一帧不画底层控件，避免按钮/输入框文字穿透菜单文字
-            this.renderBackground(g);
-        } else {
-            super.render(g, mouseX, mouseY, partial);
-        }
+        super.render(g, mouseX, mouseY, partial);
         int cx = this.width / 2;
         g.drawCenteredString(this.font, "§f龙门架  横杆长度 §b" + armLength + " §7格", cx, 12, 0xFFFFFF);
         g.drawCenteredString(this.font,
