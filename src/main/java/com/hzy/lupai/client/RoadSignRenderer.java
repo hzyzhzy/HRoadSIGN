@@ -27,8 +27,6 @@ import java.io.InputStream;
  */
 public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity> {
     private static final ResourceLocation SKEL_TEX = new ResourceLocation("lupai", "textures/sign/ylupai2.png");
-    /** 之前的牌面外壳贴图（金属外壳，带 metal_n 法线 + metal_s PBR） */
-    private static final ResourceLocation METAL_TEX = new ResourceLocation("lupai", "textures/sign/metal.png");
     private static ObjModel MODEL;
     private static boolean tried;
 
@@ -76,9 +74,6 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
             if (icon < 0) icon = OcelotSignLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
-            // 牌面背后的外壳板：直接用之前的金属外壳贴图（metal.png + metal_n + metal_s）
-            VertexConsumer mv = buf.getBuffer(RenderType.entityCutoutNoCull(METAL_TEX));
-            quad(mv, pose.last().pose(), -PLATE_HALF_W, PLATE_HALF_W, y0, y1, PLATE_Z, light);
             RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_Z + 0.0005f, PLATE_HALF_W);
         }
         // 牌面背后的横杆：单独模型，按所选标志在该高度的宽度同步缩短

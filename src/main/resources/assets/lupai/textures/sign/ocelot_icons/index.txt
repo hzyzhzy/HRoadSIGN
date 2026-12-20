@@ -1,302 +1,124 @@
-1	f0.png	direction sign
-1	f1.png	direction sign
-1	f2.png	direction sign
-1	f3.png	direction sign
-1	f4.png	direction sign
-0	f5.png	bg1
-1	f6.png	bg7
-0	f7.png	bg1
-1	f8.png	bg7
-0	f9.png	bg1
-1	f10.png	bg7
-0	f11.png	bg1
-1	f12.png	bg7
-0	f13.png	bg1
-1	f14.png	bg7
-0	f15.png	bg1
-1	f16.png	bg7
-1	f17.png	falling rocks 1
-1	f18.png	falling rocks 2
-1	f19.png	mountain road 1
-1	f20.png	mountain road 2
-2	f21.png	t intersection 1
-1	f22.png	unmanned railway crossing
-1	f23.png	falling rocks 1
-1	f24.png	falling rocks 2
-1	f25.png	mountain road 1
-1	f26.png	mountain road 2
-2	f27.png	t intersection 1
-1	f28.png	unmanned railway crossing
-1	f29.png	falling rocks 1
-1	f30.png	falling rocks 2
-1	f31.png	mountain road 1
-1	f32.png	mountain road 2
-2	f33.png	t intersection 1
-1	f34.png	unmanned railway crossing
-1	f35.png	falling rocks 1
-1	f36.png	falling rocks 2
-1	f37.png	mountain road 1
-1	f38.png	mountain road 2
-2	f39.png	t intersection 1
-1	f40.png	unmanned railway crossing
-1	f41.png	fatigue driving
-3	f42.png	non motor left turn two step crossing 2
-2	f43.png	special weather
-1	f44.png	zipper merge 7
-1	f45.png	fast food
-1	f46.png	gas station
-1	f47.png	pedestrian crossing
-1	f48.png	fast food
-1	f49.png	gas station
-1	f50.png	pedestrian crossing
-1	f51.png	fast food
-1	f52.png	gas station
-1	f53.png	pedestrian crossing
-1	f54.png	fast food
-1	f55.png	gas station
-1	f56.png	pedestrian crossing
-0	f57.png	forbid
-0	f58.png	guide
-0	f59.png	basic
-0	f60.png	bicycle
-0	f61.png	divider left side drive
-0	f62.png	divider right both drive
-0	f63.png	divider right side drive
-0	f64.png	interchange straight left turn
-0	f65.png	interchange straight right turn
-0	f66.png	keep right
-0	f67.png	left
-0	f68.png	left right
-0	f69.png	left u turn left
-0	f70.png	motorvehicle
-0	f71.png	non motor vehicle priority
-0	f72.png	pedestrian
-0	f73.png	pedestrian and bicycle 1
-0	f74.png	pedestrian and bicycle 2
-0	f75.png	pedestrian and bicycle 3
-0	f76.png	push non motor vehicle
-0	f77.png	right
-0	f78.png	roundabout
-0	f79.png	straight
-0	f80.png	straight left
-0	f81.png	straight right
-0	f82.png	turn on headlights
-0	f83.png	u turn left
-0	f84.png	u turn right
-0	f85.png	walking
-0	f86.png	heightlimit
-0	f87.png	liftspeedlimit
-0	f88.png	lowspeedlimit
-0	f89.png	maxspeedlimit
-0	f90.png	noentry
-0	f91.png	douane
-0	f92.png	end no overtaking
-0	f93.png	no agricultural vehicles
-0	f94.png	no animal drawn vehicles
-0	f95.png	no bus
-0	f96.png	no cycling downhill
-0	f97.png	no cycling uphill
-0	f98.png	no electric tricycles
-0	f99.png	no entry
-0	f100.png	no entry for vehicles
-0	f101.png	no goods vehicle left turn
-0	f102.png	no goods vehicle right turn
-0	f103.png	no handcart passenger tricycles
-0	f104.png	no handcarts
-0	f105.png	no hazardous vehicle
-0	f106.png	no horn
-0	f107.png	no left or right turn
-0	f108.png	no left turn
-0	f109.png	no long term parking
-0	f110.png	no motor vehicles
-0	f111.png	no motorcycles
-0	f112.png	no non motor vehicles
-0	f113.png	no overtaking
-0	f114.png	no overtaking 2
-0	f115.png	no parking
-0	f116.png	no parking 2
-0	f117.png	no parking 3
-0	f118.png	no parking 4
-0	f119.png	no pedestrians
-0	f120.png	no right turn
-0	f121.png	no small passenger vehicles
-0	f122.png	no small passenger vehicles 2
-0	f123.png	no straight ahead
-0	f124.png	no straight or left turn
-0	f125.png	no straight or right turn
-0	f126.png	no towing vehicles
-0	f127.png	no tractors
-0	f128.png	no tricycles
-0	f129.png	no tricycles low speed trucks
-0	f130.png	no trucks
-0	f131.png	no two types of vehicles
-0	f132.png	no u turn
-0	f133.png	security check stop
-1	f134.png	metro
-1	f135.png	train
-1	f136.png	metro
-1	f137.png	train
-1	f138.png	metro
-1	f139.png	train
-1	f140.png	metro
-1	f141.png	train
-1	f142.png	ancient city
-2	f143.png	aquarium
-1	f144.png	art gallery
-1	f145.png	bell tower
-1	f146.png	botanical garden 1
-1	f147.png	camping
-1	f148.png	cemetery
-1	f149.png	desert
-1	f150.png	education base
-1	f151.png	glacier
-1	f152.png	holiday village
-1	f153.png	imperial mausoleum
-1	f154.png	island 1
-1	f155.png	library
-1	f156.png	ma tau wall
-1	f157.png	modern tourist farm
-1	f158.png	mosque
-1	f159.png	mountain
-1	f160.png	museum 1
-1	f161.png	museum 2
-1	f162.png	ocean park
-1	f163.png	panorama
-1	f164.png	park 2
-1	f165.png	scenic area
-1	f166.png	scenic spot
-1	f167.png	snow mountain
-1	f168.png	ancient city
-2	f169.png	aquarium
-1	f170.png	art gallery
-1	f171.png	bell tower
-1	f172.png	botanical garden 1
-1	f173.png	camping
-1	f174.png	cemetery
-1	f175.png	desert
-1	f176.png	education base
-1	f177.png	glacier
-1	f178.png	holiday village
-1	f179.png	imperial mausoleum
-1	f180.png	island 1
-1	f181.png	library
-1	f182.png	ma tau wall
-1	f183.png	modern tourist farm
-1	f184.png	mosque
-1	f185.png	mountain
-1	f186.png	museum 1
-1	f187.png	museum 2
-1	f188.png	ocean park
-1	f189.png	panorama
-1	f190.png	park 2
-1	f191.png	scenic area
-1	f192.png	scenic spot
-1	f193.png	snow mountain
-1	f194.png	ancient city
-2	f195.png	aquarium
-1	f196.png	art gallery
-1	f197.png	bell tower
-1	f198.png	botanical garden 1
-1	f199.png	camping
-1	f200.png	cemetery
-1	f201.png	desert
-1	f202.png	education base
-1	f203.png	glacier
-1	f204.png	holiday village
-1	f205.png	imperial mausoleum
-1	f206.png	island 1
-1	f207.png	library
-1	f208.png	ma tau wall
-1	f209.png	modern tourist farm
-1	f210.png	mosque
-1	f211.png	mountain
-1	f212.png	museum 1
-1	f213.png	museum 2
-1	f214.png	ocean park
-1	f215.png	panorama
-1	f216.png	park 2
-1	f217.png	scenic area
-1	f218.png	scenic spot
-1	f219.png	snow mountain
-3	f220.png	stop
-1	f221.png	warning
-1	f222.png	warning 2
-1	f223.png	accident
-1	f224.png	accident prone area
-1	f225.png	adverse weather
-1	f226.png	both lanes narrowing
-1	f227.png	caution traffic guides
-1	f228.png	children crossing
-1	f229.png	construction
-1	f230.png	construction 2
-1	f231.png	continuous downhill
-1	f232.png	continuous turns
-1	f233.png	continuous uphill
-1	f234.png	cross junction
-1	f235.png	crossroads
-1	f236.png	crosswind
-1	f237.png	danger
-1	f238.png	detour both
-1	f239.png	detour left
-1	f240.png	detour right
-1	f241.png	disabled person
-1	f242.png	embankment road 1
-1	f243.png	embankment road 2
-1	f244.png	falling rocks 1
-1	f245.png	falling rocks 2
-1	f246.png	ferry
-1	f247.png	flooded road
-1	f248.png	hump bridge
-1	f249.png	icy road
-1	f250.png	keep distance
-1	f251.png	left lane narrowing
-1	f252.png	livestock crossing
-1	f253.png	livestock crossing 2
-1	f254.png	manned railway crossing
-1	f255.png	merge ahead 1
-1	f256.png	merge ahead 2
-1	f257.png	mountain road 1
-1	f258.png	mountain road 2
-1	f259.png	narrow bridge
-1	f260.png	non motor vehicle
-1	f261.png	pedestrian crossing
-1	f262.png	rain fog
-1	f263.png	reroute 1
-1	f264.png	reroute 2
-1	f265.png	reroute 3
-1	f266.png	reroute 4
-1	f267.png	reverse turn 1
-1	f268.png	reverse turn 2
-1	f269.png	right lane narrowing
-1	f270.png	road bump
-1	f271.png	road depression
-1	f272.png	roundabout
-1	f273.png	sharp left turn
-1	f274.png	sharp right turn
-1	f275.png	slippery road
-1	f276.png	slow down
-1	f277.png	steep downhill
-1	f278.png	steep uphill
-1	f279.png	t intersection 1
-1	f280.png	t intersection 2
-1	f281.png	t intersection 3
-1	f282.png	t intersection 4
-1	f283.png	tidal lane
-1	f284.png	tidal lane 2
-1	f285.png	traffic light
-1	f286.png	tunnel
-1	f287.png	tunnel lights
-1	f288.png	two way traffic
-1	f289.png	uneven road
-1	f290.png	unmanned railway crossing
-1	f291.png	vehicles ahead
-1	f292.png	village
-1	f293.png	wildlife crossing
-1	f294.png	y intersection 1
-1	f295.png	y intersection 2
-1	f296.png	y intersection 3
-1	f297.png	y intersection 4
-1	f298.png	y intersection 5
-0	f299.png	weightlimit
-0	f300.png	widthlimit
-2	f301.png	yield
+0	douane.png	douane
+0	end_no_overtaking.png	end no overtaking
+0	no_agricultural_vehicles.png	no agricultural vehicles
+0	no_animal_drawn_vehicles.png	no animal drawn vehicles
+0	no_bus.png	no bus
+0	no_cycling_downhill.png	no cycling downhill
+0	no_cycling_uphill.png	no cycling uphill
+0	no_electric_tricycles.png	no electric tricycles
+0	no_entry.png	no entry
+0	no_entry_for_vehicles.png	no entry for vehicles
+0	no_goods_vehicle_left_turn.png	no goods vehicle left turn
+0	no_goods_vehicle_right_turn.png	no goods vehicle right turn
+0	no_handcart_passenger_tricycles.png	no handcart passenger tricycles
+0	no_handcarts.png	no handcarts
+0	no_hazardous_vehicle.png	no hazardous vehicle
+0	no_horn.png	no horn
+0	no_left_or_right_turn.png	no left or right turn
+0	no_left_turn.png	no left turn
+0	no_long_term_parking.png	no long term parking
+0	no_motor_vehicles.png	no motor vehicles
+0	no_motorcycles.png	no motorcycles
+0	no_non_motor_vehicles.png	no non motor vehicles
+0	no_overtaking.png	no overtaking
+0	no_overtaking_2.png	no overtaking 2
+0	no_parking.png	no parking
+0	no_parking_2.png	no parking 2
+0	no_parking_3.png	no parking 3
+0	no_parking_4.png	no parking 4
+0	no_pedestrians.png	no pedestrians
+0	no_right_turn.png	no right turn
+0	no_small_passenger_vehicles.png	no small passenger vehicles
+0	no_small_passenger_vehicles_2.png	no small passenger vehicles 2
+0	no_straight_ahead.png	no straight ahead
+0	no_straight_or_left_turn.png	no straight or left turn
+0	no_straight_or_right_turn.png	no straight or right turn
+0	no_towing_vehicles.png	no towing vehicles
+0	no_tractors.png	no tractors
+0	no_tricycles.png	no tricycles
+0	no_tricycles_low_speed_trucks.png	no tricycles low speed trucks
+0	no_trucks.png	no trucks
+0	no_two_types_of_vehicles.png	no two types of vehicles
+0	no_u_turn.png	no u turn
+0	security_check_stop.png	security check stop
+1	accident.png	accident
+1	accident_prone_area.png	accident prone area
+1	adverse_weather.png	adverse weather
+1	both_lanes_narrowing.png	both lanes narrowing
+1	caution_traffic_guides.png	caution traffic guides
+1	children_crossing.png	children crossing
+1	construction.png	construction
+1	construction_2.png	construction 2
+1	continuous_downhill.png	continuous downhill
+1	continuous_turns.png	continuous turns
+1	continuous_uphill.png	continuous uphill
+1	cross_junction.png	cross junction
+1	crossroads.png	crossroads
+1	crosswind.png	crosswind
+1	danger.png	danger
+1	detour_both.png	detour both
+1	detour_left.png	detour left
+1	detour_right.png	detour right
+1	disabled_person.png	disabled person
+1	embankment_road_1.png	embankment road 1
+1	embankment_road_2.png	embankment road 2
+1	falling_rocks_1.png	falling rocks 1
+1	falling_rocks_2.png	falling rocks 2
+1	ferry.png	ferry
+1	flooded_road.png	flooded road
+1	hump_bridge.png	hump bridge
+1	icy_road.png	icy road
+1	keep_distance.png	keep distance
+1	left_lane_narrowing.png	left lane narrowing
+1	livestock_crossing.png	livestock crossing
+1	livestock_crossing_2.png	livestock crossing 2
+1	manned_railway_crossing.png	manned railway crossing
+1	merge_ahead_1.png	merge ahead 1
+1	merge_ahead_2.png	merge ahead 2
+1	mountain_road_1.png	mountain road 1
+1	mountain_road_2.png	mountain road 2
+1	narrow_bridge.png	narrow bridge
+1	non_motor_vehicle.png	non motor vehicle
+1	pedestrian_crossing.png	pedestrian crossing
+1	rain_fog.png	rain fog
+1	reroute_1.png	reroute 1
+1	reroute_2.png	reroute 2
+1	reroute_3.png	reroute 3
+1	reroute_4.png	reroute 4
+1	reverse_turn_1.png	reverse turn 1
+1	reverse_turn_2.png	reverse turn 2
+1	right_lane_narrowing.png	right lane narrowing
+1	road_bump.png	road bump
+1	road_depression.png	road depression
+1	roundabout.png	roundabout
+1	sharp_left_turn.png	sharp left turn
+1	sharp_right_turn.png	sharp right turn
+1	slippery_road.png	slippery road
+1	slow_down.png	slow down
+1	steep_downhill.png	steep downhill
+1	steep_uphill.png	steep uphill
+1	t_intersection_1.png	t intersection 1
+1	t_intersection_2.png	t intersection 2
+1	t_intersection_3.png	t intersection 3
+1	t_intersection_4.png	t intersection 4
+1	tidal_lane.png	tidal lane
+1	tidal_lane_2.png	tidal lane 2
+1	traffic_light.png	traffic light
+1	tunnel.png	tunnel
+1	tunnel_lights.png	tunnel lights
+1	two_way_traffic.png	two way traffic
+1	uneven_road.png	uneven road
+1	unmanned_railway_crossing.png	unmanned railway crossing
+1	vehicles_ahead.png	vehicles ahead
+1	village.png	village
+1	wildlife_crossing.png	wildlife crossing
+1	y_intersection_1.png	y intersection 1
+1	y_intersection_2.png	y intersection 2
+1	y_intersection_3.png	y intersection 3
+1	y_intersection_4.png	y intersection 4
+1	y_intersection_5.png	y intersection 5
+2	give_way_to_oncoming_traffic.png	give way to oncoming traffic
+2	yield_to_oncoming_traffic.png	yield to oncoming traffic
+2	yield_bus.png	yield bus
+2	yield.png	yield
+3	stop.png	stop
