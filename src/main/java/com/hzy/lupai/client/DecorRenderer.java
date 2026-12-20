@@ -20,10 +20,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 护栏 / 隔离栏 / 隔离带 / 轮廓桩 / 鱼骨线 的 OBJ 渲染器。
- * <p>
- * 几何与贴图来自 [NTE]交通与道路 资源包，已在 assets/lupai/models/decor 与
- * assets/lupai/textures/decor 下（贴图同目录带 _n 法线 / _s PBR / _e 自发光）。
+  * 护栏 / 隔离栏 / 隔离带 / 轮廓桩 / 鱼骨线 的 OBJ 渲染器。
+  * <p>
+  * 几何与贴图来自 [NTE]交通与道路 资源包，已在 assets/lupai/models/decor 与
+  * assets/lupai/textures/decor 下（贴图同目录带 _n 法线 / _s PBR / _e 自发光）。
  */
 public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
 
@@ -54,8 +54,8 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             Map.entry("chevron_straight_right_s", "lupai2"));
 
     /**
-     * 部分隔离栏的放大倍率：每隔 3 格摆放时，相邻两段端部竖杆重合为一体。
-     * 目标半长 1.51（1.5 再略大一点点 → 两段竖杆略微互相包住，不共面所以不会闪烁）。
+      * 部分隔离栏的放大倍率：每隔 3 格摆放时，相邻两段端部竖杆重合为一体。
+      * 目标半长 1.51（1.5 再略大一点点 → 两段竖杆略微互相包住，不共面所以不会闪烁）。
      */
     static final Map<String, Float> SCALE = Map.of(
             "divider_barrier_1", 1.143f,      // langan2：端杆中心 1.366 → 1.561（与 miku 同位置）
@@ -124,6 +124,19 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
     }
 
     public DecorRenderer(BlockEntityRendererProvider.Context ctx) {
+    }
+
+    private static final java.util.Map<String, ObjModel> EMISSIVE_MODELS = new java.util.HashMap<>();
+
+    /** LAMP_E 发光层子模型（只含 langan_e.png 上有亮像素的 quad），按 id 缓存 */
+    static ObjModel emissiveLampModel(String id) {
+        ObjModel cached = EMISSIVE_MODELS.get(id);
+        if (cached != null) return cached;
+        ObjModel base = model(id);
+        if (base == null) return null;
+        ObjModel sub = base.emissiveSubset("/assets/lupai/textures/decor/langan_e.png");
+        EMISSIVE_MODELS.put(id, sub);
+        return sub;
     }
 
     static ObjModel model(String id) {
@@ -195,7 +208,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         pose.pushPose();
         pose.translate(0.5, 0.0, 0.5);
         // 这些模型的原朝向与玩家放置朝向相反：再转 180°
-        //   鱼骨线：开口背对玩家；轮廓桩：朝左；线形诱导标：画箭头的一面正对玩家
+        // 鱼骨线：开口背对玩家；轮廓桩：朝左；线形诱导标：画箭头的一面正对玩家
         boolean flip180 = db.isMarking() || db.isChevron() || "delineator_post".equals(id);
         float yaw = 180f - dir.toYRot() + (flip180 ? 180f : 0f);
         pose.mulPose(Axis.YP.rotationDegrees(yaw));

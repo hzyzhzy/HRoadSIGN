@@ -321,7 +321,7 @@ public final class DecorVbo {
             bb.begin(VertexFormat.Mode.QUADS, sp.kind == KIND_BEAM ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.NEW_ENTITY);
             int l = sp.fullBright ? LightTexture.FULL_BRIGHT : light;
             if (sp.kind == KIND_BEAM) model.feedWorldFilteredBlock(bb, mat, l, sp.r, sp.g, sp.b, 1f, sp.mat);
-            else model.feedWorldFiltered(bb, mat, l, sp.r, sp.g, sp.b, 1f, sp.mat);
+            else { ObjModel fm = (sp.kind == KIND_EMISSIVE && DecorRenderer.LAMP_E.equals(sp.tex)) ? DecorRenderer.emissiveLampModel(id) : model; if (fm == null) fm = model; fm.feedWorldFiltered(bb, mat, l, sp.r, sp.g, sp.b, 1f, sp.mat); }
             BufferBuilder.RenderedBuffer rb = bb.end();
             if (rb == null || rb.isEmpty()) {
                 if (rb != null) rb.release();
@@ -405,7 +405,7 @@ public final class DecorVbo {
                 }
                 int l = sp.fullBright ? LightTexture.FULL_BRIGHT : ins.light;
                 if (sp.kind == KIND_BEAM) model.feedWorldFilteredBlock(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat);
-                else model.feedWorldFiltered(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat);
+                else { ObjModel fm = (sp.kind == KIND_EMISSIVE && DecorRenderer.LAMP_E.equals(sp.tex)) ? DecorRenderer.emissiveLampModel(ins.id) : model; if (fm == null) fm = model; fm.feedWorldFiltered(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat); }
             }
         }
         for (Group g : GROUPS.values()) {

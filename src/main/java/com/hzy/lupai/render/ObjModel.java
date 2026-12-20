@@ -21,17 +21,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 极简 OBJ 加载器 + 渲染器。
- * <p>
- * 只支持本模组用到的子集：v / vt / vn / f（三角或四边形）/ usemtl。
- * OBJ 约定 Y 轴向上、单位 = 1 格；Minecraft 的方块实体系用同一套坐标，直接把顶点喂给
- * {@link VertexConsumer} 即可。
- * <p>
- * <b>渲染方式（性能相关）</b>：面数据在 <b>载入时一次性烘焙</b>成扁平 float 数组
- * （每顶点 8 个分量：x,y,z,u,v,nx,ny,nz），渲染时只做顺序读取 + 矩阵变换。
- * 之前是每帧重新解引用 {@code int[][] verts}、每条分量都要做一次边界判断
- * （{@code v[0] * 3 + 2 < pos.length}），1501 面的灯箱 × 12 个就是几十万次判断/帧。
- * 烘焙后同样的场景实测明显更快，而且面数和外观完全不变。
+  * 极简 OBJ 加载器 + 渲染器。
+  * <p>
+  * 只支持本模组用到的子集：v / vt / vn / f（三角或四边形）/ usemtl。
+  * OBJ 约定 Y 轴向上、单位 = 1 格；Minecraft 的方块实体系用同一套坐标，直接把顶点喂给
+  * {@link VertexConsumer} 即可。
+  * <p>
+  * 渲染方式（性能相关）：面数据在 载入时一次性烘焙成扁平 float 数组
+  * （每顶点 8 个分量：x,y,z,u,v,nx,ny,nz），渲染时只做顺序读取 + 矩阵变换。
+  * 之前是每帧重新解引用 int[][] verts、每条分量都要做一次边界判断
+  * （v[0] * 3 + 2 < pos.length），1501 面的灯箱 × 12 个就是几十万次判断/帧。
+  * 烘焙后同样的场景实测明显更快，而且面数和外观完全不变。
  */
 public final class ObjModel {
 
@@ -95,8 +95,8 @@ public final class ObjModel {
     }
 
     /**
-     * 返回细分副本：每个四边面沿较长的那条边切成 ≤ maxEdge 的小段（UV/法线/位置线性插值）。
-     * 只用于光影 shadow pass：阴影坐标的逐顶点畸变会把只有两端顶点的长杆影子拉弯，细分后影子近似直线。
+      * 返回细分副本：每个四边面沿较长的那条边切成 ≤ maxEdge 的小段（UV/法线/位置线性插值）。
+      * 只用于光影 shadow pass：阴影坐标的逐顶点畸变会把只有两端顶点的长杆影子拉弯，细分后影子近似直线。
      */
     public ObjModel subdivided(float maxEdge) {
         float edge = Math.max(0.05f, maxEdge);
@@ -158,10 +158,10 @@ public final class ObjModel {
             int o = 0;
             for (Face f : g.faces) {
                 // 这个面<有没有>法线可用？整面都没有 ⇒ 用顶点叉积现算面法线。
-                // ⚠ 为什么要这条兜底：下面的默认值是 (0, 1, 0)（朝上），一旦 OBJ 导出时丢了 vn
-                //   （灯箱的 light_body*.obj 就是 797 顶点 / vn=0），整个模型等于「所有面都朝上」——
-                //   光照全满、没有立体感，而且法线不随面朝向变，某些驱动/光影下会被算成异常亮度。
-                //   取面内前 3 个不重合顶点算一次叉积，四个顶点共用（平面着色），与 Blockbench 导出一致。
+                // 为什么要这条兜底：下面的默认值是 (0, 1, 0)（朝上），一旦 OBJ 导出时丢了 vn
+                // （灯箱的 light_body*.obj 就是 797 顶点 / vn=0），整个模型等于「所有面都朝上」——
+                // 光照全满、没有立体感，而且法线不随面朝向变，某些驱动/光影下会被算成异常亮度。
+                // 取面内前 3 个不重合顶点算一次叉积，四个顶点共用（平面着色），与 Blockbench 导出一致。
                 float[] fn = null;
                 boolean faceHasNoNormal = true;
                 for (int[] v : f.verts) {
@@ -195,15 +195,15 @@ public final class ObjModel {
     }
 
     /**
-     * 用面内前 3 个<b>不重合</b>顶点算面法线（归一化的叉积），并做<b>朝外修正</b>。
-     * <p>
-     * 退化面（三点共线 / 顶点数不足 / 坐标越界）返回 {@code (0,1,0)}，与原先的默认值一致，
-     * 保证「算不出来时行为和以前完全相同」，不会因为这条兜底把别的模型改坏。
-     * <p>
-     * <b>为什么要朝外修正</b>：灯箱模型的四边形绕序并不统一（这批 obj 是手工/脚本拼的），
-     * 实测 895 个面里裸叉积有 <b>52.9%</b> 朝内。不修的话这些面会按背面受光被压到最暗档，
-     * 表现是「整个壳一块亮一块暗」的花斑。判据用「面中心 − 模型包围盒中心」：
-     * 灯箱外壳基本是凸的，这个判据足够；帽檐内壁极少数面可能被翻反，但它在壳里侧看不见。
+      * 用面内前 3 个不重合顶点算面法线（归一化的叉积），并做朝外修正。
+      * <p>
+      * 退化面（三点共线 / 顶点数不足 / 坐标越界）返回 (0,1,0)，与原先的默认值一致，
+      * 保证「算不出来时行为和以前完全相同」，不会因为这条兜底把别的模型改坏。
+      * <p>
+      * 为什么要朝外修正：灯箱模型的四边形绕序并不统一（这批 obj 是手工/脚本拼的），
+      * 实测 895 个面里裸叉积有 52.9% 朝内。不修的话这些面会按背面受光被压到最暗档，
+      * 表现是「整个壳一块亮一块暗」的花斑。判据用「面中心 − 模型包围盒中心」：
+      * 灯箱外壳基本是凸的，这个判据足够；帽檐内壁极少数面可能被翻反，但它在壳里侧看不见。
      */
     private float[] faceNormal(Face f, float[] pos) {
         float[] p0 = null, p1 = null, p2 = null;
@@ -276,7 +276,7 @@ public final class ObjModel {
         return n;
     }
 
-    // ------------------------------------------------------------------ 载入
+    // 载入
 
     public static ObjModel load(InputStream in) throws IOException {
         List<float[]> vs = new ArrayList<>();
@@ -323,9 +323,9 @@ public final class ObjModel {
                         // 关键：MC 的 RenderType 都按 QUADS 解释顶点流（每 4 个顶点一个方形面）。
                         // 如果这里把四边形拆成三角形，顶点数就变成 3 的倍数，后续面全部错位，
                         // 表现就是模型上出现莫名其妙的黑色三角形。所以必须保持每面 4 个顶点：
-                        //   - 四边形：原样保留
-                        //   - 三角形：补一个重复顶点成退化四边形
-                        //   - 五边形以上：扇形拆成多个四边形
+                        // - 四边形：原样保留
+                        // - 三角形：补一个重复顶点成退化四边形
+                        // - 五边形以上：扇形拆成多个四边形
                         if (n == 4) {
                             cur.faces.add(new Face(new int[][]{idx[0], idx[1], idx[2], idx[3]}));
                         } else if (n == 3) {
@@ -366,17 +366,17 @@ public final class ObjModel {
         return new ObjModel(pos, uv, nrm, groups);
     }
 
-    // ------------------------------------------------------------------ 渲染
+    // 渲染
 
     /**
-     * 带<b>按面法线的背面剔除</b>的渲染（实体模型用：灯箱、主杆、横杆）。
-     * <p>
-     * 为什么要自己算而不是直接换 {@code entityCutout}：这套模型里有手工拼的双面片
-     * （牌面、薄板），交给 GPU 的绕序剔除会把它们剔掉一半。这里只剔除
-     * 「法线背对相机」的面，双面片的正反面各算一个面，两边都还在。
-     * <p>
-     * 面上 4 个顶点共用第一个顶点的法线：一个面做 2 次矩阵变换（中心 + 法线），
-     * 省掉 4 个顶点的变换与写入，面数多的时候净赚。
+      * 带按面法线的背面剔除的渲染（实体模型用：灯箱、主杆、横杆）。
+      * <p>
+      * 为什么要自己算而不是直接换 entityCutout：这套模型里有手工拼的双面片
+      * （牌面、薄板），交给 GPU 的绕序剔除会把它们剔掉一半。这里只剔除
+      * 「法线背对相机」的面，双面片的正反面各算一个面，两边都还在。
+      * <p>
+      * 面上 4 个顶点共用第一个顶点的法线：一个面做 2 次矩阵变换（中心 + 法线），
+      * 省掉 4 个顶点的变换与写入，面数多的时候净赚。
      */
     public void renderCulled(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                              float alpha, int light,
@@ -418,17 +418,17 @@ public final class ObjModel {
     }
 
     /** 按材质给纯色渲染 —— 给「物体本身没有贴图、只有材质色」的模型用
-     * （红绿灯就是这种：MTR 的 eyecandy 只写 Kd 颜色，没有 png）。
-     * <p>
-     * 做法是拿一张纯白贴图乘顶点色，等于直接用顶点色上色；
-     * 光照由 {@code lightOf} 决定，自发光的面（灯面）传 FULL_BRIGHT 即可。
-     *
-     * @param rgbOf   材质名 → {r,g,b}（0~255）；返回 null 表示这一组不画
-     * @param lightOf 材质名 → 打包光照；传 null = 全亮
+      * （红绿灯就是这种：MTR 的 eyecandy 只写 Kd 颜色，没有 png）。
+      * <p>
+      * 做法是拿一张纯白贴图乘顶点色，等于直接用顶点色上色；
+      * 光照由 lightOf 决定，自发光的面（灯面）传 FULL_BRIGHT 即可。
+      *
+      * @param rgbOf   材质名 → {r,g,b}（0~255）；返回 null 表示这一组不画
+      * @param lightOf 材质名 → 打包光照；传 null = 全亮
      */
     /**
-     * 把烘焙顶点写进 VertexConsumer，模型**局部坐标**（不带变换）——
-     * 给静态 VBO 烘焙用：之后每帧只换 modelview，顶点数据一次上传。
+      * 把烘焙顶点写进 VertexConsumer，模型局部坐标（不带变换）——
+      * 给静态 VBO 烘焙用：之后每帧只换 modelview，顶点数据一次上传。
      */
     public void feedLocal(VertexConsumer vc, int light, boolean normalizeUV,
                           float cr, float cg, float cb, float ca) {
@@ -451,10 +451,10 @@ public final class ObjModel {
         }
     }
     /**
-     * 把顶点按一个<b>世界变换矩阵</b>写进 VertexConsumer —— 给「整世界合并成一个 VBO」用。
-     * <p>
-     * 和 {@link #feedLocal} 的区别只是这里自带矩阵：顶点会直接变成世界坐标，
-     * 之后每一帧都不需要再做任何变换，一个 draw 就能把所有灯杆画完。
+      * 把顶点按一个世界变换矩阵写进 VertexConsumer —— 给「整世界合并成一个 VBO」用。
+      * <p>
+      * 和 {@link #feedLocal} 的区别只是这里自带矩阵：顶点会直接变成世界坐标，
+      * 之后每一帧都不需要再做任何变换，一个 draw 就能把所有灯杆画完。
      */
     public void feedWorld(VertexConsumer vc, org.joml.Matrix4f mat, int light, boolean normalizeUV,
                           float cr, float cg, float cb, float ca) {
@@ -478,9 +478,60 @@ public final class ObjModel {
         }
     }
     /**
-     * 同 {@link #feedWorld}，但只输出满足 {@code matFilter} 的材质组，并可指定顶点色（自发光层用）。
-     * 给「道路护栏与标线」的静态 VBO 烘焙用：一个模型按层（本体 / 自发光 / 反光膜）分别写进各自的 VBO。
+      * 同 {@link #feedWorld}，但只输出满足 matFilter 的材质组，并可指定顶点色（自发光层用）。
+      * 给「道路护栏与标线」的静态 VBO 烘焙用：一个模型按层（本体 / 自发光 / 反光膜）分别写进各自的 VBO。
      */
+    /** 只保留发光贴图上有亮像素的 quad 的子模型：发光叠加层用，避免把透明像素的整模型再写一遍顶点 */
+    public ObjModel emissiveSubset(String texPath) {
+        int W, H; int[] px;
+        try (InputStream in = ObjModel.class.getResourceAsStream(texPath)) {
+            if (in == null) return this;
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(in);
+            if (img == null) return this;
+            W = img.getWidth(); H = img.getHeight();
+            px = new int[W * H];
+            img.getRGB(0, 0, W, H, px, 0, W);
+        } catch (Throwable t) {
+            return this;
+        }
+        Baked[] nb = new Baked[baked.length];
+        for (int gi = 0; gi < baked.length; gi++) {
+            Baked g = baked[gi];
+            float[] a = g.v;
+            float[] out = new float[a.length];
+            int on = 0;
+            for (int i = 0; i + 32 <= a.length; i += 32) {
+                boolean bright = false;
+                for (int k = 0; k < 5 && !bright; k++) {
+                    int o = i + (k < 4 ? k : 0) * 8;
+                    float u = a[o + 3], v = a[o + 4];
+                    if (k == 4) {
+                        u = (a[i + 3] + a[i + 11] + a[i + 19] + a[i + 27]) * 0.25f;
+                        v = (a[i + 4] + a[i + 12] + a[i + 20] + a[i + 28]) * 0.25f;
+                    }
+                    int sx = Math.max(0, Math.min(W - 1, (int) (u * W)));
+                    int sy = Math.max(0, Math.min(H - 1, (int) (v * H)));
+                    int c = px[sy * W + sx];
+                    int al = (c >>> 24), r = (c >> 16) & 255, gg = (c >> 8) & 255, bb = c & 255;
+                    if (al > 16 && r + gg + bb > 40) bright = true;
+                }
+                if (bright) { System.arraycopy(a, i, out, on, 32); on += 32; }
+            }
+            float[] trim = new float[on];
+            System.arraycopy(out, 0, trim, 0, on);
+            nb[gi] = new Baked(g.material, trim);
+        }
+        return new ObjModel(this, nb);
+    }
+
+    /** 子集副本：共享其余数组与包围盒，只替换 baked 顶点流 */
+    private ObjModel(ObjModel base, Baked[] nb) {
+        this.pos = base.pos; this.uv = base.uv; this.nrm = base.nrm; this.groups = base.groups;
+        this.baked = nb;
+        this.minX = base.minX; this.minY = base.minY; this.minZ = base.minZ;
+        this.maxX = base.maxX; this.maxY = base.maxY; this.maxZ = base.maxZ;
+    }
+
     public void feedWorldFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                   float cr, float cg, float cb, float ca,
                                   java.util.function.Predicate<String> matFilter) {
@@ -502,8 +553,8 @@ public final class ObjModel {
     }
 
     /**
-     * 同 feedWorldFiltered，但按 BLOCK 顶点格式（position/color/uv0/uv2/normal）输出——给
-     * RenderType.beaconBeam 的加色发光 VBO 用（信标光束式发光：additive + 满亮 → 光影下产生同色泛光）。
+      * 同 feedWorldFiltered，但按 BLOCK 顶点格式（position/color/uv0/uv2/normal）输出——给
+      * RenderType.beaconBeam 的加色发光 VBO 用（信标光束式发光：additive + 满亮 → 光影下产生同色泛光）。
      */
     public void feedWorldFilteredBlock(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                        float cr, float cg, float cb, float ca,
@@ -514,7 +565,7 @@ public final class ObjModel {
             if (matFilter != null && !matFilter.test(g.material)) continue;
             float[] a = g.v;
             for (int i = 0; i + 8 <= a.length; i += 8) {
-                // ⚠ 加色发光层与本体同模型同位置：沿法线外推 2mm，避免与 base 层同深度在光影下 z-fight 闪烁
+                // 加色发光层与本体同模型同位置：沿法线外推 2mm，避免与 base 层同深度在光影下 z-fight 闪烁
                 float bx = a[i] + a[i + 5] * 0.002f;
                 float by = a[i + 1] + a[i + 6] * 0.002f;
                 float bz = a[i + 2] + a[i + 7] * 0.002f;
@@ -528,10 +579,10 @@ public final class ObjModel {
         }
     }
     /**
-     * 以<b>三角形列表</b>写出烘焙顶点（每个四边形拆成 2 个三角形）。
-     * <p>
-     * 给自管 shader 管线用：那里用 {@code glDrawArrays(GL_TRIANGLES)}，
-     * 不吃 MC 的 QUADS 顶点流。
+      * 以三角形列表写出烘焙顶点（每个四边形拆成 2 个三角形）。
+      * <p>
+      * 给自管 shader 管线用：那里用 glDrawArrays(GL_TRIANGLES)，
+      * 不吃 MC 的 QUADS 顶点流。
      */
     public void feedTriangles(VertexConsumer vc, int light, boolean normalizeUV,
                               float cr, float cg, float cb, float ca) {
@@ -620,9 +671,9 @@ public final class ObjModel {
     }
 
     /**
-     * @param normalizeUV true = 把 UV 归一化到整个模型包围盒（0~1），
-     *                    这样一张贴图正好铺满这个模型 —— 灯面的点阵图就要这样贴；
-     *                    false = 用局部坐标平铺（金属/拉丝这种可重复的纹理用）。
+      * @param normalizeUV true = 把 UV 归一化到整个模型包围盒（0~1），
+      * 这样一张贴图正好铺满这个模型 —— 灯面的点阵图就要这样贴；
+      * false = 用局部坐标平铺（金属/拉丝这种可重复的纹理用）。
      */
     public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                              float alpha,
@@ -635,9 +686,9 @@ public final class ObjModel {
     }
 
     /**
-     * @param layering 用哪个 RenderType 提交。灯面要传 {@code RenderType.eyes(tex)} ——
-     *                 那套 shader 不受光照/光影调暗，才是「灯自己会亮」的样子；
-     *                 用 entityCutout 会被环境光压成暗红。
+      * @param layering 用哪个 RenderType 提交。灯面要传 RenderType.eyes(tex) ——
+      * 那套 shader 不受光照/光影调暗，才是「灯自己会亮」的样子；
+      * 用 entityCutout 会被环境光压成暗红。
      */
     public void renderTinted(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                              float alpha,
@@ -676,13 +727,13 @@ public final class ObjModel {
     }
 
     /**
-     * 把模型提交到顶点缓冲（按材质分组，每个材质用各自的贴图）。
-     *
-     * @param pose  当前变换
-     * @param buf   顶点缓冲
-     * @param alpha 透明度 0~1
-     * @param light 打包光照（由 TER 传入，不要用 FULL_BRIGHT，否则暗处也发亮）
-     * @param texOf 材质名 → 贴图位置
+      * 把模型提交到顶点缓冲（按材质分组，每个材质用各自的贴图）。
+      *
+      * @param pose  当前变换
+      * @param buf   顶点缓冲
+      * @param alpha 透明度 0~1
+      * @param light 打包光照（由 TER 传入，不要用 FULL_BRIGHT，否则暗处也发亮）
+      * @param texOf 材质名 → 贴图位置
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
@@ -691,10 +742,10 @@ public final class ObjModel {
     }
 
     /**
-     * @param cullBackface 是否做背面剔除。正常渲染要 false（手工画的圆柱/梯形板绕序不统一，
-     *                     剔除会丢面）；但光影的<b>阴影渲染阶段</b>必须 true ——
-     *                     牌面是双面片，两面在 shadow map 里深度几乎相同，
-     *                     不剔除就会出现「牌面上罩一层自己影子」的斑纹。
+      * @param cullBackface 是否做背面剔除。正常渲染要 false（手工画的圆柱/梯形板绕序不统一，
+      * 剔除会丢面）；但光影的阴影渲染阶段必须 true ——
+      * 牌面是双面片，两面在 shadow map 里深度几乎相同，
+      * 不剔除就会出现「牌面上罩一层自己影子」的斑纹。
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
@@ -704,8 +755,8 @@ public final class ObjModel {
     }
 
     /**
-     * @param zBias 按材质给的局部 z 偏移（model 局部坐标，正 = 往牌面前方）。
-     *              shadow 阶段把骨架往后推一点，避免它把自己的影子打到牌面上。
+      * @param zBias 按材质给的局部 z 偏移（model 局部坐标，正 = 往牌面前方）。
+      * shadow 阶段把骨架往后推一点，避免它把自己的影子打到牌面上。
      */
     public void render(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                        float alpha, int light,
@@ -744,8 +795,8 @@ public final class ObjModel {
     }
 
     /**
-     * 带自发光的渲染：对 emissiveTest(material) 为 true 的材质组（如路灯的 glow 材质）用
-     * 自发光 RenderType + 满亮度 + 暖白色，其它材质按普通光照渲染。
+      * 带自发光的渲染：对 emissiveTest(material) 为 true 的材质组（如路灯的 glow 材质）用
+      * 自发光 RenderType + 满亮度 + 暖白色，其它材质按普通光照渲染。
      */
     public void renderWithEmissive(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                                    float alpha, int light,
@@ -785,8 +836,8 @@ public final class ObjModel {
     }
 
     /**
-     * 自发光叠加层：用给定贴图（一般是 _e 发光贴图）把整个模型以自发光 RenderType + 满亮度再画一遍。
-     * 黑色区域不发光（乘出来是 0），所以只画有颜色的发光部分。
+      * 自发光叠加层：用给定贴图（一般是 _e 发光贴图）把整个模型以自发光 RenderType + 满亮度再画一遍。
+      * 黑色区域不发光（乘出来是 0），所以只画有颜色的发光部分。
      */
     public void renderEmissiveOverlay(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                                       float alpha,
@@ -813,8 +864,8 @@ public final class ObjModel {
     }
 
     /**
-     * 半透明叠加层渲染：translucentTest(material) 为 true 的材质组用 entityTranslucent（支持 alpha 混合与 PBR）
-     * 渲染，其余用普通的 cutout 渲染。用于诱导标正面盖一层透明反光膜（film 材质）。
+      * 半透明叠加层渲染：translucentTest(material) 为 true 的材质组用 entityTranslucent（支持 alpha 混合与 PBR）
+      * 渲染，其余用普通的 cutout 渲染。用于诱导标正面盖一层透明反光膜（film 材质）。
      */
     public void renderTranslucentOverlay(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                                          float alpha, int light,
