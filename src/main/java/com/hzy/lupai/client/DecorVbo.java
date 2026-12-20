@@ -72,7 +72,6 @@ public final class DecorVbo {
         int kind;
         VertexBuffer vbo;
         int verts;
-        float minX, minY, minZ, maxX, maxY, maxZ;   // 世界 AABB（保守），用于视锥剔除
     }
 
     // 无光影：per-instance 本地 VBO
@@ -112,43 +111,6 @@ public final class DecorVbo {
     // 诊断计数
     private static int statMain, statShadow, statFrames, statRebuilds, statDraws;
     private static long statRebuildNs, statLastLogMs;
-    private static long statVisibleGroups, statVisibleVerts, statGroupFrames;
-    private static final float[] FRUSTUM = new float[24];
-    private static boolean haveFrustum;
-
-    /** 由 proj × FRAME_VIEW 提取 6 个视锥平面（Gribb-Hartmann，内部 a·x+b·y+c·z+d ≥ 0）；FRAME_VIEW 已是 view × T(−cam) */
-    private static void buildFrustum(Matrix4f proj) {
-        Matrix4f m = new Matrix4f(proj);
-        m.mul(FRAME_VIEW);
-        float r00 = m.m00(), r10 = m.m10(), r20 = m.m20(), r30 = m.m30();
-        float r01 = m.m01(), r11 = m.m11(), r21 = m.m21(), r31 = m.m31();
-        float r02 = m.m02(), r12 = m.m12(), r22 = m.m22(), r32 = m.m32();
-        float r03 = m.m03(), r13 = m.m13(), r23 = m.m23(), r33 = m.m33();
-        setPlane(0, r03 + r00, r13 + r10, r23 + r20, r33 + r30);
-        setPlane(1, r03 - r00, r13 - r10, r23 - r20, r33 - r30);
-        setPlane(2, r03 + r01, r13 + r11, r23 + r21, r33 + r31);
-        setPlane(3, r03 - r01, r13 - r11, r23 - r21, r33 - r31);
-        setPlane(4, r03 + r02, r13 + r12, r23 + r22, r33 + r32);
-        setPlane(5, r03 - r02, r13 - r12, r23 - r22, r33 - r32);
-        haveFrustum = true;
-    }
-    private static void setPlane(int i, float a, float b, float c, float d) {
-        int o = i * 4;
-        FRUSTUM[o] = a; FRUSTUM[o + 1] = b; FRUSTUM[o + 2] = c; FRUSTUM[o + 3] = d;
-    }
-    /** 保守 AABB 视锥测试：六个平面都判在外侧才剔除；贴近平面的保留 */
-    private static boolean aabbVisible(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
-        if (!haveFrustum) return true;
-        for (int i = 0; i < 6; i++) {
-            int o = i * 4;
-            float a = FRUSTUM[o], b = FRUSTUM[o + 1], c = FRUSTUM[o + 2], d = FRUSTUM[o + 3];
-            float px = a >= 0 ? maxX : minX;
-            float py = b >= 0 ? maxY : minY;
-            float pz = c >= 0 ? maxZ : minZ;
-            if (a * px + b * py + c * pz + d < 0f) return false;
-        }
-        return true;
-    }
 
     private DecorVbo() {
     }
@@ -422,7 +384,6 @@ public final class DecorVbo {
         LinkedHashMap<String, ResourceLocation> texOf = new LinkedHashMap<>();
         LinkedHashMap<String, Integer> kindOf = new LinkedHashMap<>();
         List<Spec> specs = new ArrayList<>();
-        LinkedHashMap<String, float[]> boxOf = new LinkedHashMap<>();
         Matrix4f w = new Matrix4f();
         for (Inst ins : CACHE.values()) {
             ObjModel model = DecorRenderer.model(ins.id);
@@ -433,17 +394,7 @@ public final class DecorVbo {
             w.translation(ins.posX, ins.posY, ins.posZ);
             w.mul(ins.local);
             for (Spec sp : specs) {
-                int ckx = ins.posX >> 4, ckz = ins.posZ >> 4;
-                String gk = sp.kind + "|" + sp.tex + "|" + ckx + "_" + ckz;
-                // 该区块列的保守世界 AABB（x/z 取 chunk 边界 ±4，y 按实例 pos.y−2..+10 合并），供视锥剔除
-                float[] box = boxOf.get(gk);
-                float iy0 = ins.posY - 2f, iy1 = ins.posY + 10f;
-                if (box == null) {
-                    boxOf.put(gk, new float[]{ckx * 16f - 4f, iy0, ckz * 16f - 4f, ckx * 16f + 20f, iy1, ckz * 16f + 20f});
-                } else {
-                    if (iy0 < box[1]) box[1] = iy0;
-                    if (iy1 > box[4]) box[4] = iy1;
-                }
+                String gk = sp.kind + "|" + sp.tex;
                 BufferBuilder bb = bbs.get(gk);
                 if (bb == null) {
                     bb = new BufferBuilder(1 << 16);
@@ -478,8 +429,6 @@ public final class DecorVbo {
             g.kind = kindOf.get(en.getKey());
             g.vbo = vbo;
             g.verts = n;
-            float[] box = boxOf.get(en.getKey());
-            if (box != null) { g.minX = box[0]; g.minY = box[1]; g.minZ = box[2]; g.maxX = box[3]; g.maxY = box[4]; g.maxZ = box[5]; }
             GROUPS.put(en.getKey(), g);
         }
         statRebuildNs += System.nanoTime() - rbT0;
@@ -580,17 +529,11 @@ public final class DecorVbo {
                 pruneUnseen();
                 if (dirty) rebuildAll();
                 if (GROUPS.isEmpty()) return;
-                buildFrustum(proj);
-                int visGroups = 0;
-                long visVerts = 0;
                 for (int kind = KIND_CUTOUT; kind <= KIND_BEAM; kind++) {
                     var shader = shaderFor(kind);
                     if (shader == null) continue;
                     for (Group g : GROUPS.values()) {
                         if (g.kind != kind || g.vbo == null || g.verts <= 0) continue;
-                        if (!aabbVisible(g.minX, g.minY, g.minZ, g.maxX, g.maxY, g.maxZ)) continue;
-                        visGroups++;
-                        visVerts += g.verts;
                         statDraws++;
                         RenderType rt = renderType(kind, g.tex);
                         rt.setupRenderState();
@@ -601,9 +544,6 @@ public final class DecorVbo {
                         rt.clearRenderState();
                     }
                 }
-                statVisibleGroups += visGroups;
-                statVisibleVerts += visVerts;
-                statGroupFrames++;
             }
             if (!loggedDraw) {
                 loggedDraw = true;
@@ -617,16 +557,13 @@ public final class DecorVbo {
             if (statLastLogMs == 0L) statLastLogMs = nowMs;
             if (nowMs - statLastLogMs >= 5000L) {
                 int frames = Math.max(1, statFrames);
-                double gframes = Math.max(1, statGroupFrames);
-                Lupai.LOG.info("[lupai] DecorVbo 5s: iris={} frames={} mainCalls/f={} shadowCalls/f={} draws/f={} rebuilds={} rebuildMsTotal={} | groups={} verts={} cache={} solo={} visGroups/f={} visVerts/f={}",
+                Lupai.LOG.info("[lupai] DecorVbo 5s: iris={} frames={} mainCalls/f={} shadowCalls/f={} draws/f={} rebuilds={} rebuildMsTotal={} | groups={} verts={} cache={} solo={}",
                         iris, statFrames, String.format("%.1f", statMain / (double) frames),
                         String.format("%.1f", statShadow / (double) frames),
                         String.format("%.2f", statDraws / (double) frames),
                         statRebuilds, String.format("%.1f", statRebuildNs / 1_000_000.0),
-                        GROUPS.size(), totalVerts(), CACHE.size(), SOLO.size(),
-                        String.format("%.1f", statVisibleGroups / gframes), String.format("%.0f", statVisibleVerts / gframes));
+                        GROUPS.size(), totalVerts(), CACHE.size(), SOLO.size());
                 statMain = statShadow = statFrames = statRebuilds = statDraws = 0;
-                statVisibleGroups = statVisibleVerts = statGroupFrames = 0;
                 statRebuildNs = 0L;
                 statLastLogMs = nowMs;
             }
