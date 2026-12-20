@@ -1,5 +1,7 @@
 package com.hzy.lupai.client;
 
+import net.minecraft.core.BlockPos;
+
 import com.hzy.lupai.Lupai;
 import com.hzy.lupai.block.SignBlockEntity;
 import com.hzy.lupai.render.ObjModel;
@@ -23,16 +25,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 路牌（small / big / poster / poster2）的静态 VBO 优化 —— 与红绿灯灯箱 VBO、装饰 VBO 同一套：
- * <ul>
- *   <li>整块牌（主模型 + 出口编号小牌 exit_badge + 竖杆延伸 exit_rib）按方块本地空间烘成若干层
- *       （每张贴图一个 {@link VertexBuffer}，Usage.STATIC）：面板、右面板、金属件、出口编号牌；</li>
- *   <li>BER 里只登记本帧 BER 的 pose 矩阵（view × 方块）；帧末 {@code AFTER_BLOCK_ENTITIES} 由
- *       {@link #drawPending()} 统一 {@code drawWithShader(pose, proj, shader)}（与红绿灯 drawPendingBodies 同路）；</li>
- *   <li>签名 = 模型对象 + 朝向 + 光照 + 面板贴图 RL + 比例 + 出口编号/位置/出口贴图 RL；换了图/改了字/改了比例
- *       只重建这一块牌；换世界或开关光影全部作废；每帧清队列防重影；</li>
- *   <li>异常把 disabled 置 true，{@link SignRenderer} 自动回退原来的逐顶点渲染。</li>
- * </ul>
+  * 路牌（small / big / poster / poster2）的静态 VBO 优化 —— 与红绿灯灯箱 VBO、装饰 VBO 同一套：
+  * <ul>
+  * <li>整块牌（主模型 + 出口编号小牌 exit_badge + 竖杆延伸 exit_rib）按方块本地空间烘成若干层
+  * （每张贴图一个 {@link VertexBuffer}，Usage.STATIC）：面板、右面板、金属件、出口编号牌；</li>
+  * <li>BER 里只登记本帧 BER 的 pose 矩阵（view × 方块）；帧末 AFTER_BLOCK_ENTITIES 由
+  * {@link #drawPending()} 统一 drawWithShader(pose, proj, shader)（与红绿灯 drawPendingBodies 同路）；</li>
+  * <li>签名 = 模型对象 + 朝向 + 光照 + 面板贴图 RL + 比例 + 出口编号/位置/出口贴图 RL；换了图/改了字/改了比例
+  * 只重建这一块牌；换世界或开关光影全部作废；每帧清队列防重影；</li>
+  * <li>异常把 disabled 置 true，{@link SignRenderer} 自动回退原来的逐顶点渲染。</li>
+  * </ul>
  */
 public final class SignVbo {
 
@@ -46,6 +48,12 @@ public final class SignVbo {
         long sig;
         Layer[] layers = new Layer[0];
         long lastSeen;
+        // 组 VBO 重建需要重新按世界坐标烘焙同一块牌，参数在登记时留存
+        SignBlockEntity be;
+        ObjModel model;
+        ResourceLocation panelLoc, panelLocR, tex0, tex1;
+        boolean poster2Kind, posterKind;
+        int light, facing, ratioL, ratioR;
     }
 
     private static final class Pending {
@@ -65,6 +73,17 @@ public final class SignVbo {
     private static boolean lastIris;
     private static long frameNo;
     private static boolean loggedBake, loggedDraw;
+    // 光影模式：世界级组合批（与 DecorVbo 同思路）——同贴图的静态层跨方块合并进组 VBO，脏了才重建
+    private static final class Group {
+        ResourceLocation tex;
+        VertexBuffer vbo;
+        int verts;
+    }
+    private static final Map<ResourceLocation, Group> GROUPS = new LinkedHashMap<>();
+    private static final Matrix4f FRAME_VIEW = new Matrix4f();
+    private static boolean gDirty = true, frameViewSet, loggedGroupDraw;
+    private static int groupFrames;
+    private static long groupDraws;
 
     private SignVbo() {
     }
@@ -76,8 +95,8 @@ public final class SignVbo {
     }
 
     /**
-     * BER 里调用（必须在 {@code pose.pushPose()/translate/rotate} 之前，传 BER 的原始 pose）。
-     * 返回 true = 已接管（不要走逐顶点），false = 走原来的逐顶点渲染。
+      * BER 里调用（必须在 pose.pushPose()/translate/rotate 之前，传 BER 的原始 pose）。
+      * 返回 true = 已接管（不要走逐顶点），false = 走原来的逐顶点渲染。
      */
     public static boolean trySubmit(SignBlockEntity be, int light, PoseStack poseStack,
                                     ObjModel model, ResourceLocation panelLoc, ResourceLocation panelLocR,
@@ -98,6 +117,12 @@ public final class SignVbo {
 
             long key = be.getBlockPos().asLong();
             if (!SEEN.add(key)) return true;   // 同一帧多 pass 只登记一次
+            if (iris && !frameViewSet) {
+                FRAME_VIEW.set(poseStack.last().pose());
+                BlockPos bp0 = be.getBlockPos();
+                FRAME_VIEW.translate(-bp0.getX(), -bp0.getY(), -bp0.getZ());
+                frameViewSet = true;
+            }
 
             ResourceLocation tex0 = null, tex1 = null;
             if (posterKind || poster2Kind) {
@@ -130,6 +155,10 @@ public final class SignVbo {
             if (inst == null || inst.sig != sig) {
                 Inst fresh = bake(be, light, model, panelLoc, panelLocR, poster2Kind, posterKind,
                         facing, ratioL, ratioR, tex0, tex1, sig);
+                fresh.be = be; fresh.model = model; fresh.panelLoc = panelLoc; fresh.panelLocR = panelLocR;
+                fresh.tex0 = tex0; fresh.tex1 = tex1; fresh.poster2Kind = poster2Kind; fresh.posterKind = posterKind;
+                fresh.light = light; fresh.facing = facing; fresh.ratioL = ratioL; fresh.ratioR = ratioR;
+                gDirty = true;
                 Inst old = CACHE.put(key, inst = fresh);
                 if (old != null) closeLayers(old);
             }
@@ -158,15 +187,14 @@ public final class SignVbo {
     }
 
     /** 把一块牌的完整几何烘成若干层（按贴图分 VBO） */
-    private static Inst bake(SignBlockEntity be, int light, ObjModel model,
-                             ResourceLocation panelLoc, ResourceLocation panelLocR,
-                             boolean poster2Kind, boolean posterKind, int facing,
-                             int ratioL, int ratioR, ResourceLocation tex0, ResourceLocation tex1, long sig) {
-        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
-        Matrix4f base = new Matrix4f();
+    /** 写一块牌的几何到按贴图分的 BufferBuilder；origin=null 本地（无光影 per-BE），非 null 世界坐标（光影组 VBO） */
+    private static void emitGeometry(LinkedHashMap<ResourceLocation, BufferBuilder> bufs, Matrix4f origin,
+                                     SignBlockEntity be, int light, ObjModel model, ResourceLocation panelLoc,
+                                     ResourceLocation panelLocR, boolean poster2Kind, boolean posterKind, int facing,
+                                     int ratioL, int ratioR, ResourceLocation tex0, ResourceLocation tex1) {
+        Matrix4f base = origin == null ? new Matrix4f() : new Matrix4f(origin);
         base.translate(0.5f, 0.0f, 0.5f);
         base.rotateY((float) Math.toRadians(180f - facing * 90f));
-
         // 主模型：m_metal → metal.png；m_panel_r → 右面板贴图；其余（m_panel）→ 左面板贴图
         model.feedWorldFiltered(bb(bufs, SignRenderer.METAL_TEX), base, light, 1f, 1f, 1f, 1f,
                 mat -> mat != null && mat.contains("metal"));
@@ -187,7 +215,14 @@ public final class SignVbo {
             float wl = (float) (4.0 * SignBlockEntity.ratioWH(ratioL));
             exitInto(bufs, base, light, be, 0, -0.75f - wl, -0.75f, tex0);
         }
+    }
 
+    private static Inst bake(SignBlockEntity be, int light, ObjModel model,
+            ResourceLocation panelLoc, ResourceLocation panelLocR,
+            boolean poster2Kind, boolean posterKind, int facing,
+            int ratioL, int ratioR, ResourceLocation tex0, ResourceLocation tex1, long sig) {
+        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
+        emitGeometry(bufs, null, be, light, model, panelLoc, panelLocR, poster2Kind, posterKind, facing, ratioL, ratioR, tex0, tex1);
         List<Layer> layers = new ArrayList<>();
         for (var en : bufs.entrySet()) {
             BufferBuilder.RenderedBuffer rb = en.getValue().end();
@@ -257,6 +292,41 @@ public final class SignVbo {
         }
     }
 
+    /** 光影模式：把全部已登记方块按世界坐标重新烘进按贴图分组的组 VBO（只在脏时重建） */
+    private static void rebuildGroups() {
+        LinkedHashMap<ResourceLocation, BufferBuilder> bufs = new LinkedHashMap<>();
+        int nc = 0;
+        for (Inst ins : CACHE.values()) {
+            if (ins.be == null || ins.model == null) continue;
+            int px = ins.be.getBlockPos().getX(), py = ins.be.getBlockPos().getY(), pz = ins.be.getBlockPos().getZ();
+            emitGeometry(bufs, new Matrix4f().translation(px, py, pz), ins.be, ins.light, ins.model,
+                    ins.panelLoc, ins.panelLocR, ins.poster2Kind, ins.posterKind, ins.facing, ins.ratioL, ins.ratioR, ins.tex0, ins.tex1);
+            nc++;
+        }
+        for (Group g : GROUPS.values()) {
+            if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } }
+        }
+        GROUPS.clear();
+        for (var en : bufs.entrySet()) {
+            BufferBuilder.RenderedBuffer rb = en.getValue().end();
+            if (rb == null || rb.isEmpty()) { if (rb != null) rb.release(); continue; }
+            int n = rb.drawState().vertexCount();
+            if (n <= 0) { rb.release(); continue; }
+            VertexBuffer vbo = new VertexBuffer(VertexBuffer.Usage.STATIC);
+            vbo.bind();
+            vbo.upload(rb);
+            VertexBuffer.unbind();
+            Group g = new Group();
+            g.tex = en.getKey();
+            g.vbo = vbo;
+            g.verts = n;
+            GROUPS.put(en.getKey(), g);
+        }
+        int tv = 0;
+        for (Group g : GROUPS.values()) tv += g.verts;
+        Lupai.LOG.info("[lupai] 路牌 VBO 光影组批重建: 组={} 顶点={} 实例={}", GROUPS.size(), tv, nc);
+    }
+
     private static void closeLayers(Inst inst) {
         if (inst == null) return;
         for (Layer ly : inst.layers) {
@@ -269,12 +339,18 @@ public final class SignVbo {
     private static void clearAll() {
         for (Inst inst : CACHE.values()) closeLayers(inst);
         CACHE.clear();
+        for (Group g : GROUPS.values()) {
+            if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } }
+        }
+        GROUPS.clear();
+        gDirty = true;
+        frameViewSet = false;
         PENDING.clear();
         SEEN.clear();
     }
 
     /**
-     * 帧末统一绘制（AFTER_BLOCK_ENTITIES，与红绿灯 drawPendingBodies / DecorVbo.drawPending 同一处调用）。
+      * 帧末统一绘制（AFTER_BLOCK_ENTITIES，与红绿灯 drawPendingBodies / DecorVbo.drawPending 同一处调用）。
      */
     public static void drawPending() {
         if (PENDING.isEmpty()) {
@@ -286,30 +362,54 @@ public final class SignVbo {
             if (disabled) return;
             Matrix4f proj = RenderSystem.getProjectionMatrix();
             if (TrafficLightRenderer.shadowPassNow()) return;   // 非主 pass 不画，队列 finally 清掉
-            LinkedHashMap<ResourceLocation, List<Draw>> byTex = new LinkedHashMap<>();
-            for (Pending p : PENDING) {
-                if (p.inst == null) continue;
-                for (Layer ly : p.inst.layers) {
-                    if (ly == null || ly.vbo == null) continue;
-                    byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(new Draw(ly, p.pose));
-                }
-            }
-            if (byTex.isEmpty()) return;
             var shader = GameRenderer.getRendertypeEntityCutoutNoCullShader();
             if (shader == null) return;
-            for (var en : byTex.entrySet()) {
-                ResourceLocation tex = en.getKey();
-                RenderType rt = RT.computeIfAbsent(tex, RenderType::entityCutoutNoCull);
-                rt.setupRenderState();
-                RenderSystem.setShaderTexture(0, tex);
-                for (Draw d : en.getValue()) {
-                    Layer ly = d.ly;
-                    if (ly.vbo == null || ly.verts <= 0) continue;
-                    ly.vbo.bind();
-                    ly.vbo.drawWithShader(d.pose, proj, shader);
+            boolean iris = TrafficLightRenderer.irisInUse();
+            if (iris) {
+                if (gDirty) { rebuildGroups(); gDirty = false; }
+                int gd = 0;
+                for (Group g : GROUPS.values()) {
+                    if (g.vbo == null || g.verts <= 0) continue;
+                    RenderType rt = RT.computeIfAbsent(g.tex, RenderType::entityCutoutNoCull);
+                    rt.setupRenderState();
+                    RenderSystem.setShaderTexture(0, g.tex);
+                    g.vbo.bind();
+                    g.vbo.drawWithShader(FRAME_VIEW, proj, shader);
                     VertexBuffer.unbind();
+                    rt.clearRenderState();
+                    gd++;
                 }
-                rt.clearRenderState();
+                groupFrames++;
+                groupDraws += gd;
+                if (!loggedGroupDraw) {
+                    loggedGroupDraw = true;
+                    int tv = 0;
+                    for (Group g : GROUPS.values()) tv += g.verts;
+                    Lupai.LOG.info("[lupai] 路牌 VBO(光影组批) 绘制正常: 组={} 顶点={} 实例={}", GROUPS.size(), tv, CACHE.size());
+                }
+            } else {
+                LinkedHashMap<ResourceLocation, List<Draw>> byTex = new LinkedHashMap<>();
+                for (Pending p : PENDING) {
+                    if (p.inst == null) continue;
+                    for (Layer ly : p.inst.layers) {
+                        if (ly == null || ly.vbo == null) continue;
+                        byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(new Draw(ly, p.pose));
+                    }
+                }
+                for (var en : byTex.entrySet()) {
+                    ResourceLocation tex = en.getKey();
+                    RenderType rt = RT.computeIfAbsent(tex, RenderType::entityCutoutNoCull);
+                    rt.setupRenderState();
+                    RenderSystem.setShaderTexture(0, tex);
+                    for (Draw d : en.getValue()) {
+                        Layer ly = d.ly;
+                        if (ly.vbo == null || ly.verts <= 0) continue;
+                        ly.vbo.bind();
+                        ly.vbo.drawWithShader(d.pose, proj, shader);
+                        VertexBuffer.unbind();
+                    }
+                    rt.clearRenderState();
+                }
             }
             if (!loggedDraw) {
                 loggedDraw = true;
@@ -328,6 +428,7 @@ public final class SignVbo {
         } finally {
             PENDING.clear();
             SEEN.clear();
+            frameViewSet = false;
         }
     }
 
@@ -338,6 +439,7 @@ public final class SignVbo {
             if (frameNo - en.getValue().lastSeen > 600L) {
                 closeLayers(en.getValue());
                 it.remove();
+                gDirty = true;
             }
         }
     }
