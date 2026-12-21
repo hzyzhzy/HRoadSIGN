@@ -17,18 +17,17 @@ import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 高速信息屏的静态 VBO 缓存（与 GantryVbo / SignVbo / DecorVbo 同一套思路）：
- * 把屏幕外壳、横杆、主杆、桁架等 BAKED 静态元素按方块本地空间烘成按贴图分层（DARK_TEX / METAL_TEX 等）的
- * VertexBuffer，BER 里只登记本帧 pose，帧末 drawPending() 统一 drawWithShader；
- * LED 点阵动态面仍由 HighwayInfoScreenRenderer.drawLedFace 逐顶点绘制（不进 VBO）。
- * 签名 = 朝向 + 臂长 + 光照；光影 shadow pass 不接管，回退原逐顶点路径（保留长杆细分，影子正确）。
- * 异常时 disabled 置 true，renderer 自动回退逐顶点。
+  * 高速信息屏的静态 VBO 缓存（与 GantryVbo / SignVbo / DecorVbo 同一套思路）：
+  * 把屏幕外壳、横杆、主杆、桁架等 BAKED 静态元素按方块本地空间烘成按贴图分层（DARK_TEX / METAL_TEX 等）的
+  * VertexBuffer，BER 里只登记本帧 pose，帧末 drawPending() 统一 drawWithShader；
+  * LED 点阵动态面仍由 HighwayInfoScreenRenderer.drawLedFace 逐顶点绘制（不进 VBO）。
+  * 签名 = 朝向 + 臂长 + 光照；光影 shadow pass 不接管，回退原逐顶点路径（保留长杆细分，影子正确）。
+  * 异常时 disabled 置 true，renderer 自动回退逐顶点。
  */
 public final class InfoScreenVbo {
 
@@ -42,11 +41,12 @@ public final class InfoScreenVbo {
         long sig;
         Layer[] layers = new Layer[0];
         long lastSeen;
+        final Pending pending = new Pending();
     }
 
     private static final class Pending {
         Inst inst;
-        Matrix4f pose;
+        final Matrix4f pose = new Matrix4f();
     }
 
     private record Draw(Layer ly, Matrix4f pose) {
@@ -54,7 +54,7 @@ public final class InfoScreenVbo {
 
     private static final Map<Long, Inst> CACHE = new HashMap<>();
     private static final List<Pending> PENDING = new ArrayList<>();
-    private static final HashSet<Long> SEEN = new HashSet<>();
+    private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet SEEN = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static final Map<ResourceLocation, RenderType> RT = new HashMap<>();
     private static boolean disabled;
     private static Object lastLevel;
@@ -106,9 +106,9 @@ public final class InfoScreenVbo {
             }
             inst.lastSeen = frameNo;
             if (inst.layers.length > 0) {
-                Pending pend = new Pending();
+                Pending pend = inst.pending;
                 pend.inst = inst;
-                pend.pose = new Matrix4f(basePose);
+                pend.pose.set(basePose);
                 PENDING.add(pend);
             }
             return true;

@@ -27,6 +27,10 @@ public final class RoadSignBars {
         final float[] nx = new float[4], ny = new float[4], nz = new float[4];
     }
 
+    private static final ResourceLocation TEX = new ResourceLocation("lupai", "textures/sign/ylupai2.png");
+    private record Clip(int slot, int shape, int icon) {}
+    private record Clipped(Face face, float[] xs) {}
+    private static final java.util.Map<Clip, List<Clipped>> CLIPS = new java.util.HashMap<>();
     private static List<Face> FACES;
     private static boolean tried;
 
@@ -84,17 +88,31 @@ public final class RoadSignBars {
     public static void render(PoseStack pose, MultiBufferSource buf, int light, RoadSignBlockEntity be) {
         ensure();
         if (FACES == null || FACES.isEmpty()) return;
-        VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(
-                new ResourceLocation("lupai", "textures/sign/ylupai2.png")));
+        VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(TEX));
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
-        for (Face f : FACES) {
-            float yc = (f.y[0] + f.y[1] + f.y[2] + f.y[3]) * 0.25f;
-            int slot = yc >= 2.34f ? 0 : 1;
+        for (int slot = 0; slot < 2; slot++) {
             if (!be.isEnabled(slot)) continue;
-            int shape = be.getShape(slot);
-            int icon = be.getIcon(slot);
+            int shape = be.getShape(slot), icon = be.getIcon(slot);
             if (icon < 0) icon = SignFlagLibrary.firstOfShape(shape);
+            for (Clipped part : CLIPS.computeIfAbsent(new Clip(slot, shape, icon), RoadSignBars::clip)) {
+                Face f = part.face;
+                float[] xs = part.xs;
+                for (int i = 0; i < 4; i++) {
+                    vc.vertex(m, xs[i], f.y[i], f.z[i]).color(255, 255, 255, 255)
+                            .uv(f.u[i], f.v[i]).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light)
+                            .normal(nm, f.nx[i], f.ny[i], f.nz[i]).endVertex();
+                }
+            }
+        }
+    }
+
+    private static List<Clipped> clip(Clip key) {
+        List<Clipped> result = new ArrayList<>();
+        int slot = key.slot, shape = key.shape, icon = key.icon;
+        for (Face f : FACES) {
+            float yc = (f.y[0]+f.y[1]+f.y[2]+f.y[3])*.25f;
+            if (slot != (yc >= 2.34f ? 0 : 1)) continue;
             float cy = slot == 0 ? (RoadSignRenderer.TOP_Y0 + RoadSignRenderer.TOP_Y1) * 0.5f
                     : (RoadSignRenderer.BOT_Y0 + RoadSignRenderer.BOT_Y1) * 0.5f;
             // 逐顶点按轮廓在该高度的半宽裁剪：超出标志轮廓的部分直接删掉，不残留任何贴图片
@@ -109,11 +127,8 @@ public final class RoadSignBars {
                 maxx = Math.max(maxx, xx);
             }
             if (maxx - minx < 1e-4f) continue;   // 整面都被裁掉 → 不画
-            for (int i = 0; i < 4; i++) {
-                vc.vertex(m, xs[i], f.y[i], f.z[i]).color(255, 255, 255, 255)
-                        .uv(f.u[i], f.v[i]).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light)
-                        .normal(nm, f.nx[i], f.ny[i], f.nz[i]).endVertex();
-            }
+            result.add(new Clipped(f, xs));
         }
+        return result;
     }
 }

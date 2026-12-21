@@ -46,7 +46,14 @@ public final class RoadSignShapes {
 
     // 默认形状（无图案白底板）
 
+    private static final Map<Integer, float[][]> DEFAULTS = new HashMap<>();
+    private static final ResourceLocation METAL = new ResourceLocation("lupai", "textures/sign/metal.png");
+
     private static float[][] defaultOutline(int shape) {
+        return DEFAULTS.computeIfAbsent(shape, RoadSignShapes::makeOutline);
+    }
+
+    private static float[][] makeOutline(int shape) {
         float[][] o = new float[N][2];
         if (shape == 1 || shape == 2) {
             double dir = shape == 1 ? 1 : -1;
@@ -326,8 +333,8 @@ public final class RoadSignShapes {
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
         float zf = zFront + THICK, zb = zFront;
-        float[][] w = new float[n][2];
-        float[][] uv = new float[n][2];
+        float[] w = new float[n*2];
+        float[] uv = new float[n*2];
         final float EXP = 1.015f;
         float uz = EXP;
         if (useIcon && SignFlagLibrary.at(icon) != null && SignFlagLibrary.at(icon).shape == 0) {
@@ -335,39 +342,39 @@ public final class RoadSignShapes {
             if (zz != null && zz > 0f) uz = EXP / zz;
         }
         for (int i = 0; i < n; i++) {
-            w[i][0] = o[i][0] * 2f * half * EXP;
-            w[i][1] = cy + o[i][1] * 2f * half * EXP;
-            uv[i][0] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * uz));
-            uv[i][1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * uz));
+            w[2*i] = o[i][0] * 2f * half * EXP;
+            w[2*i+1] = cy + o[i][1] * 2f * half * EXP;
+            uv[2*i] = Math.max(0.002f, Math.min(0.998f, 0.5f + o[i][0] * uz));
+            uv[2*i+1] = Math.max(0.002f, Math.min(0.998f, 0.5f - o[i][1] * uz));
         }
         // 正面（+Z）：凸多边形 → 中心扇形三角
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             vert(vc, m, nm, 0f, cy, zf, 0.5f, 0.5f, 0f, 0f, 1f, light);
-            vert(vc, m, nm, w[i][0], w[i][1], zf, uv[i][0], uv[i][1], 0f, 0f, 1f, light);
-            vert(vc, m, nm, w[j][0], w[j][1], zf, uv[j][0], uv[j][1], 0f, 0f, 1f, light);
-            vert(vc, m, nm, w[j][0], w[j][1], zf, uv[j][0], uv[j][1], 0f, 0f, 1f, light);
+            vert(vc, m, nm, w[2*i], w[2*i+1], zf, uv[2*i], uv[2*i+1], 0f, 0f, 1f, light);
+            vert(vc, m, nm, w[2*j], w[2*j+1], zf, uv[2*j], uv[2*j+1], 0f, 0f, 1f, light);
+            vert(vc, m, nm, w[2*j], w[2*j+1], zf, uv[2*j], uv[2*j+1], 0f, 0f, 1f, light);
         }
         // 背面（-Z）+ 侧边：用之前的牌体金属材质（metal.png 自带 metal_n / metal_s）
-        VertexConsumer vm = buf.getBuffer(RenderType.entityCutoutNoCull(new ResourceLocation("lupai", "textures/sign/metal.png")));
+        VertexConsumer vm = buf.getBuffer(RenderType.entityCutoutNoCull(METAL));
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
             vert(vm, m, nm, 0f, cy, zb, 0.5f, 0.5f, 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[j][0], w[j][1], zb, uv[j][0], uv[j][1], 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[i][0], w[i][1], zb, uv[i][0], uv[i][1], 0f, 0f, -1f, light);
-            vert(vm, m, nm, w[i][0], w[i][1], zb, uv[i][0], uv[i][1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[2*j], w[2*j+1], zb, uv[2*j], uv[2*j+1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[2*i], w[2*i+1], zb, uv[2*i], uv[2*i+1], 0f, 0f, -1f, light);
+            vert(vm, m, nm, w[2*i], w[2*i+1], zb, uv[2*i], uv[2*i+1], 0f, 0f, -1f, light);
         }
         for (int i = 0; i < n; i++) {
             int j = (i + 1) % n;
-            float ex = w[j][0] - w[i][0], ey = w[j][1] - w[i][1];
+            float ex = w[2*j] - w[2*i], ey = w[2*j+1] - w[2*i+1];
             float l = (float) Math.hypot(ex, ey);
             if (l < 1e-6f) continue;
             float nx = ey / l, ny = -ex / l;
-            float uu = uv[i][0], vv = uv[i][1];
-            vert(vm, m, nm, w[i][0], w[i][1], zf, uu, vv, nx, ny, 0f, light);
-            vert(vm, m, nm, w[i][0], w[i][1], zb, uu, vv, nx, ny, 0f, light);
-            vert(vm, m, nm, w[j][0], w[j][1], zb, uu, vv, nx, ny, 0f, light);
-            vert(vm, m, nm, w[j][0], w[j][1], zf, uu, vv, nx, ny, 0f, light);
+            float uu = uv[2*i], vv = uv[2*i+1];
+            vert(vm, m, nm, w[2*i], w[2*i+1], zf, uu, vv, nx, ny, 0f, light);
+            vert(vm, m, nm, w[2*i], w[2*i+1], zb, uu, vv, nx, ny, 0f, light);
+            vert(vm, m, nm, w[2*j], w[2*j+1], zb, uu, vv, nx, ny, 0f, light);
+            vert(vm, m, nm, w[2*j], w[2*j+1], zf, uu, vv, nx, ny, 0f, light);
         }
     }
 }

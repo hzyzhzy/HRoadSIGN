@@ -17,9 +17,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.event.RegisterCommandsEvent;
 
 /**
- * {@code /lupai poster ...} —— 不改手持物品也能换海报牌的图，方便服里统一布景。
- * <p>
- * 目标牌取「玩家视线指着的牌」，找不到就取 24 格内视线最正的那一块。
+  * /lupai poster ... —— 不改手持物品也能换海报牌的图，方便服里统一布景。
+  * <p>
+  * 目标牌取「玩家视线指着的牌」，找不到就取 24 格内视线最正的那一块。
  */
 public final class PosterCommand {
 
@@ -45,12 +45,12 @@ public final class PosterCommand {
     }
 
     /**
-     * {@code /lupai signal} —— 站在路口敲一下，直接看车流相位桥到底通没通。
-     * <p>
-     * 会打印：桥里有多少个路口、最近那个路口的坐标/距离/phases/offset/phaseEnds/轴方向，
-     * 以及「按南北向判定出来的颜色」。哪一环断了当场就能看出来：
-     * 桥是空的 → mixin 没写进来；距离太大 → 灯杆匹配不到路口；
-     * 轴方向全空 → 读不到车道朝向；色=-1 → 匹配失败。
+      * /lupai signal —— 站在路口敲一下，直接看车流相位桥到底通没通。
+      * <p>
+      * 会打印：桥里有多少个路口、最近那个路口的坐标/距离/phases/offset/phaseEnds/轴方向，
+      * 以及「按南北向判定出来的颜色」。哪一环断了当场就能看出来：
+      * 桥是空的 → mixin 没写进来；距离太大 → 灯杆匹配不到路口；
+      * 轴方向全空 → 读不到车道朝向；色=-1 → 匹配失败。
      */
     private static int signalStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
@@ -76,11 +76,11 @@ public final class PosterCommand {
     }
 
     /**
-     * {@code /lupai junction} —— 查「牌子放在路口不自动填充」。
-     * <p>
-     * 列出 150 格内每个路口：坐标、生成了几块牌面、每块牌面的朝向和内容。
-     * 如果那个路口<b>一条都没有</b>，说明它在 buildPanels 就被淘汰了（出口数不足 /
-     * 每条腿都是「辅路」这种噪声段且穿透不到有名路）。
+      * /lupai junction —— 查「牌子放在路口不自动填充」。
+      * <p>
+      * 列出 150 格内每个路口：坐标、生成了几块牌面、每块牌面的朝向和内容。
+      * 如果那个路口一条都没有，说明它在 buildPanels 就被淘汰了（出口数不足 /
+      * 每条腿都是「辅路」这种噪声段且穿透不到有名路）。
      */
     private static int junctionStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
@@ -100,17 +100,17 @@ public final class PosterCommand {
     }
 
     /**
-     * {@code /lupai mtr} —— 自检用。三件事：
-     * <ol>
-     *   <li>打印服务端灯表规模 / 其中几盏是红的 / 当前有几列车正被拦；</li>
-     *   <li>主动触发 {@code mtr.data.Train} 和 {@code mtr.data.TrainServer} 的类加载，
-     *       好让 debug.log 里出现 {@code Mixing ... into mtr.data.Train}；</li>
-     *   <li><b>直接验证 mixin 到底注进去没有</b>：mixin 会把注入方法以 {@code lupai$xxx}
-     *       的私有方法挂到目标类上，扫一遍 {@code getDeclaredMethods()} 就知道 ——
-     *       不用去翻 debug.log，也不用猜。</li>
-     * </ol>
-     * 这一条是 2026-12-13 加的：之前 debug.log 里只有 {@code Preparing lupai-mtr.mixins.json (1)}、
-     * 没有 {@code Mixing ...}，谁都说不清是「没注入」还是「目标类根本没加载」。
+      * /lupai mtr —— 自检用。三件事：
+      * <ol>
+      * <li>打印服务端灯表规模 / 其中几盏是红的 / 当前有几列车正被拦；</li>
+      * <li>主动触发 mtr.data.Train 和 mtr.data.TrainServer 的类加载，
+      * 好让 debug.log 里出现 Mixing ... into mtr.data.Train；</li>
+      * <li>直接验证 mixin 到底注进去没有：mixin 会把注入方法以 lupai$xxx
+      * 的私有方法挂到目标类上，扫一遍 getDeclaredMethods() 就知道 ——
+      * 不用去翻 debug.log，也不用猜。</li>
+      * </ol>
+      * 这一条是 2026-12-13 加的：之前 debug.log 里只有 Preparing lupai-mtr.mixins.json (1)、
+      * 没有 Mixing ...，谁都说不清是「没注入」还是「目标类根本没加载」。
      */
     private static int mtrStatus(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
@@ -145,21 +145,21 @@ public final class PosterCommand {
     }
 
     /**
-     * 加载目标类并检查它身上有没有本模组的注入方法。
-     *
-     * @param className  目标类
-     * @param mixinShort 只用来拼给人看的名字
+      * 加载目标类并检查它身上有没有本模组的注入方法。
+      *
+      * @param className  目标类
+      * @param mixinShort 只用来拼给人看的名字
      */
     private static String probe(String className, String mixinShort) {
         try {
             Class<?> c = Class.forName(className, false, PosterCommand.class.getClassLoader());
             StringBuilder found = new StringBuilder();
             for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
-                // ⚠ 用 contains 不能用 startsWith：Mixin 给注入方法加了 handler$xxx$ 前缀，
-                //   实际名字是 handler$zbc000$lupai$blockAtRedLight。踩过一次。
+                // 用 contains 不能用 startsWith：Mixin 给注入方法加了 handler$xxx$ 前缀，
+                // 实际名字是 handler$zbc000$lupai$blockAtRedLight。踩过一次。
                 String mn = m.getName();
-                // ⚠ 别用 startsWith("lupai$")：Mixin 会给注入方法加 handler$xxx$ 前缀，
-                //   实际可能是 handler$zbc000$lupai$blockAtRedLight。三个 token 都认。
+                // 别用 startsWith("lupai$")：Mixin 会给注入方法加 handler$xxx$ 前缀，
+                // 实际可能是 handler$zbc000$lupai$blockAtRedLight。三个 token 都认。
                 if (mn.contains("lupai") || mn.contains("blockAtRedLight") || mn.contains("planStopAtSignal")) {
                     if (found.length() > 0) found.append(',');
                     found.append(m.getName());

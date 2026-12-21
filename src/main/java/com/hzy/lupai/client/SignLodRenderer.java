@@ -1,228 +1,167 @@
 package com.hzy.lupai.client;
 
 import com.hzy.lupai.Lupai;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
-import net.minecraft.client.Camera;
+import com.hzy.lupai.block.GantryBlockEntity;
+import com.hzy.lupai.block.SignBlockEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-/**
-  * 远景路牌渲染（走 afterEntities，绕开方块实体的视距检查）。
-  * <p>
-  * 为什么需要它：BlockEntityRenderer 只在已加载区块里、且在
-  * getViewDistance() 之内才会被调用；超出视距后区块一卸载，牌子就整个没了。
-  * {@link RenderLevelStageEvent} 的 AFTER_ENTITIES 阶段不受那个限制 —— 只要我还记得
-  * 这块牌在哪（{@link SignLodIndex}），就能在这里继续画一个极简低模。
-  * <p>
-  * 画的东西：牌面薄板 + 立柱，顶点色、无贴图，一个牌子 12 个面。
- */
-@Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT,
-        bus = Mod.EventBusSubscriber.Bus.FORGE)
+@Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SignLodRenderer {
-    private static final net.minecraft.resources.ResourceLocation BIG_BASE =
-            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_big_base.png");
+    private static OctaLod lod;
+    private static long lastDiagMs;
 
-    private SignLodRenderer() {
-    }
+    private SignLodRenderer() {}
 
-    /** 进世界：把上次存盘的牌子位置读回来，之后远处的牌子不用再走近一次 */
     @SubscribeEvent
-    public static void onLogin(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
+    public static void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
         SignLodIndex.load();
-        // 视距诊断：把没被砍半的证据/被砍半的证据直接写进日志
-        try {
-            Minecraft mc = Minecraft.getInstance();
-            int rd = mc.options.renderDistance().get();
-            int eff = mc.options.getEffectiveRenderDistance();
-            int serverRd = -1;
-            try {
-                var f = net.minecraftforge.fml.util.ObfuscationReflectionHelper
-                        .findField(net.minecraft.client.Options.class, "f_193765_");
-                f.setAccessible(true);
-                serverRd = f.getInt(mc.options);
-            } catch (Throwable ignored) {
-            }
-            Lupai.LOG.info("[lupai] 视距诊断: renderDistance={} effective={} serverRenderDistance={} "
-                            + "(effective 低于 renderDistance 就是被服务端视距或别的模组夹小了)",
-                    rd, eff, serverRd);
-        } catch (Throwable t) {
-            Lupai.LOG.warn("[lupai] 视距诊断失败", t);
-        }
+        DecorLodIndex.load();
     }
 
-    /** 退世界：把这次新看到的存下来 */
     @SubscribeEvent
-    public static void onLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
-        SignLodIndex.saveIfDirty();
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        SignLodIndex.logout();
+        DecorLodIndex.logout();
+        DecorVbo.logout();
+        CityLampRenderer.clearPosters();
+        NearLodTracker.clear();
+    }
+
+    static boolean outside(BlockPos pos) {
+        var eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        double x = pos.getX() + .5 - eye.x, z = pos.getZ() + .5 - eye.z;
+        double from = SignRenderer.viewDistanceBlocks();
+        return x*x + z*z > from*from;
     }
 
     @SubscribeEvent
     public static void onRenderStage(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL && !TrafficLightRenderer.shadowPassNow())
+            CityLampRenderer.finishFrame();
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
-
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null || TrafficLightRenderer.shadowPassNow()) return;
         SignLodIndex.tickAutoSave();
-        // 视距一变就立刻打一行：这是判断「实体可见距离是不是只有区块一半」的唯一硬证据
-        diagDistance(mc);
-        if (SignLodIndex.size() == 0) return;
-
-        Camera cam = event.getCamera();
-        if (cam == null) return;
-        var camPos = cam.getPosition();
-
-        // 视距口径必须和 SignRenderer 一致：用玩家设置值 renderDistance()，
-        // 不要 getEffectiveRenderDistance() —— 后者会被 Embeddium/光影砍掉一半。
-        double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
-        // 上限跟随 voxy / DH 的 LOD 半径（没装就是视距×6）
-        double lod = 0.0;
-        try {
-            java.nio.file.Path v = net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get()
-                    .resolve("config").resolve("voxy-config.json");
-            if (java.nio.file.Files.isRegularFile(v)) {
-                String txt = new String(java.nio.file.Files.readAllBytes(v),
-                        java.nio.charset.StandardCharsets.UTF_8);
-                java.util.regex.Matcher m = java.util.regex.Pattern
-                        .compile("\"section_render_distance\"\\s*:\\s*([0-9.]+)").matcher(txt);
-                if (m.find()) lod = Double.parseDouble(m.group(1)) * 32.0;
-            }
-        } catch (Throwable ignored) {
-        }
-        // 起点 = 视距边缘，不是 512：
-        // 区块一卸载，方块实体对象就不存在了，SignRenderer 的 getViewDistance()=512 只是上限，
-        // 实际画不到视距以外去。
-        // 所以粗模从「视距」这个断点起接管，正好补上「区块卸载 → 牌子消失」那一刀。
-        double from = vd;
-        double to = Math.max(Math.max(vd * 6.0, 512.0), lod * 0.95);
-
-        if (to <= from) return;
-
-        // 1.20.1 的 RenderLevelStageEvent 不提供 BufferSource，用渲染器自己那份
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        PoseStack pose = event.getPoseStack();
-        // 关键：这个 PoseStack 只含相机旋转，不含相机平移
-        // （反汇编 LevelRenderer.renderLevel：从方法入口到 AFTER_ENTITIES 分发之间
-        // 对传入的 PoseStack 没有任何 translate，第一个 translate 在 offset 1354，
-        // 已经属于后面画云的独立 pushPose 块）。
-        // 所以必须自己减一次相机位置，下面才能直接用世界绝对坐标 ——
-        // 之前没减，顶点落在相机旋转空间里几百上千格外，画了但整块飞出视锥。
-        pose.pushPose();
-        pose.translate(-camPos.x, -camPos.y, -camPos.z);
-        // debugQuads = QUADS 模式、NO_CULL；debugFilledBox 是 TRIANGLE_STRIP，
-        // 每个四边形 4 个顶点会被配成 (0,1,2)+(2,1,3)，第二个三角形绕序是反的
-
-        int drawn = 0;
-        String curDim = mc.level.dimension().location().toString();
-        for (SignLodIndex.Entry e : SignLodIndex.all()) {
-            if (!curDim.equals(e.dim())) continue;
-            // 小牌不做超视距：尺寸小，远了本来也只是一两个像素，
-            // 留着粗模反而在「小牌位置画出一个大蓝块」，看起来像是大牌粗模串了过来。
-            if (!e.big()) continue;
-            double dx = (e.x() + 0.5) - camPos.x;
-            double dz = (e.z() + 0.5) - camPos.z;
-            // 同样只算水平距离，否则站得高时粗模会提前顶掉实体牌、出现重影
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < from || dist > to) continue;
-
-            pose.pushPose();
-            pose.translate(e.x() + 0.5, e.y(), e.z() + 0.5);
-            pose.mulPose(Axis.YP.rotationDegrees(180f - e.facing() * 90f));
-            int light = net.minecraft.client.renderer.LightTexture.pack(0,
-                    Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
-            // 八面体 impostor：包围盒中心/半轴取自 big.obj（含底座），贴图为 8 方向正交投影
-            OctaLod.drawBase(buf, pose, BIG_BASE, -3.085f, 4.52f, 3.665f, 6.02f, 0.4232f, light,
-                    OctaLod.toLocal(camPos.x, camPos.y, camPos.z, e.x(), e.y(), e.z(), e.facing()));
-            pose.popPose();
-            if (++drawn > 2000) break;    // 兜底上限
-        }
-        pose.popPose();
-        if (drawn > 0) buf.endBatch();
-        // 每 5 秒一行：索引多少条、这一帧画了几个、起止距离 —— 远处没粗模时看这行就够
+        DecorLodIndex.tickAutoSave();
+        if (lod == null) lod = new OctaLod();
+        double from = SignRenderer.viewDistanceBlocks();
+        double to = Math.max(Math.max(from * 6, 512), SignRenderer.lodDistanceBlocks() * .95);
+        var eye = event.getCamera().getPosition();
+        var stack = event.getPoseStack();
         long now = System.currentTimeMillis();
-        if (now - lastDiagMs > 5000L) {
-            lastDiagMs = now;
-            // 顺手清理「牌已经被拆掉」的幽灵条目（只清已加载区块，远处不动）。
-            // 没有这一步，拆掉的牌子会永远留在索引里 → 远处画出一大堆重影粗模。
-            int purged = 0;
-            try {
-                purged = SignLodIndex.purgeDead(mc.level);
-            } catch (Throwable ignored) {
-            }
-            Lupai.LOG.info("[lupai] LOD: 索引={} 本帧画={} from={} to={} 清理幽灵={} 相机=({},{},{})",
-                    SignLodIndex.size(), drawn, (int) from, (int) to, purged,
-                    (int) camPos.x, (int) camPos.y, (int) camPos.z);
+        boolean diag = now - lastDiagMs >= 5000;
+        int purged = 0;
+        if (diag) {
+            purged = SignLodIndex.purgeDead(mc.level) + DecorLodIndex.purgeDead(mc.level);
         }
-    }
-
-    private static long lastDiagMs = 0L;
-    private static int lastRd = -1;
-    private static int lastEff = -1;
-
-    /**
-      * 视距一变就打一行。
-      * <p>
-      * 判据：effective 才是 LevelRenderer 真正用来决定渲染半径的值
-      * （viewArea 的半径、visibleSections 的范围都由它算）。
-      * 如果 effective < renderDistance，那么「实体只到区块一半」就不再是实体渲染器的问题，
-      * 而是区块半径本身被夹小了。
-     */
-    private static void diagDistance(Minecraft mc) {
-        int rd = mc.options.renderDistance().get();
-        int eff = mc.options.getEffectiveRenderDistance();
-        if (rd == lastRd && eff == lastEff) return;
-        lastRd = rd;
-        lastEff = eff;
-        int srd = -1;
+        int drawn = 0;
+        if (SignLodIndex.size() > 0) {
         try {
-            var f = net.minecraftforge.fml.util.ObfuscationReflectionHelper
-                    .findField(net.minecraft.client.Options.class, "f_193765_");
-            f.setAccessible(true);
-            srd = f.getInt(mc.options);
-        } catch (Throwable ignored) {
+        for (var e : SignLodIndex.all()) {
+            if (e.kind() == SignLodIndex.Kind.SMALL) continue;
+            double dx = e.x()+.5-eye.x, dz = e.z()+.5-eye.z;
+            double d2 = dx*dx + dz*dz;
+            if (d2 > to*to || d2 < 1e-6) continue;
+            // 只有近景渲染器最近真的画过才跳过 LOD；后退时近景先停、区块稍后才卸载，
+            // 用“BE 还在”判断会空出一秒真空期。
+            var ep = e.pos();
+            NearLodTracker.Kind nearKind = switch (e.kind()) {
+                case GANTRY -> NearLodTracker.Kind.GANTRY;
+                case SCREEN -> NearLodTracker.Kind.SCREEN;
+                case SIGNAL -> NearLodTracker.Kind.SIGNAL;
+                default -> NearLodTracker.Kind.SIGN;
+            };
+            if (NearLodTracker.active(nearKind, ep)) continue;
+            int span = switch (e.kind()) {
+                case SIGNAL, GANTRY -> e.slots().length + 5;
+                case SCREEN -> (e.flags() & 255) + 2;
+                default -> 8;
+            };
+            if (!event.getFrustum().isVisible(new AABB(e.x()-span, e.y()-2, e.z()-span,
+                    e.x()+span+1, e.y()+13, e.z()+span+1))) continue;
+            stack.pushPose();
+            try {
+                lod.worldLight(LightTexture.pack(0, Math.max(8, mc.level.getRawBrightness(e.pos(), 0))));
+                lod.begin(stack, eye, e);
+                switch (e.kind()) {
+                    case SIGNAL -> TrafficLightLodRenderer.draw(lod, e, mc.level.getGameTime());
+                    case GANTRY, SCREEN -> gantry(e);
+                    default -> sign(e);
+                }
+            } finally {
+                stack.popPose();
+            }
+            if (++drawn >= 2000) break;
         }
-        Lupai.LOG.info("[lupai] 视距变化: renderDistance={} effective={} serverRenderDistance={} "
-                        + "→ LevelRenderer 半径 {} 区块 = {} 格",
-                rd, eff, srd, eff, eff * 16);
+        } finally {
+            lod.finish();
+        }
+        }
+        int decorDrawn = DecorLodRenderer.draw(mc, event.getFrustum(), stack, eye, from, to);
+        if (diag) {
+            lastDiagMs = now;
+            Lupai.LOG.info("[lupai] LOD: 索引={} 本帧画={} 装饰索引={} 装饰画={} from={} to={} 清理幽灵={} 相机=({},{},{})",
+                    SignLodIndex.size(), drawn, DecorLodIndex.size(), decorDrawn, (int) from, (int) to, purged, (int) eye.x, (int) eye.y, (int) eye.z);
+        }
     }
 
-    private static void box(org.joml.Matrix4f m, VertexConsumer vc,
-                            float x0, float y0, float z0, float x1, float y1, float z1,
-                            int r, int g, int b, int a) {
-        box(m, vc, x0, y0, z0, x1, y1, z1, r, g, b, a, r, g, b);
+    private static void sign(SignLodIndex.Entry e) {
+        boolean dual = e.kind() == SignLodIndex.Kind.POSTER2;
+        lod.post(0, -1.5f, 10.54f, .92f);
+        for (int i = 0; i < (dual ? 2 : 1); i++) {
+            int ratio = e.kind() == SignLodIndex.Kind.BIG ? 0 : e.flags() >> (2*i) & 3;
+            float w = (float) SignBlockEntity.ratioWH(ratio) * 4;
+            float x = i == 1 ? 1.25f + w/2 : -(dual ? 1.25f : .75f) - w/2;
+            lod.rail(0, x, 8.5f, .32f);
+            lod.part(OctaLod.PANEL, x, 8.5f, .16f, w, 4, .08f);
+            int badge = e.flags() >> (4+2*i);
+            if (e.kind() != SignLodIndex.Kind.BIG && (badge & 1) != 0) badge(x, w, 4, badge >> 1 & 1, .20f);
+        }
     }
 
-    /**
-      * 带「背面色」的盒子：-Z 那一面用 br/bg/bb。
-      * <p>
-      * 路牌粗模用它把背面画成灰背板—— 真实路牌背面是铝板/灰背板，
-      * 正反都刷成蓝色一眼就假。
-     */
-    private static void box(org.joml.Matrix4f m, VertexConsumer vc,
-                            float x0, float y0, float z0, float x1, float y1, float z1,
-                            int r, int g, int b, int a, int br, int bg, int bb) {
-        quad(m, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a);
-        // -Z 面 = 背面
-        quad(m, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, br, bg, bb, a);
-        quad(m, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a);
-        quad(m, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a);
-        quad(m, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a);
-        quad(m, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a);
+    private static void badge(float x, float w, float h, int corner, float frontZ) {
+        float bw = Math.max(w, 1.5f*h)*.378f;
+        lod.part(OctaLod.BADGE, x + (corner == 1 ? -1 : 1)*(w-bw)/2, 8.5f+h/2+bw/4, frontZ-.036f, bw, bw/2, .08f);
     }
 
-    private static void quad(org.joml.Matrix4f m, VertexConsumer vc,
-                             float ax, float ay, float az, float bx, float by, float bz,
-                             float cx, float cy, float cz, float dx, float dy, float dz,
-                             int r, int g, int b, int a) {
-        vc.vertex(m, ax, ay, az).color(r, g, b, a).endVertex();
-        vc.vertex(m, bx, by, bz).color(r, g, b, a).endVertex();
-        vc.vertex(m, cx, cy, cz).color(r, g, b, a).endVertex();
-        vc.vertex(m, dx, dy, dz).color(r, g, b, a).endVertex();
+    private static void gantry(SignLodIndex.Entry e) {
+        boolean screen = e.kind() == SignLodIndex.Kind.SCREEN;
+        int len = screen ? e.flags() & 255 : e.slots().length;
+        float span = len + .9f;
+        lod.post(0, -.1f, 8.76f, .68f);
+        lod.post(-span, -.1f, 8.76f, .68f);
+        lod.rail(-span, 0, 8.5f, .28f);
+        lod.rail(-span, 0, 7.15f, .24f);
+        int n = Math.max(1, Math.round(span / 3.2f));
+        for (int i = 0; i < n; i++) lod.part(OctaLod.TRUSS, -span*(i+.5f)/n, 7.825f, 0, span/n, 1.35f, 0);
+        if (screen) {
+            float w = .65f * len;
+            lod.part(OctaLod.SCREEN, -span/2, 9.575f, .277f, w*5.07f/4.95f, 1.57f, .094f);
+            if ((e.flags() & 1024) == 0) return;
+            int color = switch (e.flags() >> 8 & 3) { case 1 -> 0xffdc28; case 2 -> 0x3cff64; default -> 0xff3c30; };
+            lod.emit(OctaLod.SCREEN, -span/2, 9.575f, .334f, w, 1.45f, color);
+            return;
+        }
+        for (int i = 0; i < len; i++) {
+            int value = e.slots()[i], kind = value & 3;
+            if (kind == GantryBlockEntity.KIND_EMPTY) continue;
+            float x = -(1 + (i+.5f)*(len-.3f)/len);
+            if (kind == GantryBlockEntity.KIND_CAPTURE) {
+                lod.part(OctaLod.CAMERA, x, 7.15f, .185f, GantryRenderer.CAPTURE_W, GantryRenderer.CAPTURE_H, .03f);
+            } else {
+                int size = Math.min(value >> 2 & 7, GantryRenderer.PLATE_W.length - 1);
+                float w = GantryRenderer.PLATE_W[size], h = GantryRenderer.PLATE_H[size];
+                lod.part(OctaLod.PANEL, x, 8.5f, .237f, w, h, .08f);
+                if (kind == GantryBlockEntity.KIND_POSTER_EXIT) badge(x, w, h, value >> 5 & 1, .20f + GantryRenderer.POSTER_Z_SHIFT);
+            }
+        }
     }
 }

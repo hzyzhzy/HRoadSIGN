@@ -12,10 +12,10 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * 路牌内容推算（平台无关，服务端与客户端共用）。
- * <p>
- * 只负责「这个坐标上的路牌该显示什么」，不涉及贴图绘制。
- * 数据文件路径由调用方传入候选列表（服务端用服务端目录、客户端用客户端目录）。
+  * 路牌内容推算（平台无关，服务端与客户端共用）。
+  * <p>
+  * 只负责「这个坐标上的路牌该显示什么」，不涉及贴图绘制。
+  * 数据文件路径由调用方传入候选列表（服务端用服务端目录、客户端用客户端目录）。
  */
 public final class SignContent {
 
@@ -60,48 +60,48 @@ public final class SignContent {
     }
 
     /**
- * 牌面缓存版本 —— <b>不是常量</b>。
- * <p>
- * ⚠⚠ 它同时承担两件事：
- * <ol>
- *   <li>逻辑版本：改了取数规则就手动 +1（构建时那个数字）；</li>
- *   <li><b>数据版本</b>：路网文件被 HowToGo 改写（改名/加路）后，{@link #ensureLoaded}
- *       重载成功时会自动 +1。</li>
- * </ol>
- * 为什么必须自动 +1：玩家改路名<b>不会</b>改这个常量，而牌子的重算判据是
- * {@code getBuildVer() < BUILD_VER} —— 不改就会一直判定「已是最新」，
- * 卡顿恢复后牌面还是旧名字（实测就是这个现象）。
+  * 牌面缓存版本 —— 不是常量。
+  * <p>
+  * 它同时承担两件事：
+  * <ol>
+  * <li>逻辑版本：改了取数规则就手动 +1（构建时那个数字）；</li>
+  * <li>数据版本：路网文件被 HowToGo 改写（改名/加路）后，{@link #ensureLoaded}
+  * 重载成功时会自动 +1。</li>
+  * </ol>
+  * 为什么必须自动 +1：玩家改路名不会改这个常量，而牌子的重算判据是
+  * getBuildVer() < BUILD_VER —— 不改就会一直判定「已是最新」，
+  * 卡顿恢复后牌面还是旧名字（实测就是这个现象）。
  */
 public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外移 + 镜像另一侧 + 左右分别选图）
 
     /**
-     * <b>路网数据版本</b> —— 和 {@link #BUILD_VER} 完全是两回事，别混。
-     * <ul>
-     *   <li>{@code BUILD_VER}：我们这边改了取数规则/槽位/朝向时<b>手工</b> +1，
-     *       跟着 jar 一起发布，是「代码版本」；</li>
-     *   <li>{@code dataRev}：<b>游戏里</b>玩家用 HowToGo 改了路名/加了路，路网文件被重写、
-     *       重载成功后自动 +1，是「数据版本」。</li>
-     * </ul>
-     * 只用一个数会让「游戏里改了路名」和「我们发了新版」互相顶掉，分不清是谁变的。
+      * 路网数据版本 —— 和 {@link #BUILD_VER} 完全是两回事，别混。
+      * <ul>
+      * <li>BUILD_VER：我们这边改了取数规则/槽位/朝向时手工 +1，
+      * 跟着 jar 一起发布，是「代码版本」；</li>
+      * <li>dataRev：游戏里玩家用 HowToGo 改了路名/加了路，路网文件被重写、
+      * 重载成功后自动 +1，是「数据版本」。</li>
+      * </ul>
+      * 只用一个数会让「游戏里改了路名」和「我们发了新版」互相顶掉，分不清是谁变的。
      */
     private static volatile int dataRev = 0;
 
     /**
-     * 牌面缓存标签 = 代码版本 + 数据版本（高 16 位 BUILD_VER，低 16 位 dataRev）。
-     * <p>
-     * ⚠⚠ 牌子的重算判据、客户端贴图缓存 key、渲染签名都<b>必须用它</b>。
-     * 只用 BUILD_VER 的话，玩家在游戏里改路名不会动它，牌面永远判定「已是最新」，
-     * 卡顿恢复后还是旧名字（实测就是这个现象）。
+      * 牌面缓存标签 = 代码版本 + 数据版本（高 16 位 BUILD_VER，低 16 位 dataRev）。
+      * <p>
+      * 牌子的重算判据、客户端贴图缓存 key、渲染签名都必须用它。
+      * 只用 BUILD_VER 的话，玩家在游戏里改路名不会动它，牌面永远判定「已是最新」，
+      * 卡顿恢复后还是旧名字（实测就是这个现象）。
      */
     /** 「路网文件嗅探」的全局节流时间戳（毫秒）。几百块牌共用，不是每块牌各算各的。 */
     private static volatile long lastProbeMs = 0L;
 
     /**
-     * 全局节流的嗅探闸门：<b>1 秒内只放行一次</b>。
-     * <p>
-     * ⚠⚠ 这个必须全局：之前把嗅探写在每块牌的 ticker 里，一个路口四五块牌 × 96 个路口
-     * 就是几百次/16tick，而 findDataFile 的 TTL 只挡 2 秒 —— 实测日志出现
-     * 「目录遍历缓存：未命中 56 次」，也就是真跑了 56 趟 Files.walk，卡顿就是这么来的。
+      * 全局节流的嗅探闸门：1 秒内只放行一次。
+      * <p>
+      * 这个必须全局：之前把嗅探写在每块牌的 ticker 里，一个路口四五块牌 × 96 个路口
+      * 就是几百次/16tick，而 findDataFile 的 TTL 只挡 2 秒 —— 实测日志出现
+      * 「目录遍历缓存：未命中 56 次」，也就是真跑了 56 趟 Files.walk，卡顿就是这么来的。
      */
     public static boolean probeGate() {
         long now = System.currentTimeMillis();
@@ -128,26 +128,26 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     public static String en(String cn) {
         if (cn == null) return "";
         // 优先级（从高到低，越靠前越不能动）：
-        //   1) 人工表 EN —— 译得最讲究，已上线的译名全靠它，必须最优先；
-        //   2) roads_en.json（玩家自定义配置 → 内置表）—— 服主能在这里覆盖任意译名；
-        //   3) 含「高速」的专用规则；
-        //   4) ⚠ 通用拼音兜底（Pinyin）—— 见下面的注释，这是「新路名没英文行」的根治点；
-        //   5) 实在没有才原样返回中文。
+        // 1) 人工表 EN —— 译得最讲究，已上线的译名全靠它，必须最优先；
+        // 2) roads_en.json（玩家自定义配置 → 内置表）—— 服主能在这里覆盖任意译名；
+        // 3) 含「高速」的专用规则；
+        // 4) 通用拼音兜底（Pinyin）—— 见下面的注释，这是「新路名没英文行」的根治点；
+        // 5) 实在没有才原样返回中文。
         String s = EN.get(cn);
         if (s == null || s.isEmpty()) s = RoadNames.lookup(cn);
-        // ⚠ 高速公路名（如「G1 首都高速」）拼音表里没有，会一路落到「原样返回中文」，
-        //   牌面英文行于是直接照抄中文。这里补一条专用规则。
+        // 高速公路名（如「G1 首都高速」）拼音表里没有，会一路落到「原样返回中文」，
+        // 牌面英文行于是直接照抄中文。这里补一条专用规则。
         if (s == null || s.isEmpty()) {
             String expy = expresswayEn(cn);
             if (expy != null) return fixAbbr(expy);
         }
-        // ⚠⚠ <b>通用拼音兜底：这是「新加的路名不会自动加英文行」的根治点。</b>
-        //   根因：RoadNames.lookup 是<b>纯查表</b>（内置 roads_en.json 只有几十条硬编码路名），
-        //   里面<b>没有任何汉字→拼音的规则</b>。玩家在 HowToGo 里新起一个路名，那个名字
-        //   100% 不在表里 ⇒ lookup 返回 null ⇒ 以前直接落到 fixAbbr(cn) ⇒ 英文行照抄中文。
-        //   现在中间插一层 Pinyin：逐字给拼音 + 把「路/街/巷/大道/高速…」翻成 Rd/St/Ln/Ave/Expy。
-        //   它排在 1)2)3) 之后，所以任何已有正确译名都不会被它改写；
-        //   玩家想修某条译名，写 config/lupai/roads_en.json 即可（那层更优先）。
+        // 通用拼音兜底：这是「新加的路名不会自动加英文行」的根治点。
+        // 根因：RoadNames.lookup 是纯查表（内置 roads_en.json 只有几十条硬编码路名），
+        // 里面没有任何汉字→拼音的规则。玩家在 HowToGo 里新起一个路名，那个名字
+        // 100% 不在表里 ⇒ lookup 返回 null ⇒ 以前直接落到 fixAbbr(cn) ⇒ 英文行照抄中文。
+        // 现在中间插一层 Pinyin：逐字给拼音 + 把「路/街/巷/大道/高速…」翻成 Rd/St/Ln/Ave/Expy。
+        // 它排在 1)2)3) 之后，所以任何已有正确译名都不会被它改写；
+        // 玩家想修某条译名，写 config/lupai/roads_en.json 即可（那层更优先）。
         if (s == null || s.isEmpty()) {
             String py = Pinyin.convert(cn);
             // 与原文相同说明一个字都没认出来（全是表外汉字），那就还是原样返回，行为不变
@@ -164,9 +164,9 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 「G1 首都高速」→ {@code G1 Capital Expy}、「某某高速」→ {@code Moumou Expy}。
-     * <p>
-     * 只处理含「高速」的名字；其余返回 null，交给原来的拼音表。
+      * 「G1 首都高速」→ G1 Capital Expy、「某某高速」→ Moumou Expy。
+      * <p>
+      * 只处理含「高速」的名字；其余返回 null，交给原来的拼音表。
      */
     private static String expresswayEn(String cn) {
         if (cn == null || !cn.contains("高速")) return null;
@@ -182,8 +182,8 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         }
         String en = name.isEmpty() ? "" : EXPY_NAME.get(name);
         if (en == null) en = name.isEmpty() ? "" : RoadNames.lookup(name);
-        // ⚠ 同上：新起的高速名（如「G1 长隆高速」）在查表里必然没有，以前这里会丢名字、
-        //   只剩一个「G1 Expy」。补一层通用拼音，名字就不会丢。
+        // 同上：新起的高速名（如「G1 长隆高速」）在查表里必然没有，以前这里会丢名字、
+        // 只剩一个「G1 Expy」。补一层通用拼音，名字就不会丢。
         if (en == null || en.isEmpty()) {
             String py = name.isEmpty() ? null : Pinyin.convert(name);
             if (py != null && !py.equals(name)) en = py;
@@ -213,7 +213,7 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         return loadedFile;
     }
 
-    // ---------------------------------------------------------------- 载入
+    // 载入
 
     /** 在候选目录里找最新的 minecraft_overworld.json（不按世界匹配，兼容旧调用） */
     public static Path findDataFile(List<Path> roots) {
@@ -221,18 +221,18 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 在候选目录里找路网文件。
-     * <p>
-     * <b>优先按「当前世界」匹配</b>：howtogo 每个 space 目录里有个 {@code .world} 文件，
-     * 内容是它对应的世界标识（单人 {@code sp_<存档名>}、多人 {@code mp_<服务器地址>}）。
-     * 用它和当前世界比对，命中就返回那一份。
-     * <p>
-     * ⚠ 以前是「递归扫所有 space、取修改时间最新的那份」，完全不看当前在哪个世界。
-     * 结果是：存档里只有 {@code .world}、没有路网，模组却拿服务器那份去填牌 ——
-     * 同一个世界时恰好对，换个地形不同的世界就整套指错。
-     * 匹配不到才回退到「最新那份」（总比完全没有数据好）。
-     *
-     * @param worldKey 当前世界标识（{@code sp_xxx} / {@code mp_xxx}），null 表示不做匹配
+      * 在候选目录里找路网文件。
+      * <p>
+      * 优先按「当前世界」匹配：howtogo 每个 space 目录里有个 .world 文件，
+      * 内容是它对应的世界标识（单人 sp_<存档名>、多人 mp_<服务器地址>）。
+      * 用它和当前世界比对，命中就返回那一份。
+      * <p>
+      * 以前是「递归扫所有 space、取修改时间最新的那份」，完全不看当前在哪个世界。
+      * 结果是：存档里只有 .world、没有路网，模组却拿服务器那份去填牌 ——
+      * 同一个世界时恰好对，换个地形不同的世界就整套指错。
+      * 匹配不到才回退到「最新那份」（总比完全没有数据好）。
+      *
+      * @param worldKey 当前世界标识（sp_xxx / mp_xxx），null 表示不做匹配
      */
     /** 匹配失败的警告只打一次（ensureLoaded 每帧都调，否则日志会被刷爆——实测几百条） */
     private static String warnedWorldKey = null;
@@ -240,22 +240,22 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     // ─────────────────────────────────────────────────────────────────────────
     // ★ findDataFile 结果缓存 —— 这是「命名后卡顿」真正没被修掉的那一半
     //
-    // ⚠⚠ 为什么必须缓存：这条代码以前<b>每次</b> ensureLoaded 都会完整跑一遍文件系统遍历：
-    //   先 Files.walk(htg, 3) 搜出全部 .world 并逐个 Files.readString，
-    //   匹配不上再 walk 一遍找 json、还要对每个 json 取一次 getLastModifiedTime。
-    //   而 ensureLoaded 是「每块牌的 ticker / 每次算牌面 / 渲染线程回退路径」都会调的入口。
+    // 为什么必须缓存：这条代码以前每次 ensureLoaded 都会完整跑一遍文件系统遍历：
+    // 先 Files.walk(htg, 3) 搜出全部 .world 并逐个 Files.readString，
+    // 匹配不上再 walk 一遍找 json、还要对每个 json 取一次 getLastModifiedTime。
+    // 而 ensureLoaded 是「每块牌的 ticker / 每次算牌面 / 渲染线程回退路径」都会调的入口。
     //
-    //   实测（docs/test-evidence/2026-12-12-2.log）：
-    //     12 分钟里「路网按世界匹配成功」2001 条，同期「路网已载入」只有 <b>1 条</b>；
-    //     另一段日志里更是 55397 条对 3 条。
-    //   ⇒ 「已载入」没涨，说明<b>根本没有反复重载</b>（指纹一直相同，短路判断是生效的）。
-    //     被反复调用的就是这条目录遍历本身。
-    //   ⇒ 所以上一轮把日志限流、把 BUILD_VER 塞进失效判据，只是「闭上了嘴」：
-    //     真正的磁盘遍历一次没少，卡顿照旧。这就是必须在这层解决的原因。
+    // 实测（docs/test-evidence/2026-12-12-2.log）：
+    // 12 分钟里「路网按世界匹配成功」2001 条，同期「路网已载入」只有 1 条；
+    // 另一段日志里更是 55397 条对 3 条。
+    // ⇒ 「已载入」没涨，说明根本没有反复重载（指纹一直相同，短路判断是生效的）。
+    // 被反复调用的就是这条目录遍历本身。
+    // ⇒ 所以上一轮把日志限流、把 BUILD_VER 塞进失效判据，只是「闭上了嘴」：
+    // 真正的磁盘遍历一次没少，卡顿照旧。这就是必须在这层解决的原因。
     //
     // TTL 取 2 秒：howtogo 保存路网是「改写同一个文件」，路径不变，
-    //   mtime 变了下游 fingerprint() 照样会让 ensureLoaded 重载 —— 正确性不受影响。
-    //   这 2 秒只影响「howtogo 新建了一个 space 目录」被发现的延迟，可以接受。
+    // mtime 变了下游 fingerprint() 照样会让 ensureLoaded 重载 —— 正确性不受影响。
+    // 这 2 秒只影响「howtogo 新建了一个 space 目录」被发现的延迟，可以接受。
     // ─────────────────────────────────────────────────────────────────────────
     private static final long FILE_CACHE_MS = 2000L;
     private static String cachedFileKey;
@@ -263,11 +263,11 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     private static long cachedFileAt;
 
     /**
-     * 诊断计数：findDataFile 命中缓存的次数（= 省掉的目录遍历次数）。
-     * <p>
-     * ⚠ 加这个是为了让「改到底有没有生效」变成可量化的：以前只看「路网按世界匹配成功」
-     * 那条日志，而它被限流后，反复遍历就<b>完全不可见</b>了 —— 用户只能说"还是卡"。
-     * 现在每次真正重载路网时打一行，命中数多少一眼就能看出遍历被拦掉了多少次。
+      * 诊断计数：findDataFile 命中缓存的次数（= 省掉的目录遍历次数）。
+      * <p>
+      * 加这个是为了让「改到底有没有生效」变成可量化的：以前只看「路网按世界匹配成功」
+      * 那条日志，而它被限流后，反复遍历就完全不可见了 —— 用户只能说"还是卡"。
+      * 现在每次真正重载路网时打一行，命中数多少一眼就能看出遍历被拦掉了多少次。
      */
     private static final java.util.concurrent.atomic.AtomicLong FILE_CACHE_HITS =
             new java.util.concurrent.atomic.AtomicLong();
@@ -308,9 +308,9 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
                         if (!content.equals(worldKey)) continue;
                         Path json = w.getParent().resolve("minecraft_overworld.json");
                         if (Files.isRegularFile(json)) {
-                            // ⚠ 只在「真的换了世界」时打一次：这条以前每次调用都打，
-                            //   一旦上层反复重载（见 setSurfaceProbe 的注释），
-                            //   它就把日志刷成每秒几十条，反而掩盖了真正的问题。
+                            // 只在「真的换了世界」时打一次：这条以前每次调用都打，
+                            // 一旦上层反复重载（见 setSurfaceProbe 的注释），
+                            // 它就把日志刷成每秒几十条，反而掩盖了真正的问题。
                             if (!worldKey.equals(lastLoggedWorldKey)) {
                                 lastLoggedWorldKey = worldKey;
                                 Lupai.LOG.info("路网按世界匹配成功：{} -> {}", worldKey, json);
@@ -360,16 +360,16 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 路面高度探针（由服务端在载入前装上，见 {@code SignBlock}）。
-     * 装了之后每个路口的真实高度会用<b>沥青层</b>重算 —— 路网的 node.y 不是世界高度。
+      * 路面高度探针（由服务端在载入前装上，见 SignBlock）。
+      * 装了之后每个路口的真实高度会用沥青层重算 —— 路网的 node.y 不是世界高度。
      */
     private static JunctionFinder.SurfaceProbe surfaceProbe;
 
     /**
-     * 当前 {@code junctions} 是用哪一版逻辑算出来的。
-     * <p>
-     * ⚠ 这是「改了取数逻辑但牌面不变」的根治点之一：路网文件没动时指纹不变，
-     * 光靠指纹会把旧的路口数据一直当成有效的。逻辑版本一变必须重建。
+      * 当前 junctions 是用哪一版逻辑算出来的。
+      * <p>
+      * 这是「改了取数逻辑但牌面不变」的根治点之一：路网文件没动时指纹不变，
+      * 光靠指纹会把旧的路口数据一直当成有效的。逻辑版本一变必须重建。
      */
     private static int loadedBuildVer = -1;
 
@@ -377,18 +377,18 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     private static String lastLoggedWorldKey;
 
     /**
-     * 「渲染线程发现路网文件变了，但不允许就地重载」的挂起标记。
-     * <p>
-     * ⚠⚠ 为什么必须挂起：实测日志（03:23 起那份 latest.log）里，
-     * 改名保存 03:31:10.592 → 路网重载 03:31:57.180，而这整段
-     * {@code RoadNet.load(969 节点/1089 路段) + JunctionFinder.findAll(96 路口)} 是
-     * <b>在 Render thread 上同步跑完的</b>：「前方诊断」126 条 100% 落在 Render thread，
-     * 时间戳从 03:28:36.637 拖到 03:29:21.827（约 45 秒），期间渲染线程连每秒一次的
-     * fastmovelow 尖峰日志都出不来 —— 主线程被这一个循环占死，
-     * 玩家看到的就是「改完路名又卡住」。
-     * <p>
-     * 正确分工：渲染线程只负责「发现变了」，把重载挂起；
-     * 由服务端 ticker（{@code SignBlock} 里）在 Server thread 上真正执行。
+      * 「渲染线程发现路网文件变了，但不允许就地重载」的挂起标记。
+      * <p>
+      * 为什么必须挂起：实测日志（03:23 起那份 latest.log）里，
+      * 改名保存 03:31:10.592 → 路网重载 03:31:57.180，而这整段
+      * RoadNet.load(969 节点/1089 路段) + JunctionFinder.findAll(96 路口) 是
+      * 在 Render thread 上同步跑完的：「前方诊断」126 条 100% 落在 Render thread，
+      * 时间戳从 03:28:36.637 拖到 03:29:21.827（约 45 秒），期间渲染线程连每秒一次的
+      * fastmovelow 尖峰日志都出不来 —— 主线程被这一个循环占死，
+      * 玩家看到的就是「改完路名又卡住」。
+      * <p>
+      * 正确分工：渲染线程只负责「发现变了」，把重载挂起；
+      * 由服务端 ticker（SignBlock 里）在 Server thread 上真正执行。
      */
     private static final java.util.concurrent.atomic.AtomicBoolean PENDING_RELOAD =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -412,32 +412,32 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
 
     /** 装上路面探针；<b>只认第一次</b>（见注释），并且强制重载以重算路口高度 */
     public static synchronized void setSurfaceProbe(JunctionFinder.SurfaceProbe probe) {
-        // ⚠⚠ <b>只认第一次，之后一律忽略。</b>
-        //   单人游戏里客户端（SignDataProvider）和服务端（SignBlock）都会调到这里，
-        //   而两者的 Level 不是同一个对象。允许替换的话两边会互相顶掉，
-        //   每顶一次 loadedFp 就被清空 → 整个路网重载 → 卡顿，而且牌面会在
-        //   「客户端算的那份」和「服务端算的那份」之间来回跳。
-        //   先设置的那个固定下来（通常是服务端，它先算牌子内容）。
-        // ⚠ 允许「可用的新探针」顶掉「不可用的旧探针」：
-        //   只认第一次会导致先装上一个拿不到 Level 的空探针，之后永远装配不上。
-        //   但只要旧探针还能用就不换 —— 客户端和服务端互相顶掉会反复重载整个路网。
+        // 只认第一次，之后一律忽略。
+        // 单人游戏里客户端（SignDataProvider）和服务端（SignBlock）都会调到这里，
+        // 而两者的 Level 不是同一个对象。允许替换的话两边会互相顶掉，
+        // 每顶一次 loadedFp 就被清空 → 整个路网重载 → 卡顿，而且牌面会在
+        // 「客户端算的那份」和「服务端算的那份」之间来回跳。
+        // 先设置的那个固定下来（通常是服务端，它先算牌子内容）。
+        // 允许「可用的新探针」顶掉「不可用的旧探针」：
+        // 只认第一次会导致先装上一个拿不到 Level 的空探针，之后永远装配不上。
+        // 但只要旧探针还能用就不换 —— 客户端和服务端互相顶掉会反复重载整个路网。
         if (probe == null) return;
         // ★★★ 同一个实例【必须】直接返回，什么都不做。
-        //   ⚠⚠ 这是「每秒重载路网二三十次、游戏卡死」的真因：
-        //     SignBlock.fillContent 每次算牌面都会调 setSurfaceProbe(PROBE)，
-        //     而 SignDataProvider 那边也会调 setSurfaceProbe(CLIENT_PROBE)。
-        //     如果探针那一刻 usable() 恰好是 false（Level 还没拿到），
-        //     下面就会把 loadedFp 清空 —— 于是<b>每一次</b>调用都强制重建整个路网
-        //     （95 个路口 + 沥青探测），日志里「路网按世界匹配成功」刷了几百条，
-        //     帧时间直接飙到 1087 ms。
-        //     实例没变就说明「还是同一个探针」，重置缓存毫无意义。
+        // 这是「每秒重载路网二三十次、游戏卡死」的真因：
+        // SignBlock.fillContent 每次算牌面都会调 setSurfaceProbe(PROBE)，
+        // 而 SignDataProvider 那边也会调 setSurfaceProbe(CLIENT_PROBE)。
+        // 如果探针那一刻 usable() 恰好是 false（Level 还没拿到），
+        // 下面就会把 loadedFp 清空 —— 于是每一次调用都强制重建整个路网
+        // （95 个路口 + 沥青探测），日志里「路网按世界匹配成功」刷了几百条，
+        // 帧时间直接飙到 1087 ms。
+        // 实例没变就说明「还是同一个探针」，重置缓存毫无意义。
         if (probe == surfaceProbe) return;
         if (surfaceProbe != null && surfaceProbe.usable()) return;
-        // ⚠⚠ 新探针自己也不可用时，别顶替。
-        //   否则会出现「服务端探针 usable=false、客户端探针 usable=false」的时段里，
-        //   两边这次调我顶你、下次调你顶我 ⇒ 每一次 setSurfaceProbe 都把 loadedFp 清空
-        //   ⇒ 之后每一次 ensureLoaded 都真的重载整个路网（969 节点 / 96 路口 + 沥青探测）。
-        //   顶掉一个不可用的探针没有任何收益（都只会返回 NaN），所以直接不动。
+        // 新探针自己也不可用时，别顶替。
+        // 否则会出现「服务端探针 usable=false、客户端探针 usable=false」的时段里，
+        // 两边这次调我顶你、下次调你顶我 ⇒ 每一次 setSurfaceProbe 都把 loadedFp 清空
+        // ⇒ 之后每一次 ensureLoaded 都真的重载整个路网（969 节点 / 96 路口 + 沥青探测）。
+        // 顶掉一个不可用的探针没有任何收益（都只会返回 NaN），所以直接不动。
         if (!probe.usable()) return;
         surfaceProbe = probe;
         loadedFp = null;        // 强制下一次 ensureLoaded 重建 junctions
@@ -449,39 +449,39 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 取路口<b>当下</b>的真实路面高度。
-     * <p>
-     * ⚠⚠ <b>关键：路口高度必须「用的时候现探」，不能在路网加载时一次性算完。</b>
-     *   {@code findAll()} 是对<b>整张路网</b>（95 个路口）一次跑完的，那一刻服务端只有
-     *   玩家周围几十个 chunk 加载着 —— 绝大多数路口根本探不到沥青，只能退回路网的 y，
-     *   而那个 y 是 MTR 的路径层、毫无参考价值。
-     *   真正有意义的时机是「放牌子 / 算某一面牌」：那时牌子脚下的区块一定是加载的，
-     *   它邻近的路口也就探得到。
-     * <p>
-     * 探不到（区块仍未加载）时退回 {@code j.y}（路网值或加载时探到的值）。
+      * 取路口当下的真实路面高度。
+      * <p>
+      * 关键：路口高度必须「用的时候现探」，不能在路网加载时一次性算完。
+      * findAll() 是对整张路网（95 个路口）一次跑完的，那一刻服务端只有
+      * 玩家周围几十个 chunk 加载着 —— 绝大多数路口根本探不到沥青，只能退回路网的 y，
+      * 而那个 y 是 MTR 的路径层、毫无参考价值。
+      * 真正有意义的时机是「放牌子 / 算某一面牌」：那时牌子脚下的区块一定是加载的，
+      * 它邻近的路口也就探得到。
+      * <p>
+      * 探不到（区块仍未加载）时退回 j.y（路网值或加载时探到的值）。
      */
     /**
-     * 「路口坐标 → 实时路面高度」缓存。
-     * <p>
-     * 必须有：{@code bigAt} 会把 200 格内的候选路口全过一遍，若每个都现场探一次沥青
-     * （最坏 169 列 × 130 层）就是每块牌几十万次读方块。沥青层不会变，探到一次就够。
+      * 「路口坐标 → 实时路面高度」缓存。
+      * <p>
+      * 必须有：bigAt 会把 200 格内的候选路口全过一遍，若每个都现场探一次沥青
+      * （最坏 169 列 × 130 层）就是每块牌几十万次读方块。沥青层不会变，探到一次就够。
      */
     private static final java.util.concurrent.ConcurrentHashMap<Long, Double> LIVE_Y =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * 「这个路口刚才探过、但探不到」的负缓存：(路口坐标 → 记录时刻)。
-     * <p>
-     * ⚠⚠ 为什么必须有：{@link #liveJunctionY} 原来在 {@code groundY} 返回 NaN 时
-     * <b>只 return、不缓存</b>（注释说"下次区块可能已加载"）。问题是
-     * {@code bigAt} 会把附近<b>全部</b>候选路口都问一遍，而远处那些路口的区块通常根本没加载 ⇒
-     * 每次都 NaN ⇒ <b>每次都重探</b>（{@code lowestLevel} 是 6 格半径 = 13×13 列 × 128 层
-     * ≈ 2.1 万次读方块，乘以未加载的路口数）。
-     * 于是「算一块牌」的实际开销远大于 LIVE_Y 缓存设计时的预期 —— 缓存对"探得到"的路口有效，
-     * 对"探不到"的那批完全失效，而后者往往占多数。
-     * <p>
-     * 解法是给 NaN 也记一笔，短暂时间内不重探（3 秒）：既止住同一批算牌里的重复扫描，
-     * 又能在区块真正加载后几秒内自动恢复成"探得到"。
+      * 「这个路口刚才探过、但探不到」的负缓存：(路口坐标 → 记录时刻)。
+      * <p>
+      * 为什么必须有：{@link #liveJunctionY} 原来在 groundY 返回 NaN 时
+      * 只 return、不缓存（注释说"下次区块可能已加载"）。问题是
+      * bigAt 会把附近全部候选路口都问一遍，而远处那些路口的区块通常根本没加载 ⇒
+      * 每次都 NaN ⇒ 每次都重探（lowestLevel 是 6 格半径 = 13×13 列 × 128 层
+      * ≈ 2.1 万次读方块，乘以未加载的路口数）。
+      * 于是「算一块牌」的实际开销远大于 LIVE_Y 缓存设计时的预期 —— 缓存对"探得到"的路口有效，
+      * 对"探不到"的那批完全失效，而后者往往占多数。
+      * <p>
+      * 解法是给 NaN 也记一笔，短暂时间内不重探（3 秒）：既止住同一批算牌里的重复扫描，
+      * 又能在区块真正加载后几秒内自动恢复成"探得到"。
      */
     private static final java.util.concurrent.ConcurrentHashMap<Long, Long> LIVE_Y_MISS =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -515,8 +515,8 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 带「当前维度 id」的入口（供 howtogo-connect 共建模式的按维度内存路网路由用）。
-     * 旧的两参 / 三参入口原样保留（dimensionId = null）。
+      * 带「当前维度 id」的入口（供 howtogo-connect 共建模式的按维度内存路网路由用）。
+      * 旧的两参 / 三参入口原样保留（dimensionId = null）。
      */
     public static synchronized boolean ensureLoadedForDimension(List<Path> roots, String worldKey,
                                                                 String dimensionId) {
@@ -547,17 +547,17 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
             fp = fingerprint(f);
         }
         if (probe == null) probe = surfaceProbe;
-        // ⚠⚠ <b>BUILD_VER 必须参与缓存失效。</b>
-        //   以前短路只看「路网文件指纹」（= 文件大小 + 修改时间），于是：
-        //   bump 了 BUILD_VER、改了取数逻辑，可路网 json 一个字节没动 ⇒ 指纹相同 ⇒
-        //   <b>junctions 不会重建</b> ⇒ 重算出来的还是旧内容，只是被标上了新的 buildVer。
-        //   更糟的是客户端一看 buildVer 是最新的，就连「本地重算」这条退路也不走了。
-        //   所以这里加一道：逻辑版本变了，路口数据必须整个重建。
+        // BUILD_VER 必须参与缓存失效。
+        // 以前短路只看「路网文件指纹」（= 文件大小 + 修改时间），于是：
+        // bump 了 BUILD_VER、改了取数逻辑，可路网 json 一个字节没动 ⇒ 指纹相同 ⇒
+        // junctions 不会重建 ⇒ 重算出来的还是旧内容，只是被标上了新的 buildVer。
+        // 更糟的是客户端一看 buildVer 是最新的，就连「本地重算」这条退路也不走了。
+        // 所以这里加一道：逻辑版本变了，路口数据必须整个重建。
         if (fp.equals(loadedFp) && roadNet != null && probe == surfaceProbe
                 && loadedBuildVer == BUILD_VER) {
             return true;
         }
-        // ★★ 渲染线程<b>不许</b>在这里做重载。
+        // ★★ 渲染线程不许在这里做重载。
         //
         // 实测（03:23 起那份 latest.log）：改名保存 03:31:10.592 之后，
         // RoadNet.load(969 节点/1089 路段) + JunctionFinder.findAll(96 路口) 在 Render thread
@@ -578,19 +578,19 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
             JunctionFinder finder = new JunctionFinder(roadNet);
             if (probe != null) finder.setSurfaceProbe(probe);
             junctions = finder.findAll();
-            // ⚠⚠ 路口整套换掉了，实时高度缓存必须一起清空。
-            //   以前 LIVE_Y 只增不清，于是：换世界 / howtogo 重写路网导致 junctions 重建后，
-            //   同样的 (x,z) 还命中旧世界探到的 y —— 表现为牌面选层错乱（写到头顶高架那层的路名）。
-            //   性能上不用担心：清空只会让「下一块牌」把附近几个路口各重探一次，
-            //   而这次重建本身（RoadNet.load + 96 路口 findAll）已经是最重的操作，多探几次可忽略。
+            // 路口整套换掉了，实时高度缓存必须一起清空。
+            // 以前 LIVE_Y 只增不清，于是：换世界 / howtogo 重写路网导致 junctions 重建后，
+            // 同样的 (x,z) 还命中旧世界探到的 y —— 表现为牌面选层错乱（写到头顶高架那层的路名）。
+            // 性能上不用担心：清空只会让「下一块牌」把附近几个路口各重探一次，
+            // 而这次重建本身（RoadNet.load + 96 路口 findAll）已经是最重的操作，多探几次可忽略。
             LIVE_Y.clear();
             LIVE_Y_MISS.clear();
-            // ⚠ 沥青探测缓存<b>不无条件清</b>：只有换了世界才该清（坐标语义变了）。
-            //   改名导致的这次重载若也清掉，findAll() 又要把 96 个路口从头探一遍 ——
-            //   那正是「改完路名卡 45 秒」的来源。noteWorld() 内部按 worldKey 判断。
+            // 沥青探测缓存不无条件清：只有换了世界才该清（坐标语义变了）。
+            // 改名导致的这次重载若也清掉，findAll() 又要把 96 个路口从头探一遍 ——
+            // 那正是「改完路名卡 45 秒」的来源。noteWorld() 内部按 worldKey 判断。
             AsphaltProbe.noteWorld(worldKey);
             // ★ 路网内容变了（HowToGo 改名/加路）→ 版本 +1，让所有牌面失效重算。
-        //   放在这里（而不是 setSurfaceProbe）是因为只有「真的换了数据」才该全量重算。
+        // 放在这里（而不是 setSurfaceProbe）是因为只有「真的换了数据」才该全量重算。
         dataRev++;
         loadedFp = fp;
             loadedFile = f;
@@ -607,8 +607,8 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
                     recomputed, junctions.size(),
                     probe == null ? "未装" : "已装");
             // ★ 可观测性：这次重载为止，目录遍历被缓存拦掉了多少次。
-            //   没有这一行的话，「findDataFile 还在被反复调用」这件事在日志里是完全不可见的
-            //   （匹配日志已经限流），只能靠玩家说"还是卡"来猜。
+            // 没有这一行的话，「findDataFile 还在被反复调用」这件事在日志里是完全不可见的
+            // （匹配日志已经限流），只能靠玩家说"还是卡"来猜。
             Lupai.LOG.info("[lupai] 目录遍历缓存：命中 {} 次 / 未命中 {} 次（命中 = 省掉一趟 Files.walk）",
                     FILE_CACHE_HITS.get(), FILE_CACHE_MISS.get());
             return true;
@@ -630,7 +630,7 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         }
     }
 
-    // ------------------------------------------------------------ 内容推算
+    // 内容推算
 
     /** 小牌内容 */
     public static final class Small {
@@ -648,17 +648,17 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 灯杆路名牌（挂在红绿灯横杆上那块）的路名。
-     * <p>
-     * ⚠⚠ <b>语义和小路牌（{@link #smallAt}）正好相反。</b>
-     * 小路牌是<b>侧立</b>在路边的：牌面朝南北 ⇒ 它服务的是沿东西向开的车 ⇒ 取东西向那条路。
-     * 而灯杆上的路名牌是<b>顺着道路走向</b>挂的：牌面朝哪个方向，就显示那个方向的本路名。
-     * <pre>
-     *   小路牌 : 朝南北(0/2) → 取东西向(axis=2)   朝东西(1/3) → 取南北向(axis=1)
-     *   灯杆牌 : 朝南北(0/2) → 取南北向(axis=1)   朝东西(1/3) → 取东西向(axis=2)   ← 相反
-     * </pre>
-     * ⚠ 以前这里直接调 {@code smallAt}，于是灯杆牌写的是「和挂的方向垂直」那条路 ——
-     * 明明挂在南北向路的上方，牌上却是东西向那条路的名字。
+      * 灯杆路名牌（挂在红绿灯横杆上那块）的路名。
+      * <p>
+      * 语义和小路牌（{@link #smallAt}）正好相反。
+      * 小路牌是侧立在路边的：牌面朝南北 ⇒ 它服务的是沿东西向开的车 ⇒ 取东西向那条路。
+      * 而灯杆上的路名牌是顺着道路走向挂的：牌面朝哪个方向，就显示那个方向的本路名。
+      * <pre>
+      * 小路牌 : 朝南北(0/2) → 取东西向(axis=2)   朝东西(1/3) → 取南北向(axis=1)
+      * 灯杆牌 : 朝南北(0/2) → 取南北向(axis=1)   朝东西(1/3) → 取东西向(axis=2)   ← 相反
+      * </pre>
+      * 以前这里直接调 smallAt，于是灯杆牌写的是「和挂的方向垂直」那条路 ——
+      * 明明挂在南北向路的上方，牌上却是东西向那条路的名字。
      */
     public static Small roadNameAt(double x, double z, int facing) {
         Small s = new Small();
@@ -676,16 +676,24 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         return s;
     }
 
+    /** 天气屏用：不限道路走向，取水平 60 格内最近的有名路段；没有路名或路网未就绪返回空串。 */
+    public static String nearestRoadName(double x, double z) {
+        RoadNet net = roadNet;
+        if (net == null) return "";
+        RoadNet.Seg seg = net.nearestNamedSeg(x, z, 60, net);
+        return seg == null || seg.name == null ? "" : seg.name.trim();
+    }
+
     public static Small smallAt(double x, double z, int facing) {
         Small s = new Small();
         if (roadNet == null) return s;
-        // ⚠⚠ 小牌是<b>侧立</b>在路边的：牌面朝哪边，说明它服务的车流是<b>垂直</b>于那个方向跑的。
-        //    牌面朝南/北（facing 0/2）→ 立在<b>东西向</b>道路旁、给沿东西向开的车看 →
-        //        牌面左右是东西、该取<b>东西向</b>那条路（axis=2）
-        //    牌面朝东/西（facing 1/3）→ 立在<b>南北向</b>道路旁 →
-        //        牌面左右是南北、该取<b>南北向</b>那条路（axis=1）
-        //    ⚠ 这里以前写反了（朝南北却取南北向），于是牌面左右印着东西、
-        //      写的却是南北向那条路的名字 —— 就是「方向反了」的直接来源。
+        // 小牌是侧立在路边的：牌面朝哪边，说明它服务的车流是垂直于那个方向跑的。
+        // 牌面朝南/北（facing 0/2）→ 立在东西向道路旁、给沿东西向开的车看 →
+        // 牌面左右是东西、该取东西向那条路（axis=2）
+        // 牌面朝东/西（facing 1/3）→ 立在南北向道路旁 →
+        // 牌面左右是南北、该取南北向那条路（axis=1）
+        // 这里以前写反了（朝南北却取南北向），于是牌面左右印着东西、
+        // 写的却是南北向那条路的名字 —— 就是「方向反了」的直接来源。
         int wantAxis = (facing == 0 || facing == 2) ? 2 : 1;
         RoadNet.Seg seg = roadNet.nearestNamedSeg(x, z, 60, roadNet, wantAxis);
         // 该走向上没有有名路段 → 退回「不限走向」，总比空牌好
@@ -760,12 +768,12 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 找灯杆该认的那个路口，返回 {@code {x, z}}；找不到返回 null。
-     * <p>
-     * 用的就是大牌那套判据（{@link #bigAt} 同一个循环），所以<b>路牌和红绿灯认的是同一个路口</b>——
-     * 不会再出现「牌子指着这个路口、灯却按另一个路口的相位变色」。
-     * 区别只有一点：这里不要求路口有该朝向的牌面（灯杆可能在没有大牌的路口），
-     * 所以只要路口在前进方向上、且距离够近就认。
+      * 找灯杆该认的那个路口，返回 {x, z}；找不到返回 null。
+      * <p>
+      * 用的就是大牌那套判据（{@link #bigAt} 同一个循环），所以路牌和红绿灯认的是同一个路口——
+      * 不会再出现「牌子指着这个路口、灯却按另一个路口的相位变色」。
+      * 区别只有一点：这里不要求路口有该朝向的牌面（灯杆可能在没有大牌的路口），
+      * 所以只要路口在前进方向上、且距离够近就认。
      */
     public static double[] nearestJunction(double x, double z, int facing) {
         return nearestJunction(x, z, facing, Double.NaN);
@@ -781,8 +789,8 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 诊断用：列出离 (x,z) 最近的几个路口，<b>不筛层</b>，带上「路网原始 y → 实际用的 y」。
-     * 这样 {@code /lupai diag} 能直接看出沥青重算有没有生效。
+      * 诊断用：列出离 (x,z) 最近的几个路口，不筛层，带上「路网原始 y → 实际用的 y」。
+      * 这样 /lupai diag 能直接看出沥青重算有没有生效。
      */
     public static List<JunctionFinder.Junction> nearestFew(double x, double z, int count) {
         if (junctions == null) return List.of();
@@ -817,15 +825,15 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 判定「路口与牌子同层」的高度容差（格）。
-     * <p>
-     * 牌子方块的 y 和路网记录的路面 y 天然差几格（牌挂在杆上），实测地面牌 y=72、
-     * 地面路口 y=82，差 10；而高架路口 y=137，差 65。取 25 能稳稳分开两者。
-     * <p>
-     * ⚠ 不按高度筛会出大问题：实测牌子 (149,-653) 地面 y=72，
-     * 平面距离最近的是 <b>y=137 的高架路口 node236（44 格）</b>，
-     * 真正该用的地面路口 node283（51 格）反而更远 ——
-     * 结果整块牌取的全是高架那一层的路（前方空、左右是幸福巷/中心街）。
+      * 判定「路口与牌子同层」的高度容差（格）。
+      * <p>
+      * 牌子方块的 y 和路网记录的路面 y 天然差几格（牌挂在杆上），实测地面牌 y=72、
+      * 地面路口 y=82，差 10；而高架路口 y=137，差 65。取 25 能稳稳分开两者。
+      * <p>
+      * 不按高度筛会出大问题：实测牌子 (149,-653) 地面 y=72，
+      * 平面距离最近的是 y=137 的高架路口 node236（44 格），
+      * 真正该用的地面路口 node283（51 格）反而更远 ——
+      * 结果整块牌取的全是高架那一层的路（前方空、左右是幸福巷/中心街）。
      */
     private static final double SIGN_LEVEL_TOL = 25.0;
 
@@ -839,12 +847,12 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         if (junctions == null || junctions.isEmpty()) return null;
         String want = DIR_CN[Math.floorMod(facing, 4)];
         double[] dir = facingDir(facing);
-        // ① 优先取<b>100 格内、在牌面前方</b>、并且有对应朝向牌面的最近路口 ——
-        //    路口 100 格内必须有数据，这是硬要求；之前是先取全局最近的路口、
-        //    再退而求其次用别的朝向，会出现「站在 A 路口却写出 B 路口的路名」。
-        // ⚠ 必须判方向：只按直线距离取「最近」，牌子朝西时会把东边（背后）那个路口的数据
-        //   印上去 —— 表现就是「明明还没到路口，却显示了下一个路口的名字」，
-        //   而且距离只有十几米。
+        // ① 优先取100 格内、在牌面前方、并且有对应朝向牌面的最近路口 ——
+        // 路口 100 格内必须有数据，这是硬要求；之前是先取全局最近的路口、
+        // 再退而求其次用别的朝向，会出现「站在 A 路口却写出 B 路口的路名」。
+        // 必须判方向：只按直线距离取「最近」，牌子朝西时会把东边（背后）那个路口的数据
+        // 印上去 —— 表现就是「明明还没到路口，却显示了下一个路口的名字」，
+        // 而且距离只有十几米。
         JunctionFinder.Junction best = null;
         JunctionFinder.Panel bestPanel = null;
         double bestD = Double.MAX_VALUE;
@@ -854,14 +862,14 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
             double dz = j.z - z;
             double d = Math.hypot(dx, dz);
             if (d > 100) continue;
-            // ⚠ 只认同层路口：地面牌不能取高架路口的数据（见 SIGN_LEVEL_TOL 注释）
+            // 只认同层路口：地面牌不能取高架路口的数据（见 SIGN_LEVEL_TOL 注释）
             if (!Double.isNaN(signY) && Math.abs(liveJunctionY(j) - signY) > SIGN_LEVEL_TOL) continue;
             if (!inFront(dx, dz, d, dir)) continue;
             for (JunctionFinder.Panel p : j.panels) {
                 if (!want.equals(p.heading)) continue;
-                // ⚠ 不能只挑最近的路口：主辅路并行/立交时，最近那个路口的路名大半是「××辅路」
-                //   和一堆无名段，panel 拼不出菱形和前方；隔两格的才是真正的主路口。
-                //   所以「已经有有内容的候选」时，不让「更近但没内容」的顶掉它。
+                // 不能只挑最近的路口：主辅路并行/立交时，最近那个路口的路名大半是「××辅路」
+                // 和一堆无名段，panel 拼不出菱形和前方；隔两格的才是真正的主路口。
+                // 所以「已经有有内容的候选」时，不让「更近但没内容」的顶掉它。
                 boolean hasData = (p.cross != null && !p.cross.isEmpty())
                         || (p.ahead != null && !p.ahead.isEmpty());
                 if (bestPanel != null) {
@@ -879,11 +887,11 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         if (bestPanel != null) return withDist(bestPanel, (int) Math.round(bestD));
 
         // ② 100 格内前方没有该朝向的牌面 → 放宽到 200 格，同样只认前方
-        // ⚠⚠ <b>这里也必须筛层。</b>以前只判了距离和方向，一个 {@code j.y} 判断都没有：
-        //   于是 ① 段因为「层不符」筛空之后，② 段会把「200 格内前方最近的路口」无条件返回 ——
-        //   而那恰好就是改动之前的那个答案。结果就是「改了取数逻辑，牌面一字未变」，
-        //   而且不留任何痕迹，从外部完全看不出是「生效了但被这里覆盖」还是「压根没生效」。
-        //   宁可返回 null（客户端画空模板），也不要静默给出错层的数据。
+        // 这里也必须筛层。以前只判了距离和方向，一个 j.y 判断都没有：
+        // 于是 ① 段因为「层不符」筛空之后，② 段会把「200 格内前方最近的路口」无条件返回 ——
+        // 而那恰好就是改动之前的那个答案。结果就是「改了取数逻辑，牌面一字未变」，
+        // 而且不留任何痕迹，从外部完全看不出是「生效了但被这里覆盖」还是「压根没生效」。
+        // 宁可返回 null（客户端画空模板），也不要静默给出错层的数据。
         bestD = Double.MAX_VALUE;
         int skippedByLevel = 0;
         JunctionFinder.Panel best2 = null;
@@ -897,10 +905,10 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
                 continue;
             }
             if (!inFront(dx, dz, d, dir)) continue;
-            // ⚠⚠ <b>必须真有这个朝向的面板，不能靠 panels.get(0) 兜底。</b>
-            //   实测 (886,-610) 地面路口只有「东/南/北」三个面板（往西那条腿属于高架层），
-            //   于是朝西的牌子匹配不到「西」，最后退到 panels.get(0) = 东向面板 ——
-            //   东西两块牌内容一模一样，就是这么来的。
+            // 必须真有这个朝向的面板，不能靠 panels.get(0) 兜底。
+            // 实测 (886,-610) 地面路口只有「东/南/北」三个面板（往西那条腿属于高架层），
+            // 于是朝西的牌子匹配不到「西」，最后退到 panels.get(0) = 东向面板 ——
+            // 东西两块牌内容一模一样，就是这么来的。
             JunctionFinder.Panel hit = null;
             for (JunctionFinder.Panel p : j.panels) {
                 if (want.equals(p.heading)) {
@@ -915,9 +923,9 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
         }
         if (best2 != null) return withDist(best2, (int) Math.round(bestD));
 
-        // ③ 最后兜底：<b>不限层</b>，但仍然要求「有该朝向的面板」。
-        //   宁可返回 null（客户端画空模板），也不要拿别的朝向凑数 ——
-        //   那会让东/西两块牌的版面完全一样，比空着更难排查。
+        // ③ 最后兜底：不限层，但仍然要求「有该朝向的面板」。
+        // 宁可返回 null（客户端画空模板），也不要拿别的朝向凑数 ——
+        // 那会让东/西两块牌的版面完全一样，比空着更难排查。
         bestD = Double.MAX_VALUE;
         JunctionFinder.Panel best3 = null;
         for (JunctionFinder.Junction j : junctions) {
@@ -952,13 +960,13 @@ public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外�
     }
 
     /**
-     * 路口是否在牌面的前进方向上。
-     * <p>
-     * 允许约 ±57°（dot &gt; 0.55）：路口多半在斜前方，卡太死会什么都找不到；
-     * 但必须排除背后 —— 背后那个路口的名字一旦印到牌上，就是「还没到路口却写着下个路口」。
-     * <p>
-     * 距离极近（&lt; 1 格，牌子就压在路口节点上）时方向算不出来，按"在前方"处理，
-     * 否则这种位置的牌子会一块都出不来。
+      * 路口是否在牌面的前进方向上。
+      * <p>
+      * 允许约 ±57°（dot &gt; 0.55）：路口多半在斜前方，卡太死会什么都找不到；
+      * 但必须排除背后 —— 背后那个路口的名字一旦印到牌上，就是「还没到路口却写着下个路口」。
+      * <p>
+      * 距离极近（&lt; 1 格，牌子就压在路口节点上）时方向算不出来，按"在前方"处理，
+      * 否则这种位置的牌子会一块都出不来。
      */
     private static boolean inFront(double dx, double dz, double d, double[] dir) {
         if (d < 1.0) return true;

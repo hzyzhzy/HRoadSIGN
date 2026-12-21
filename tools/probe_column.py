@@ -160,7 +160,7 @@ def block_at(x, y, z):
     return pal[pi].get("Name", "?") if pi < len(pal) else "?"
 
 
-ASPHALT_NS = ("yuushya:", "vettura:", "createdieselgenerators:")
+ASPHALT_NS = ("yuushya:", "createdieselgenerators:")
 
 
 def is_asphalt(name):

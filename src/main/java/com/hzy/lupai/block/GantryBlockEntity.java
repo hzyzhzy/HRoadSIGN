@@ -15,7 +15,7 @@ import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 龙门架方块实体：臂长 + 每个槽位独立配置（空 / 违法抓拍牌 / 可编辑图片海报牌 / 带出口编号海报牌 + 尺寸）。
+  * 龙门架方块实体：臂长 + 每个槽位独立配置（空 / 违法抓拍牌 / 可编辑图片海报牌 / 带出口编号海报牌 + 尺寸）。
  */
 public class GantryBlockEntity extends BlockEntity {
 

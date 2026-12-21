@@ -7,28 +7,28 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * howtogo / howtogo-connect（问道互联）内存路网桥 —— 只读、纯反射、可选。
- * <p>
- * 背景：howtogo 在「共建模式」下不再把路网写回 {@code config/howtogo/.../minecraft_overworld.json}，
- * 而是由 howtogo-connect 做服务器权威同步：
- * <ul>
- *   <li><b>服务端</b>：{@code io.github.moshushimjs.htgconnect.server.ServerRoads.LIVE}
- *       （按维度 id 存 {@code bili.dongsz.howtogo.road.RoadNetwork}）</li>
- *   <li><b>客户端</b>：{@code bili.dongsz.howtogo.client.RoadStore.get()}
- *       （htg 的 {@code ClientCoBuild.onDelta} 直接把服务器增量写进这份内存路网）</li>
- * </ul>
- * 所以 lupai 只读文件永远看不到共建后的新数据；这里把内存路网转换成 lupai 内部用的
- * {@link RoadNet}（与 {@code RoadNet.parse(json)} 完全同一组字段：节点 id/x/y/z、
- * 路段 id/from/to/name/oneWay/y），再交给 {@code SignContent} 走原来的
- * JunctionFinder / PENDING_RELOAD / dataRev 重算链路。
- * <p>
- * <b>兼容性</b>：howtogo 与 howtogo-connect 都不是编译期依赖，类缺失 / 字段缺失 / 调用异常
- * 一律返回 null，由 {@code SignContent} 回退到原来的文件数据源。
- * <p>
- * <b>变更检测</b>：{@code RoadNetwork.revision()} 在 htg 的客户端增量路径（ClientCoBuild.onDelta）
- * 里<b>不会</b>被递增（它只调 RoadStore.markDirty），所以不能只靠 revision；
- * 这里每次对节点/路段实际用到的字段算一个与顺序无关的内容哈希（FNV-1a，按元素求和），
- * 作为「指纹」的一部分。内容不变时返回缓存的同一个 Snapshot（不重复构造 RoadNet）。
+  * howtogo / howtogo-connect（问道互联）内存路网桥 —— 只读、纯反射、可选。
+  * <p>
+  * 背景：howtogo 在「共建模式」下不再把路网写回 config/howtogo/.../minecraft_overworld.json，
+  * 而是由 howtogo-connect 做服务器权威同步：
+  * <ul>
+  * <li>服务端：io.github.moshushimjs.htgconnect.server.ServerRoads.LIVE
+  * （按维度 id 存 bili.dongsz.howtogo.road.RoadNetwork）</li>
+  * <li>客户端：bili.dongsz.howtogo.client.RoadStore.get()
+  * （htg 的 ClientCoBuild.onDelta 直接把服务器增量写进这份内存路网）</li>
+  * </ul>
+  * 所以 lupai 只读文件永远看不到共建后的新数据；这里把内存路网转换成 lupai 内部用的
+  * {@link RoadNet}（与 RoadNet.parse(json) 完全同一组字段：节点 id/x/y/z、
+  * 路段 id/from/to/name/oneWay/y），再交给 SignContent 走原来的
+  * JunctionFinder / PENDING_RELOAD / dataRev 重算链路。
+  * <p>
+  * 兼容性：howtogo 与 howtogo-connect 都不是编译期依赖，类缺失 / 字段缺失 / 调用异常
+  * 一律返回 null，由 SignContent 回退到原来的文件数据源。
+  * <p>
+  * 变更检测：RoadNetwork.revision() 在 htg 的客户端增量路径（ClientCoBuild.onDelta）
+  * 里不会被递增（它只调 RoadStore.markDirty），所以不能只靠 revision；
+  * 这里每次对节点/路段实际用到的字段算一个与顺序无关的内容哈希（FNV-1a，按元素求和），
+  * 作为「指纹」的一部分。内容不变时返回缓存的同一个 Snapshot（不重复构造 RoadNet）。
  */
 public final class HowtogoBridge {
 
@@ -50,7 +50,7 @@ public final class HowtogoBridge {
 
     private static volatile Snapshot cached;
 
-    // ---- 反射句柄（只初始化一次；失败保持不可用，之后不再反复 Class.forName）----
+    // 反射句柄（只初始化一次；失败保持不可用，之后不再反复 Class.forName）
     private static volatile boolean srvProbed, srvOk;
     private static volatile Field fLive;
     private static volatile boolean storeProbed, storeOk;
@@ -60,9 +60,9 @@ public final class HowtogoBridge {
     private static volatile Method mSegId, mSegFrom, mSegTo, mSegName, mSegOneWay, mSegY;
 
     /**
-     * 取当前内存路网快照；不可用（未装 / 未进入共建 / 还没加载）返回 null。
-     *
-     * @param dimensionId 当前维度 id，如 {@code minecraft:overworld}；可为 null（尽量按 overworld / 唯一条目兜底）
+      * 取当前内存路网快照；不可用（未装 / 未进入共建 / 还没加载）返回 null。
+      *
+      * @param dimensionId 当前维度 id，如 minecraft:overworld；可为 null（尽量按 overworld / 唯一条目兜底）
      */
     public static synchronized Snapshot snapshot(String dimensionId) {
         try {
@@ -91,7 +91,7 @@ public final class HowtogoBridge {
         cached = null;
     }
 
-    // ------------------------------------------------------------------ 服务端
+    // 服务端
 
     private static Snapshot fromServer(String dimensionId) throws Exception {
         if (!srvProbed) {
@@ -125,8 +125,8 @@ public final class HowtogoBridge {
     }
 
     /**
-     * LIVE 的 key 是维度 id（实测形如 {@code minecraft:overworld}）；也兼容 htg 的
-     * {@code Dimensions.fileStem} 形式（{@code minecraft_overworld}）与裸路径（{@code overworld}）。
+      * LIVE 的 key 是维度 id（实测形如 minecraft:overworld）；也兼容 htg 的
+      * Dimensions.fileStem 形式（minecraft_overworld）与裸路径（overworld）。
      */
     static Object pickDimensionKey(Map<?, ?> live, String dimensionId) {
         if (dimensionId != null && !dimensionId.isBlank()) {
@@ -147,7 +147,7 @@ public final class HowtogoBridge {
         return null;
     }
 
-    // ------------------------------------------------------------------ 客户端
+    // 客户端
 
     private static Snapshot fromClientStore(String dimensionId) throws Exception {
         if (!storeProbed) {
@@ -174,7 +174,7 @@ public final class HowtogoBridge {
         return snapshotOf(net, "howtogo RoadStore.get()", "howtogo-store", dimensionId);
     }
 
-    // ------------------------------------------------------------------ 转换 + 内容指纹
+    // 转换 + 内容指纹
 
     private static void ensureItemMethods(Object node, Object seg) throws Exception {
         if (mNodeId == null && node != null) {

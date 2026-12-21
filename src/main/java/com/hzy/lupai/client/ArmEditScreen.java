@@ -13,16 +13,16 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 横杆编辑界面。
- * <p>
- * 不另画一套 3D 预览 —— 直接把玩家镜头搬到信号杆正前方偏上（FOV 50），
- * 看到的就是世界里真实那根横杆：改一格，画面里立刻长一格。
- * <p>
- * 每次增减横杆，镜头都按新长度重新取景（整根横杆刚好塞满画面），
- * 镜头移动统一走 {@link CameraRig} 的非线性缓动，进出界面也一样，不会瞬移。
- * <p>
- * 客户端先本地改一次长度好让画面立刻响应，同时发
- * {@link ArmNet.SetArmLength} 给服务端；回包会覆盖成同样的值，最终以服务端为准。
+  * 横杆编辑界面。
+  * <p>
+  * 不另画一套 3D 预览 —— 直接把玩家镜头搬到信号杆正前方偏上（FOV 50），
+  * 看到的就是世界里真实那根横杆：改一格，画面里立刻长一格。
+  * <p>
+  * 每次增减横杆，镜头都按新长度重新取景（整根横杆刚好塞满画面），
+  * 镜头移动统一走 {@link CameraRig} 的非线性缓动，进出界面也一样，不会瞬移。
+  * <p>
+  * 客户端先本地改一次长度好让画面立刻响应，同时发
+  * {@link ArmNet.SetArmLength} 给服务端；回包会覆盖成同样的值，最终以服务端为准。
  */
 public class ArmEditScreen extends Screen {
 
@@ -41,37 +41,37 @@ public class ArmEditScreen extends Screen {
     /** 灯箱横放（本地状态，退出界面时随 SaveAll 一起提交） */
     private boolean horizontal = false;
     /**
-     * 按钮排是否倒序。
-     * <p>
-     * 关键：{@code slotButtons} 是按<b>屏幕位置</b>存的，而「第几格」是逻辑索引。
-     * 倒序时两者差一个镜像（位置 p ↔ 索引 n-1-p），改状态时必须换算，
-     * 否则点了左边、变的是右边那个按钮 —— 之前就是漏了这一步。
+      * 按钮排是否倒序。
+      * <p>
+      * 关键：slotButtons 是按屏幕位置存的，而「第几格」是逻辑索引。
+      * 倒序时两者差一个镜像（位置 p ↔ 索引 n-1-p），改状态时必须换算，
+      * 否则点了左边、变的是右边那个按钮 —— 之前就是漏了这一步。
      */
     private boolean slotReverse = false;
 
     /**
-     * 鼠标当前悬停在第几格（逻辑索引，-1 = 没悬停）。
-     * <p>
-     * ⚠ 只在<b>值发生变化</b>时才调 {@link CameraRig#retarget}。
-     * 每帧都调的话 {@code retarget} 会把起点重置成「当前位置」，
-     * 缓动永远走不出第一帧，镜头会卡在原地抖动。
+      * 鼠标当前悬停在第几格（逻辑索引，-1 = 没悬停）。
+      * <p>
+      * 只在值发生变化时才调 {@link CameraRig#retarget}。
+      * 每帧都调的话 retarget 会把起点重置成「当前位置」，
+      * 缓动永远走不出第一帧，镜头会卡在原地抖动。
      */
     private int hoveredSlot = -1;
 
     /**
-     * 下拉里列出的所有可选部件。
-     * <p>
-     * 以后加新部件（其他标志牌、监控、倒计时…）只要往这个数组里加一项，
-     * 再把名字和图标补进 {@link #kindName} / {@link #kindIcon} 即可，交互不用再动。
+      * 下拉里列出的所有可选部件。
+      * <p>
+      * 以后加新部件（其他标志牌、监控、倒计时…）只要往这个数组里加一项，
+      * 再把名字和图标补进 {@link #kindName} / {@link #kindIcon} 即可，交互不用再动。
      */
     /**
-     * 只在下拉里存在的「虚拟」选项：路名牌 + 立刻进手动编辑。
-     * <p>
-     * 不写进方块实体 —— {@link #applyKind} 会把它转成 {@code SLOT_ROADNAME} 再存。
-     * 这样选「自动」时不会弹界面，只有明确要手填才弹。
-     * <p>
-     * ⚠ 必须声明在 {@link #KINDS} <b>之前</b>：数组是 static final，引用后面声明的
-     * 常量会被判成「非法前向引用」。
+      * 只在下拉里存在的「虚拟」选项：路名牌 + 立刻进手动编辑。
+      * <p>
+      * 不写进方块实体 —— {@link #applyKind} 会把它转成 SLOT_ROADNAME 再存。
+      * 这样选「自动」时不会弹界面，只有明确要手填才弹。
+      * <p>
+      * 必须声明在 {@link #KINDS} 之前：数组是 static final，引用后面声明的
+      * 常量会被判成「非法前向引用」。
      */
     private static final int ROADNAME_MANUAL = 900;
 
@@ -95,20 +95,20 @@ public class ArmEditScreen extends Screen {
     private int menuTop;
 
     /**
-     * 聚焦时的竖直 FOV —— 30° 长焦，比全景的 {@link CameraRig#PREVIEW_FOV}（80°）窄得多。
-     * <p>
-     * 聚焦 = 镜头拉远 + 视野收窄：那一格被长焦压到主体后面，背景贴平。
-     * 这和 dolly zoom（推近+广角、主体不变背景撑开）方向相反，别用那套公式反算距离。
+      * 聚焦时的竖直 FOV —— 30° 长焦，比全景的 {@link CameraRig#PREVIEW_FOV}（80°）窄得多。
+      * <p>
+      * 聚焦 = 镜头拉远 + 视野收窄：那一格被长焦压到主体后面，背景贴平。
+      * 这和 dolly zoom（推近+广角、主体不变背景撑开）方向相反，别用那套公式反算距离。
      */
     private static final float DOLLY_FOV = 22f;
     /**
-     * 聚焦时竖直方向要覆盖的世界高度（格），由灯箱<b>真实尺寸</b>推算。
-     * <p>
-     * {@code TrafficLightRenderer} 里灯箱竖直范围是 {@code ARM_Y ± LAMP_HEIGHT × LAMP_SCALE / 2}，
-     * 也就是整体高 {@code 0.98 × 2.3 ≈ 2.25} 格、以横杆轴心为中心。
-     * 乘 1.7 是上下留余量（上方横杆、下方一点车道），灯箱约占屏幕高度的 59%。
-     * <p>
-     * ⚠ 之前写死 2.6 格，只比灯箱本身（2.25 格）大一点点 —— 灯箱占屏 87%，上下全被切掉。
+      * 聚焦时竖直方向要覆盖的世界高度（格），由灯箱真实尺寸推算。
+      * <p>
+      * TrafficLightRenderer 里灯箱竖直范围是 ARM_Y ± LAMP_HEIGHT × LAMP_SCALE / 2，
+      * 也就是整体高 0.98 × 2.3 ≈ 2.25 格、以横杆轴心为中心。
+      * 乘 1.7 是上下留余量（上方横杆、下方一点车道），灯箱约占屏幕高度的 59%。
+      * <p>
+      * 之前写死 2.6 格，只比灯箱本身（2.25 格）大一点点 —— 灯箱占屏 87%，上下全被切掉。
      */
     private static double viewHeight() {
         return TrafficLightBlockEntity.LAMP_HEIGHT * TrafficLightBlockEntity.LAMP_SCALE * 1.7;
@@ -117,10 +117,10 @@ public class ArmEditScreen extends Screen {
     public ArmEditScreen(BlockPos pos) {
         super(Component.literal("横杆编辑"));
         this.pos = pos;
-        // ⚠ 这里**不能**读方块实体：Screen 的 minecraft 字段要等 setScreen 才赋值，
-        //   构造阶段 be() 永远返回 null → 长度会退回默认 3，
-        //   再退出时又把 3 写回服务端（日志里长度从 7 掉回 3 就是这么来的）。
-        //   真正读取放在 init() 里。
+        // 这里不能读方块实体：Screen 的 minecraft 字段要等 setScreen 才赋值，
+        // 构造阶段 be() 永远返回 null → 长度会退回默认 3，
+        // 再退出时又把 3 写回服务端（日志里长度从 7 掉回 3 就是这么来的）。
+        // 真正读取放在 init() 里。
         this.length = TrafficLightBlockEntity.DEFAULT_ARM;
     }
 
@@ -196,10 +196,10 @@ public class ArmEditScreen extends Screen {
     }
 
     /**
-     * 按格数重建那一排按钮：第 i 格放什么，点一下循环切换。
-     * <p>
-     * 循环顺序：空 → 全部三灯 → 左转 → 直行 → 右转 → 空。
-     * 改长度之后格数变了也要重来一遍。
+      * 按格数重建那一排按钮：第 i 格放什么，点一下循环切换。
+      * <p>
+      * 循环顺序：空 → 全部三灯 → 左转 → 直行 → 右转 → 空。
+      * 改长度之后格数变了也要重来一遍。
      */
     private void rebuildSlotButtons() {
         // 按钮重建后下拉的位置就失效了，直接关掉；悬停也要重新判定（-2 哨兵）
@@ -257,11 +257,11 @@ public class ArmEditScreen extends Screen {
     }
 
     /**
-     * 把镜头对直第 {@code slot} 格：相机站在横杆法向、玩家这一侧，
-     * 视线穿过横杆轴心打到这一格的中心 —— 屏幕上这一格正好居中。
-     * <p>
-     * 不动 {@code targetEye/targetYaw/targetPitch}：那三个是「整根横杆」的整体取景，
-     * 退出时要写进方块的 previewCam，被单格机位污染了下次进界面就会取景偏掉。
+      * 把镜头对直第 slot 格：相机站在横杆法向、玩家这一侧，
+      * 视线穿过横杆轴心打到这一格的中心 —— 屏幕上这一格正好居中。
+      * <p>
+      * 不动 targetEye/targetYaw/targetPitch：那三个是「整根横杆」的整体取景，
+      * 退出时要写进方块的 previewCam，被单格机位污染了下次进界面就会取景偏掉。
      */
     private void focusSlot(int slot) {
         TrafficLightBlockEntity tbe = be();
@@ -283,11 +283,11 @@ public class ArmEditScreen extends Screen {
             nz = -nz;
         }
 
-        // ---- 拉远 + 收窄视野（长焦特写）----
+        // 拉远 + 收窄视野（长焦特写）
         // 距离由「竖直方向要覆盖 viewHeight() 格」反算：
-        //     视野高 = 2 × dolly × tan(FOV/2) = viewHeight()
+        // 视野高 = 2 × dolly × tan(FOV/2) = viewHeight()
         // 所以收窄 FOV 的同时距离会自动退开，不会再出现「FOV 收窄了但镜头没退、灯箱糊满屏」。
-        // ⚠ 也不能套 dolly zoom 的公式：那套前提是「推近 + FOV 变大」，现在 FOV 是往小了收。
+        // 也不能套 dolly zoom 的公式：那套前提是「推近 + FOV 变大」，现在 FOV 是往小了收。
         double dolly = viewHeight()
                 / (2.0 * Math.tan(Math.toRadians(DOLLY_FOV * 0.5)));
 
@@ -309,10 +309,10 @@ public class ArmEditScreen extends Screen {
     }
 
     /**
-     * 打开某一格的「部件」下拉菜单。
-     * <p>
-     * 以前是点一下循环切换，但以后部件会越来越多（红绿灯、箭头、标志牌、监控…），
-     * 循环式点起来既难找也不直观，所以改成显式列表：加新部件只要往 {@link #KINDS} 里加一项。
+      * 打开某一格的「部件」下拉菜单。
+      * <p>
+      * 以前是点一下循环切换，但以后部件会越来越多（红绿灯、箭头、标志牌、监控…），
+      * 循环式点起来既难找也不直观，所以改成显式列表：加新部件只要往 {@link #KINDS} 里加一项。
      */
     private void openMenu(int i, int btnX, int btnY) {
         menuSlot = i;
@@ -334,25 +334,25 @@ public class ArmEditScreen extends Screen {
             // 标志牌：先选形状（圆/正三角/倒三角/八角），再选对应形状的标志；本地保存，退出时随 SaveAll 提交
             net.minecraft.client.Minecraft.getInstance().setScreen(new RoadFlagShapePickScreen(this, pos, i));
         }
-        // 只更新**被改的那一格**对应的按钮：它按屏幕位置存，倒序时位置 = n-1-i
+        // 只更新被改的那一格对应的按钮：它按屏幕位置存，倒序时位置 = n-1-i
         int slotPos = slotReverse ? (length - 1 - i) : i;
         if (slotPos >= 0 && slotPos < slotButtons.size()) {
             slotButtons.get(slotPos).setMessage(Component.literal(slotSymbol(i)));
         }
         if (kind == TrafficLightBlockEntity.SLOT_ROADNAME) {
-            // ⚠ 只有「路名牌（手动）」才弹编辑界面；选「路名牌」自动版时静默挂上，
-            //   自动路名在渲染时按位置实时取，不需要玩家操心。
+            // 只有「路名牌（手动）」才弹编辑界面；选「路名牌」自动版时静默挂上，
+            // 自动路名在渲染时按位置实时取，不需要玩家操心。
             if (wantManual) {
                 net.minecraft.client.Minecraft.getInstance()
                         .setScreen(new RoadNameEditScreen(this, pos));
             } else {
-                // ★★★ 选「自动」必须<b>无条件</b>把内容清空 + 标记回自动。
-                //   ⚠⚠ 以前这里写的是「只有 roadCn/roadEn 本来就空时才注入自动值」，
-                //     于是「手动填过 → 想改回自动」永远进不去这个分支：
-                //     内容非空 ⇒ 条件不成立 ⇒ 什么都不做 ⇒ roadManual 还是 true ⇒ 改不回自动。
-                //   ⚠ 而且那时候会把自动值<b>固化</b>写进 BE，路网变了也不会再更新。
-                //   正确做法是清空，让 TrafficLightRenderer.roadNameTexture 里的
-                //   「cn/en 都空 ⇒ 实时按位置取」那条路生效。
+                // ★★★ 选「自动」必须无条件把内容清空 + 标记回自动。
+                // 以前这里写的是「只有 roadCn/roadEn 本来就空时才注入自动值」，
+                // 于是「手动填过 → 想改回自动」永远进不去这个分支：
+                // 内容非空 ⇒ 条件不成立 ⇒ 什么都不做 ⇒ roadManual 还是 true ⇒ 改不回自动。
+                // 而且那时候会把自动值固化写进 BE，路网变了也不会再更新。
+                // 正确做法是清空，让 TrafficLightRenderer.roadNameTexture 里的
+                // 「cn/en 都空 ⇒ 实时按位置取」那条路生效。
                 be.setRoadCn("");
                 be.setRoadEn("");
                 be.setRoadManual(false);
@@ -471,7 +471,7 @@ public class ArmEditScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // 悬浮某一格 → 镜头对直那一格；移开 → 回到「整根横杆」的整体取景。
         // 只在悬停目标发生变化时动相机（理由见 hoveredSlot 字段上的注释）。
-        // 下拉打开期间<b>完全不碰镜头</b>：保持打开那一刻的取景和 FOV。
+        // 下拉打开期间完全不碰镜头：保持打开那一刻的取景和 FOV。
         // 下拉通常是"悬停在某一格上点开"的，那时镜头正以 FOV 22 对着那格看车道；
         // 如果这里还按鼠标位置重新判定，hs 会从「某格」变成 -1，镜头直接缩回全景（FOV 80），
         // 选部件的时候就看不清车道了。
@@ -522,7 +522,7 @@ public class ArmEditScreen extends Screen {
         int n = KINDS.length;
         int bottom = menuTop + n * DROPDOWN_ITEM_H;
         g.fill(menuLeft - 1, menuTop - 1, menuLeft + DROPDOWN_W + 1, bottom + 1, 0xFF000000);
-        // 底色用<b>完全不透明</b>（0xFF）：之前 0xF0 还有 6% 透光，
+        // 底色用完全不透明（0xFF）：之前 0xF0 还有 6% 透光，
         // 底下的「FOV 80」「正在对直第 N 格」会隐约透出来，看着像文字穿模。
         g.fill(menuLeft, menuTop, menuLeft + DROPDOWN_W, bottom, 0xFF14161A);
         g.fill(menuLeft, menuTop, menuLeft + DROPDOWN_W, menuTop + 1, 0x66FFFFFF);
@@ -557,8 +557,8 @@ public class ArmEditScreen extends Screen {
             }
             menuSlot = -1;
             // 让下一帧强制重新判定悬停（-2 是哨兵，正常只可能是 -1 或 >=0）：
-            //   · 鼠标已经离开槽位按钮 → 回「整根横杆」的全景取景（FOV 80）
-            //   · 鼠标还压在同一个按钮上 → 保持那一格的长焦特写
+            // · 鼠标已经离开槽位按钮 → 回「整根横杆」的全景取景（FOV 80）
+            // · 鼠标还压在同一个按钮上 → 保持那一格的长焦特写
             // 不加这句的话，下拉期间 hoveredSlot 是冻结的，万一和接下来算出的值相同就不动镜头了。
             hoveredSlot = -2;
             return true;
@@ -575,12 +575,12 @@ public class ArmEditScreen extends Screen {
     @Override
     public void onClose() {
         // 退出时把这一轮的全部改动一次性交给服务端：
-        //   横杆长度 + 每一格挂什么 + 这次的镜头位姿（下次打开同一个杆直接回到这里）
+        // 横杆长度 + 每一格挂什么 + 这次的镜头位姿（下次打开同一个杆直接回到这里）
         TrafficLightBlockEntity tbe = be();
         if (tbe != null) {
-            // ⚠ 提交前先用方块实体的实际长度校正 length：这个字段只在首次 init() 时读过一次，
-            //   之后服务端 sync 或别的途径改了 armLength，这里就是过期值 ——
-            //   拿过期值 setArmLength() 会把 slots 当场截断，再提交上去就是「杆上的东西全没了」。
+            // 提交前先用方块实体的实际长度校正 length：这个字段只在首次 init() 时读过一次，
+            // 之后服务端 sync 或别的途径改了 armLength，这里就是过期值 ——
+            // 拿过期值 setArmLength() 会把 slots 当场截断，再提交上去就是「杆上的东西全没了」。
             int actual = tbe.getArmLength();
             if (actual != length) {
                 com.hzy.lupai.Lupai.LOG.warn(

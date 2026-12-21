@@ -9,8 +9,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * 道路标牌方块（单柱、上下两个槽位，每槽一块单面标牌，无正反面）。
- * 槽位 0 = 上槽，1 = 下槽；每槽保存：形状 / 图案图标下标 / 底色下标。
+  * 道路标牌方块（单柱、上下两个槽位，每槽一块单面标牌，无正反面）。
+  * 槽位 0 = 上槽，1 = 下槽；每槽保存：形状 / 图案图标下标 / 底色下标。
  */
 public class RoadSignBlockEntity extends BlockEntity {
     /** 形状：0 圆形，1 正三角，2 倒三角，3 八角形（几何为圆润牌体，贴图是选中的预制标志） */

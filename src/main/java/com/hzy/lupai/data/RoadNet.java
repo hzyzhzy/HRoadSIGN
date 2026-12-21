@@ -17,15 +17,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * howtogo 路网数据（config/howtogo/&lt;服务器&gt;/minecraft_overworld.json）。
- * <p>
- * 结构：
- * <pre>
- * { "version": 1,
- *   "nodes":    [ {id, x, y, z, type, placeKind}, ... ],
- *   "segments": [ {id, roadClass, from, to, direction, oneWay, y, layer, name, xs[], zs[]}, ... ] }
- * </pre>
- * 坐标是方块坐标（y 为高度）。
+  * howtogo 路网数据（config/howtogo/&lt;服务器&gt;/minecraft_overworld.json）。
+  * <p>
+  * 结构：
+  * <pre>
+  * { "version": 1,
+  * "nodes":    [ {id, x, y, z, type, placeKind}, ... ],
+  * "segments": [ {id, roadClass, from, to, direction, oneWay, y, layer, name, xs[], zs[]}, ... ] }
+  * </pre>
+  * 坐标是方块坐标（y 为高度）。
  */
 public final class RoadNet {
 
@@ -98,7 +98,7 @@ public final class RoadNet {
         return l == null ? List.of() : l;
     }
 
-    // ------------------------------------------------------------------ 载入
+    // 载入
 
     public static RoadNet parse(Reader r) {
         JsonObject root = JsonParser.parseReader(r).getAsJsonObject();
@@ -132,23 +132,23 @@ public final class RoadNet {
         }
     }
 
-    // ------------------------------------------------------------- 空间索引
+    // 空间索引
 
     /**
-     * 在水平面内找到距离 (x,z) 最近、且水平距离不超过 maxDist 的有名路段。
-     * 用点到线段距离，O(段数)；段数约 1000，够用。
+      * 在水平面内找到距离 (x,z) 最近、且水平距离不超过 maxDist 的有名路段。
+      * 用点到线段距离，O(段数)；段数约 1000，够用。
      */
     public Seg nearestNamedSeg(double x, double z, double maxDist, RoadNet net) {
         return nearestNamedSeg(x, z, maxDist, net, 0);
     }
 
     /**
-     * 取最近的有名路段，可按走向过滤。
-     *
-     * @param wantAxis 0 = 不限；1 = 只要<b>南北向</b>；2 = 只要<b>东西向</b>
-     *                 <p>
-     *                 给路名牌用的：南北向的牌子只该写南北向那条路的名字，
-     *                 否则在丁字路口容易把横穿那条路的名字抓上来。
+      * 取最近的有名路段，可按走向过滤。
+      *
+      * @param wantAxis 0 = 不限；1 = 只要南北向；2 = 只要东西向
+      * <p>
+      * 给路名牌用的：南北向的牌子只该写南北向那条路的名字，
+      * 否则在丁字路口容易把横穿那条路的名字抓上来。
      */
     public Seg nearestNamedSeg(double x, double z, double maxDist, RoadNet net, int wantAxis) {
         Seg best = null;
@@ -167,11 +167,11 @@ public final class RoadNet {
                 best = s; bestD = d;
                 continue;
             }
-            // ⚠ 只在<b>距离相近</b>时才按层优先，不能无条件压距离：
-            //   实测「G1 首都高速 y=137 距 92 格 / 雨花大道 y=89 距 93 格」这种要选地面（层低、距离几乎一样）；
-            //   但如果每次都比层，就会把「旁边 8 格的御坂路」换成「20 格外更低层的别的路」——
-            //   路名直接跳走，连路名牌的彩蛋（靠路名匹配）都会失效。
-            //   规则：差距在 LEVEL_TIE_DIST 以内视为同一梯队 → 比层；否则仍然比距离。
+            // 只在距离相近时才按层优先，不能无条件压距离：
+            // 实测「G1 首都高速 y=137 距 92 格 / 雨花大道 y=89 距 93 格」这种要选地面（层低、距离几乎一样）；
+            // 但如果每次都比层，就会把「旁边 8 格的御坂路」换成「20 格外更低层的别的路」——
+            // 路名直接跳走，连路名牌的彩蛋（靠路名匹配）都会失效。
+            // 规则：差距在 LEVEL_TIE_DIST 以内视为同一梯队 → 比层；否则仍然比距离。
             if (Math.abs(d - bestD) <= LEVEL_TIE_DIST) {
                 if (s.y < best.y - LEVEL_TOL) {
                     best = s; bestD = d;

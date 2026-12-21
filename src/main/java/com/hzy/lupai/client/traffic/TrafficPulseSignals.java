@@ -1,26 +1,26 @@
 package com.hzy.lupai.client.traffic;
 
 /**
- * 从黑山车流（TrafficPulse）读过来的路口放行相位。
- * <p>
- * <b>为什么不能只存「当前绿灯是哪条轴」</b>：它的
- * {@code TrafficLanes$Junction.signal(worldTick, axis)} 是<b>被动调用</b>的 ——
- * 只有车辆要过路口时才有人问「我能不能走」。路口没车就没人问，那个方法根本不跑，
- * 于是「当前相位」这份快照会过期。实测表现就是：灯退回本模组四相位（左转又有保护了）。
- * <p>
- * <b>所以改存「算相位所需的输入」</b>：{@code phases} + {@code offset} + {@code phaseEnds[]}
- * + 每个轴的进入方向。这些只在周期边界（{@code allocateGreen}）变化，
- * 拿一次就能自己按 {@code worldTick} 复算出任何时刻的颜色 —— 不管有没有车在跑。
- * <p>
- * 复刻的是 0.8.0 字节码里那几行（和 0.7.5 公开源码一致）：
- * <pre>
- *   duration = phases * 400;
- *   beat     = floorMod(worldTick + offset, duration);
- *   activeAxis 从 0 开始累加到 beat 落在的那一格;
- *   remaining = phaseEnds[activeAxis] - beat;
- *   绿 = remaining &gt; 100, 黄 = remaining &gt; 40, 否则红;
- *   不是 activeAxis 的轴一律红。
- * </pre>
+  * 从黑山车流（TrafficPulse）读过来的路口放行相位。
+  * <p>
+  * 为什么不能只存「当前绿灯是哪条轴」：它的
+  * TrafficLanes$Junction.signal(worldTick, axis) 是被动调用的 ——
+  * 只有车辆要过路口时才有人问「我能不能走」。路口没车就没人问，那个方法根本不跑，
+  * 于是「当前相位」这份快照会过期。实测表现就是：灯退回本模组四相位（左转又有保护了）。
+  * <p>
+  * 所以改存「算相位所需的输入」：phases + offset + phaseEnds[]
+  * + 每个轴的进入方向。这些只在周期边界（allocateGreen）变化，
+  * 拿一次就能自己按 worldTick 复算出任何时刻的颜色 —— 不管有没有车在跑。
+  * <p>
+  * 复刻的是 0.8.0 字节码里那几行（和 0.7.5 公开源码一致）：
+  * <pre>
+  * duration = phases * 400;
+  * beat     = floorMod(worldTick + offset, duration);
+  * activeAxis 从 0 开始累加到 beat 落在的那一格;
+  * remaining = phaseEnds[activeAxis] - beat;
+  * 绿 = remaining &gt; 100, 黄 = remaining &gt; 40, 否则红;
+  * 不是 activeAxis 的轴一律红。
+  * </pre>
  */
 public final class TrafficPulseSignals {
 
@@ -28,14 +28,14 @@ public final class TrafficPulseSignals {
     public static final int SLOTS = 256;
 
     /*
-     * 槽内布局（每槽 STRIDE 个 double）：
-     *   0  x
-     *   1  z
-     *   2  phases        轴数（0 = 该路口无红绿灯，常绿）
-     *   3  offset        相位偏移（按路口坐标哈希，让各路口不同步）
-     *   4..7   phaseEnds[0..3]   每个轴在本周期内的结束 tick
-     *   8..15  轴方向 (fx, fz) × 4
-     *   16 updatedAt     最近一次写入的 worldTick（0 表示空槽）
+      * 槽内布局（每槽 STRIDE 个 double）：
+      * 0  x
+      * 1  z
+      * 2  phases        轴数（0 = 该路口无红绿灯，常绿）
+      * 3  offset        相位偏移（按路口坐标哈希，让各路口不同步）
+      * 4..7   phaseEnds[0..3]   每个轴在本周期内的结束 tick
+      * 8..15  轴方向 (fx, fz) × 4
+      * 16 updatedAt     最近一次写入的 worldTick（0 表示空槽）
      */
     public static final int STRIDE = 17;
 
@@ -104,9 +104,9 @@ public final class TrafficPulseSignals {
     }
 
     /**
-     * 按配置决定这盏灯该用什么颜色。
-     *
-     * @return 0=绿 1=黄 2=红；<b>-1 表示「本模组管不了，请用原版四相位」</b>
+      * 按配置决定这盏灯该用什么颜色。
+      *
+      * @return 0=绿 1=黄 2=红；-1 表示「本模组管不了，请用原版四相位」
      */
     public static int resolve(double x, double z, boolean northSouth, long worldTick) {
         com.hzy.lupai.config.LupaiConfig.SignalSource src;
@@ -137,10 +137,10 @@ public final class TrafficPulseSignals {
     }
 
     /**
-     * 查某个灯杆位置对应的灯色。
-     *
-     * @param northSouth 灯面朝 ±Z（管南北向车流）传 true；朝 ±X 传 false
-     * @return 0=绿 1=黄 2=红；找不到对应路口返回 -1
+      * 查某个灯杆位置对应的灯色。
+      *
+      * @param northSouth 灯面朝 ±Z（管南北向车流）传 true；朝 ±X 传 false
+      * @return 0=绿 1=黄 2=红；找不到对应路口返回 -1
      */
     public static int signalAt(double x, double z, boolean northSouth, long worldTick) {
         if (lastTick <= 0) return -1;
@@ -302,12 +302,12 @@ public final class TrafficPulseSignals {
     }
 
     /**
-     * 把最近 {@code maxAgeTicks} 内更新过的路口交给 {@code v}。
-     * <p>
-     * 车流那张表是「有车要过路口才被动写入」的，所以按时间过滤天然就等于
-     * 「只报确实有车在跑的路口」，不会把整座城市的路口每秒推一遍。
-     *
-     * @return 遍历到的路口数
+      * 把最近 maxAgeTicks 内更新过的路口交给 v。
+      * <p>
+      * 车流那张表是「有车要过路口才被动写入」的，所以按时间过滤天然就等于
+      * 「只报确实有车在跑的路口」，不会把整座城市的路口每秒推一遍。
+      *
+      * @return 遍历到的路口数
      */
     public static int forEachActive(long worldTick, long maxAgeTicks, SlotVisitor v) {
         if (v == null) return 0;

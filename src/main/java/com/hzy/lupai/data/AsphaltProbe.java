@@ -11,29 +11,29 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 直接读世界里的<b>沥青方块</b>来确定「路面在哪一层」。
- * <p>
- * 为什么不能用 howtogo 的 {@code segment.y}：
- * {@code tools/howtogo2traffic.py} 开头就写明了 ——
- * <blockquote>
- * howtogo 自带的 segment.y 不是世界高度（那套数据是 MTR 的路径层，和地形无关），
- * 所以必须真的去读地形。
- * </blockquote>
- * 本服实测也吻合：G1 首都高速在市区实际路面只有 y≈84，数据里却标成 96/137；
- * 机场大道同一条路被标成 92/130/137/148；而 x=-516 那一整段「机场大道」
- * 其实是<b>地铁高架</b>，压根没有沥青。拿这种 y 判层，
- * 地面上的牌子就会读出头顶高架路口的数据。
- * <p>
- * 沥青方块是悠夏模组的 {@code yuushya:asphalt}（标线 {@code yuushya:road_marking}
- * 不算高度基准 —— 部分标线带厚度，会把那一列垫高一格）。判据与车流转换脚本一致。
- * <p>
- * <b>探不到沥青时一律返回 {@link Double#NaN}，由调用方退回旧的「按牌子 y」逻辑。</b>
- * 为了让「这个整合包根本没用沥青铺路」的存档不白白扫方块，这里有两道短路：
- * <ol>
- *   <li>注册表里没有 {@code yuushya:asphalt} → 整条探测链直接关闭；</li>
- *   <li>连续 {@link #MISS_LIMIT} 次「这一列真的一块沥青都没有」→ 认定该存档不用沥青铺路，之后不再探。</li>
- * </ol>
- * ⚠ 区块没加载造成的「探不到」<b>不计入</b>第 2 条 —— 那只是还没走到，不代表没有沥青。
+  * 直接读世界里的沥青方块来确定「路面在哪一层」。
+  * <p>
+  * 为什么不能用 howtogo 的 segment.y：
+  * tools/howtogo2traffic.py 开头就写明了 ——
+  * <blockquote>
+  * howtogo 自带的 segment.y 不是世界高度（那套数据是 MTR 的路径层，和地形无关），
+  * 所以必须真的去读地形。
+  * </blockquote>
+  * 本服实测也吻合：G1 首都高速在市区实际路面只有 y≈84，数据里却标成 96/137；
+  * 机场大道同一条路被标成 92/130/137/148；而 x=-516 那一整段「机场大道」
+  * 其实是地铁高架，压根没有沥青。拿这种 y 判层，
+  * 地面上的牌子就会读出头顶高架路口的数据。
+  * <p>
+  * 沥青方块是悠夏模组的 yuushya:asphalt（标线 yuushya:road_marking
+  * 不算高度基准 —— 部分标线带厚度，会把那一列垫高一格）。判据与车流转换脚本一致。
+  * <p>
+  * 探不到沥青时一律返回 {@link Double#NaN}，由调用方退回旧的「按牌子 y」逻辑。
+  * 为了让「这个整合包根本没用沥青铺路」的存档不白白扫方块，这里有两道短路：
+  * <ol>
+  * <li>注册表里没有 yuushya:asphalt → 整条探测链直接关闭；</li>
+  * <li>连续 {@link #MISS_LIMIT} 次「这一列真的一块沥青都没有」→ 认定该存档不用沥青铺路，之后不再探。</li>
+  * </ol>
+  * 区块没加载造成的「探不到」不计入第 2 条 —— 那只是还没走到，不代表没有沥青。
  */
 public final class AsphaltProbe {
 
@@ -52,15 +52,15 @@ public final class AsphaltProbe {
     // ★★ 探测结果统一缓存 —— 「改完路名又卡 45 秒」的真凶就在这一层没缓存
     //
     // 真实日志（docs/test-evidence，03:23 起那份 latest.log）：
-    //   改名保存 03:31:10.592 → 路网重载 03:31:57.180，其中 JunctionFinder.findAll()
-    //   在<b>渲染线程</b>同步跑了约 45 秒（「前方诊断」126 条 100% 落在 Render thread，
-    //   时间戳从 03:28:36.637 一路拖到 03:29:21.827，期间渲染线程连一条每秒一次的
-    //   fastmovelow 尖峰日志都没出来 = 整个主线程被这一个循环占死）。
+    // 改名保存 03:31:10.592 → 路网重载 03:31:57.180，其中 JunctionFinder.findAll()
+    // 在渲染线程同步跑了约 45 秒（「前方诊断」126 条 100% 落在 Render thread，
+    // 时间戳从 03:28:36.637 一路拖到 03:29:21.827，期间渲染线程连一条每秒一次的
+    // fastmovelow 尖峰日志都没出来 = 整个主线程被这一个循环占死）。
     //
     // 为什么这么慢：findAll() 的路径上有三处沥青探测，而且都是「同一批坐标反复探」——
-    //   · JunctionFinder:590-607 找交叉时，每个 y 差超限的候选段探 2 次（radius 3）
-    //   · JunctionFinder:1387-1388 路口合并判重，每对候选探 2 次（radius 4）
-    //   · JunctionFinder:1460     probeJunctionY 每路口探若干次
+    // · JunctionFinder:590-607 找交叉时，每个 y 差超限的候选段探 2 次（radius 3）
+    // · JunctionFinder:1387-1388 路口合并判重，每对候选探 2 次（radius 4）
+    // · JunctionFinder:1460     probeJunctionY 每路口探若干次
     // 路网 y 是 MTR 的路径层、普遍不准（代码注释自己写了差 48 格），
     // 于是第一条那个分支被大量触发 ⇒ 探测次数是 O(路口 × 段) 量级。
     // 每次 lowestLevel = 128 层 × 最多 13×13 列；百万级读方块叠出来就是几十秒。
@@ -95,13 +95,13 @@ public final class AsphaltProbe {
     private static String cacheWorld;
 
     /**
-     * 告诉缓存「现在在哪个世界」：<b>只有真的换了世界才清空</b>。
-     * <p>
-     * ⚠ 为什么不能每次重载都清：玩家在 HowToGo 里改个路名 → 路网文件重写 → 重载 →
-     * 若这时清空缓存，{@code findAll()} 又要把 96 个路口从头探一遍，
-     * 缓存优化就白做了（那正是 45 秒卡顿的来源）。
-     * 沥青层在同一张存档里不会自己变，改名不影响任何一格方块 —— 所以按世界标识判断即可：
-     * worldKey 没变就保留缓存。
+      * 告诉缓存「现在在哪个世界」：只有真的换了世界才清空。
+      * <p>
+      * 为什么不能每次重载都清：玩家在 HowToGo 里改个路名 → 路网文件重写 → 重载 →
+      * 若这时清空缓存，findAll() 又要把 96 个路口从头探一遍，
+      * 缓存优化就白做了（那正是 45 秒卡顿的来源）。
+      * 沥青层在同一张存档里不会自己变，改名不影响任何一格方块 —— 所以按世界标识判断即可：
+      * worldKey 没变就保留缓存。
      */
     public static void noteWorld(String worldKey) {
         if (worldKey == null || worldKey.isEmpty()) return;
@@ -115,11 +115,11 @@ public final class AsphaltProbe {
     private static int missStreak;
     private static boolean disabledByMiss;
     /**
-     * 有没有<b>成功探到过</b>沥青。
-     * <p>
-     * ⚠ 一旦成功过就永不关闭探测链 —— 否则玩家先去了一片没铺沥青的地方
-     * （荒地、纯建筑区），连续 32 块牌落空就把整个功能关掉，
-     * 等他回到市区时沥青探测已经不工作了，表现就是「改完没效果」。
+      * 有没有成功探到过沥青。
+      * <p>
+      * 一旦成功过就永不关闭探测链 —— 否则玩家先去了一片没铺沥青的地方
+      * （荒地、纯建筑区），连续 32 块牌落空就把整个功能关掉，
+      * 等他回到市区时沥青探测已经不工作了，表现就是「改完没效果」。
      */
     private static boolean sawAsphalt;
 
@@ -135,18 +135,18 @@ public final class AsphaltProbe {
 
     /** 这个整合包有没有注册 asphalt 类方块 —— 没有就整条链短路，开销为零 */
     private static boolean registered() {
-        // ⚠⚠ <b>false 绝对不能立刻缓存。</b>
-        //   第一次调用很可能发生在注册表还没就绪的时机（静态初始化期 / 过早的牌面计算），
-        //   那时查不到就会被永久记成「没有沥青方块」—— 整条沥青探测链从此关闭，
-        //   牌面和改之前一模一样，日志里还看不出任何异常。
-        //   查满 REG_MISS_LIMIT 次都没有才认输（正常情况下第二次就有了）。
+        // false 绝对不能立刻缓存。
+        // 第一次调用很可能发生在注册表还没就绪的时机（静态初始化期 / 过早的牌面计算），
+        // 那时查不到就会被永久记成「没有沥青方块」—— 整条沥青探测链从此关闭，
+        // 牌面和改之前一模一样，日志里还看不出任何异常。
+        // 查满 REG_MISS_LIMIT 次都没有才认输（正常情况下第二次就有了）。
         if (registered != null && registered) return true;
         boolean ok = false;
         try {
-            // ⚠ 判据必须和 isAsphalt() 一致：那边用的是 path.startsWith("asphalt")，
-            //   这边如果精确匹配 "asphalt"，遇到只装了 asphalt_pbr 的整合包就会出现
-            //   「isAsphalt 认、registered 不认」→ active() 恒 false → 全部探测返回 NaN
-            //   → 所有路口 y 保持路网值 → 牌面看起来完全没变。
+            // 判据必须和 isAsphalt() 一致：那边用的是 path.startsWith("asphalt")，
+            // 这边如果精确匹配 "asphalt"，遇到只装了 asphalt_pbr 的整合包就会出现
+            // 「isAsphalt 认、registered 不认」→ active() 恒 false → 全部探测返回 NaN
+            // → 所有路口 y 保持路网值 → 牌面看起来完全没变。
             for (ResourceLocation id : BuiltInRegistries.BLOCK.keySet()) {
                 if (NAMESPACE.equals(id.getNamespace()) && id.getPath().startsWith("asphalt")) {
                     ok = true;
@@ -177,12 +177,12 @@ public final class AsphaltProbe {
     }
 
     /**
-     * 沥青方块实例集合 —— <b>性能关键</b>。
-     * <p>
-     * ⚠ 以前 {@code isAsphalt} 每次都调 {@code BuiltInRegistries.BLOCK.getKey(block)}，
-     * 那是一次 Map 查找 + 可能分配 ResourceLocation。而放一块牌要读约
-     * <b>441 列 × 128 层 ≈ 5.6 万次</b>方块 —— 5.6 万次 key 查找就是「每放一块牌都卡一下」
-     * 的直接来源。改成预先收集 Block 实例、用 HashSet 比引用，零分配。
+      * 沥青方块实例集合 —— 性能关键。
+      * <p>
+      * 以前 isAsphalt 每次都调 BuiltInRegistries.BLOCK.getKey(block)，
+      * 那是一次 Map 查找 + 可能分配 ResourceLocation。而放一块牌要读约
+      * 441 列 × 128 层 ≈ 5.6 万次方块 —— 5.6 万次 key 查找就是「每放一块牌都卡一下」
+      * 的直接来源。改成预先收集 Block 实例、用 HashSet 比引用，零分配。
      */
     private static java.util.Set<Block> asphaltBlocks;
 
@@ -214,38 +214,38 @@ public final class AsphaltProbe {
     }
 
     /**
-     * 该列所有沥青层的 y，<b>从高到低</b>；连续几层沥青只记顶面那一层。
-     * <p>
-     * 与 {@code howtogo2traffic.py} 的 {@code column_asphalt_levels} 同一语义：
-     * 多层立交必须拿到全部层 —— 只取最高会让下层的数据飞到上层，
-     * 只取最低又会让高架的数据掉到地面。
-     *
-     * @return 空数组 = 这一列确实没有沥青；<b>null</b> = 区块没加载，无法判断
+      * 该列所有沥青层的 y，从高到低；连续几层沥青只记顶面那一层。
+      * <p>
+      * 与 howtogo2traffic.py 的 column_asphalt_levels 同一语义：
+      * 多层立交必须拿到全部层 —— 只取最高会让下层的数据飞到上层，
+      * 只取最低又会让高架的数据掉到地面。
+      *
+      * @return 空数组 = 这一列确实没有沥青；null = 区块没加载，无法判断
      */
     public static int[] levels(Level level, int x, int z, int topY, int depth) {
         return levels(level, x, z, topY, depth, false);
     }
 
     /**
-     * 同 {@link #levels(Level, int, int, int, int)}，但可以<b>找到最近一层就停</b>。
-     * <p>
-     * ⚠ 这是「每放一块牌都卡一下」的主要优化点：原来不管找什么都要把整列扫满
-     * （441 列 × 128 层 ≈ 5.6 万次读方块）。路牌只需要「自己脚下那层」，
-     * 找到即返回 —— 通常 5~15 次就够了。
-     *
-     * @param stopAtFirst true = 找到最近（最高）的一层沥青就返回
+      * 同 {@link #levels(Level, int, int, int, int)}，但可以找到最近一层就停。
+      * <p>
+      * 这是「每放一块牌都卡一下」的主要优化点：原来不管找什么都要把整列扫满
+      * （441 列 × 128 层 ≈ 5.6 万次读方块）。路牌只需要「自己脚下那层」，
+      * 找到即返回 —— 通常 5~15 次就够了。
+      *
+      * @param stopAtFirst true = 找到最近（最高）的一层沥青就返回
      */
     public static int[] levels(Level level, int x, int z, int topY, int depth, boolean stopAtFirst) {
         if (level == null) return null;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, topY, z);
         // 区块没加载就直接放弃：绝不能为了算牌面去强加载区块
         if (!level.hasChunkAt(p)) return null;
-        // ⚠⚠ <b>起点必须用「地表」而不是传进来的 refY</b>，这是「一条腿都探不到沥青」的真因。
-        //   路网 y 是 MTR 的路径层，实测把 (-516,62) 标成 130（那是头顶地铁高架的 y），
-        //   而地面沥青在 65。从 130 往下只扫 64 格 → 到 90 就停，离 65 还差 25 格，
-        //   于是每条腿都返回「无沥青」，路口高度永远重算不出来。
-        //   howtogo2traffic.py 也是这么做的：起点取 MOTION_BLOCKING（该列最高方块），
-        //   再往下深扫，才能穿透「高架压在头顶」这种情况。
+        // 起点必须用「地表」而不是传进来的 refY，这是「一条腿都探不到沥青」的真因。
+        // 路网 y 是 MTR 的路径层，实测把 (-516,62) 标成 130（那是头顶地铁高架的 y），
+        // 而地面沥青在 65。从 130 往下只扫 64 格 → 到 90 就停，离 65 还差 25 格，
+        // 于是每条腿都返回「无沥青」，路口高度永远重算不出来。
+        // howtogo2traffic.py 也是这么做的：起点取 MOTION_BLOCKING（该列最高方块），
+        // 再往下深扫，才能穿透「高架压在头顶」这种情况。
         int top = topY;
         try {
             int surf = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
@@ -274,10 +274,10 @@ public final class AsphaltProbe {
     }
 
     /**
-     * 该列<b>最低</b>的那层沥青（= 地面那一层）；探不到返回 {@link Double#NaN}。
-     * <p>
-     * 路口高度重算用它：语义是「上层的高架不在路口，路名牌认最下层」。
-     * 牌面自身则用 {@link #nearestLevel}（离牌子最近那层）。
+      * 该列最低的那层沥青（= 地面那一层）；探不到返回 {@link Double#NaN}。
+      * <p>
+      * 路口高度重算用它：语义是「上层的高架不在路口，路名牌认最下层」。
+      * 牌面自身则用 {@link #nearestLevel}（离牌子最近那层）。
      */
     public static double lowestLevel(Level level, int x, int z, double refY, int depth, int radius) {
         // ★ 统一结果缓存（见 LEVEL_CACHE 的注释）。
@@ -327,10 +327,10 @@ public final class AsphaltProbe {
     }
 
     /**
-     * 离 {@code refY} 最近的那层沥青的 y；探不到返回 {@link Double#NaN}。
-     * <p>
-     * 中心点先试一次，没有就把周围 ±2 格扫一圈 —— 路段中线常常压在车道标线或
-     * 中央隔离带上，那一列本身可能一块沥青都没有。
+      * 离 refY 最近的那层沥青的 y；探不到返回 {@link Double#NaN}。
+      * <p>
+      * 中心点先试一次，没有就把周围 ±2 格扫一圈 —— 路段中线常常压在车道标线或
+      * 中央隔离带上，那一列本身可能一块沥青都没有。
      */
     public static double nearestLevel(Level level, int x, int z, double refY, int depth) {
         return nearestLevel(level, x, z, refY, depth, SURROUND_RADIUS);
@@ -363,11 +363,11 @@ public final class AsphaltProbe {
         int[] lv = levels(level, x, z, top, depth);
         if (lv == null) return Double.NaN;          // 区块没加载，不算「没有沥青」
         if (lv.length == 0) {
-            // ⚠ 必须逐圈往外扩，不能只搜 ±2：路牌挂在<b>路边</b>，路面常常在 5~10 格外，
-            //   再往外是人行道/绿化带。实测牌子正下方常是平滑石台阶或草方块，
-            //   一块沥青都没有 —— 只搜 ±2 格会一直探不到，于是永远退回旧逻辑，
-            //   等于这次改动完全没生效。
-            //   逐圈扩到 radius，一旦某圈找到就停（省开销）。
+            // 必须逐圈往外扩，不能只搜 ±2：路牌挂在路边，路面常常在 5~10 格外，
+            // 再往外是人行道/绿化带。实测牌子正下方常是平滑石台阶或草方块，
+            // 一块沥青都没有 —— 只搜 ±2 格会一直探不到，于是永远退回旧逻辑，
+            // 等于这次改动完全没生效。
+            // 逐圈扩到 radius，一旦某圈找到就停（省开销）。
             int rmax = Math.max(0, radius);
             outer:
             for (int r = 1; r <= rmax; r++) {
@@ -384,8 +384,8 @@ public final class AsphaltProbe {
                 }
             }
             if (lv.length == 0) {
-                // ⚠ 已经成功探到过沥青就不许再关 —— 否则玩家先去没铺沥青的地方转一圈，
-                //   32 块牌落空就把功能关死，回到市区也一直是旧的层判据。
+                // 已经成功探到过沥青就不许再关 —— 否则玩家先去没铺沥青的地方转一圈，
+                // 32 块牌落空就把功能关死，回到市区也一直是旧的层判据。
                 if (!sawAsphalt && ++missStreak >= MISS_LIMIT) {
                     disabledByMiss = true;
                     try {
@@ -409,9 +409,9 @@ public final class AsphaltProbe {
     }
 
     /**
-     * 一组坐标（路口各条腿的中点）里出现最多的沥青层 —— 用来定「这个路口到底在哪一层」。
-     * 一条腿都没探到沥青时返回 {@link Double#NaN}（= 这个路口在世界上没有铺装，
-     * 多半是地铁高架/桥梁被路网误标成了道路）。
+      * 一组坐标（路口各条腿的中点）里出现最多的沥青层 —— 用来定「这个路口到底在哪一层」。
+      * 一条腿都没探到沥青时返回 {@link Double#NaN}（= 这个路口在世界上没有铺装，
+      * 多半是地铁高架/桥梁被路网误标成了道路）。
      */
     public static double dominantLevel(Level level, int[][] points, double refY, int depth) {
         if (level == null || points == null || points.length == 0) return Double.NaN;

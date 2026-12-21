@@ -18,7 +18,6 @@ import org.joml.Matrix4f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,11 +46,12 @@ public final class GantryVbo {
         long sig;
         Layer[] layers = new Layer[0];
         long lastSeen;
+        final Pending pending = new Pending();
     }
 
     private static final class Pending {
         Inst inst;
-        Matrix4f pose;
+        final Matrix4f pose = new Matrix4f();
     }
 
     private record Draw(Layer ly, Matrix4f pose) {
@@ -59,7 +59,7 @@ public final class GantryVbo {
 
     private static final Map<Long, Inst> CACHE = new HashMap<>();
     private static final List<Pending> PENDING = new ArrayList<>();
-    private static final HashSet<Long> SEEN = new HashSet<>();
+    private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet SEEN = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static final Map<ResourceLocation, RenderType> RT = new HashMap<>();
     private static boolean disabled;
     private static Object lastLevel;
@@ -134,9 +134,9 @@ public final class GantryVbo {
             }
             inst.lastSeen = frameNo;
             if (inst.layers.length > 0) {
-                Pending pend = new Pending();
+                Pending pend = inst.pending;
                 pend.inst = inst;
-                pend.pose = new Matrix4f(basePose);
+                pend.pose.set(basePose);
                 PENDING.add(pend);
             }
             return true;

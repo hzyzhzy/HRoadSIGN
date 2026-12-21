@@ -9,15 +9,15 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 /**
- * 基准的客户端一半：两段采样，自动退出。
- * <p>
- * 进世界后第 8~16 秒采「空场景」基线，第 30~38 秒采「标准路口」帧率
- * （服务端在进服 24 秒时搭好场景），结果写进 latest.log：
- * <pre>
- * [lupai] BENCH_EMPTY fps=...
- * [lupai] BENCH_SCENE fps=...
- * </pre>
- * 两者的差就是这套模型+渲染器实际吃掉的帧时间。
+  * 基准的客户端一半：两段采样，自动退出。
+  * <p>
+  * 进世界后第 8~16 秒采「空场景」基线，第 30~38 秒采「标准路口」帧率
+  * （服务端在进服 24 秒时搭好场景），结果写进 latest.log：
+  * <pre>
+  * [lupai] BENCH_EMPTY fps=...
+  * [lupai] BENCH_SCENE fps=...
+  * </pre>
+  * 两者的差就是这套模型+渲染器实际吃掉的帧时间。
  */
 @Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class BenchClient {
@@ -30,8 +30,8 @@ public final class BenchClient {
     private static long lastStatMs;
     /** true = 采完不退出，把实例留在原地让人进去看外观 */
     private static final boolean HOLD = Boolean.getBoolean("lupai.bench.hold");
-    // ⚠ 之前用「tick 计数 / 秒」当帧率 —— ClientTickEvent 固定 20/秒，永远输出 20.0，
-    //   那其实是 TPS 不是 FPS。改成每秒采一次 Minecraft.getFps() 再平均。
+    // 之前用「tick 计数 / 秒」当帧率 —— ClientTickEvent 固定 20/秒，永远输出 20.0，
+    // 那其实是 TPS 不是 FPS。改成每秒采一次 Minecraft.getFps() 再平均。
     private static double fpsSum;
     private static int fpsSamples;
     private static long lastFpsMs;

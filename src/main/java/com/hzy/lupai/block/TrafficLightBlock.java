@@ -25,12 +25,12 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * 交通信号杆（红绿灯）方块。
- * <p>
- * 主杆与横杆都由 {@link com.hzy.lupai.client.TrafficLightRenderer} 自绘，
- * 方块本身只占放下时那一格（跟路牌一样，靠 TER 画超出格子的模型）。
- * <p>
- * 手持扳手右击 → 进横杆编辑界面（长度增减 + 世界内实时 3D 预览）。
+  * 交通信号杆（红绿灯）方块。
+  * <p>
+  * 主杆与横杆都由 {@link com.hzy.lupai.client.TrafficLightRenderer} 自绘，
+  * 方块本身只占放下时那一格（跟路牌一样，靠 TER 画超出格子的模型）。
+  * <p>
+  * 手持扳手右击 → 进横杆编辑界面（长度增减 + 世界内实时 3D 预览）。
  */
 public class TrafficLightBlock extends HorizontalDirectionalBlock implements EntityBlock {
 
@@ -76,12 +76,12 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
     }
 
     /**
-     * 射线命中的轮廓：<b>整根杆 + 横臂</b>，不只是本格。
-     * <p>
-     * 之前只返回 {@code Shapes.block()}（1 格），而模型有 8.9 米高、横臂伸出好几格 ——
-     * 玩家右键「杆子」时射线打在空气上，{@code useOn} 根本不触发，
-     * 表现就是复制工具「点了没反应、一直提示先去点灯杆」。
-     * 碰撞箱仍然只占本格（不挡路），这里是<b>只用于射线/轮廓</b>的形状。
+      * 射线命中的轮廓：整根杆 + 横臂，不只是本格。
+      * <p>
+      * 之前只返回 Shapes.block()（1 格），而模型有 8.9 米高、横臂伸出好几格 ——
+      * 玩家右键「杆子」时射线打在空气上，useOn 根本不触发，
+      * 表现就是复制工具「点了没反应、一直提示先去点灯杆」。
+      * 碰撞箱仍然只占本格（不挡路），这里是只用于射线/轮廓的形状。
      */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext ctx) {
@@ -129,17 +129,17 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                  InteractionHand hand, BlockHitResult hit) {
-        // ⚠⚠ 灯杆复制工具必须先在这里「让路」，否则它永远用不了 —— 这就是「完全用不了」的根因。
-        //   1.20.1 服务端 ServerPlayerGameMode.useItemOn 的顺序（反编译实测）是：
-        //   <b>非潜行时先调 blockstate.use(...)，只要它 consumesAction() 就立刻 return</b>，
-        //   根本走不到后面的 stack.useOn(...)。
-        //   而本方法「手持的不是扳手」那条分支返回的 sidedSuccess(false) 正好是 CONSUME
-        //   （consumesAction()==true）—— 于是复制工具的 useOn 一次都不会被调用：
-        //   右键灯杆只弹「交通信号杆 横杆长度 9 格」，既不复制、也放不下去，
-        //   玩家看到的就是「这个工具完全用不了」。
-        //   复制工具刻意没有实现 ISignTool（那个接口是给路牌用的），所以下面的 holdsTool
-        //   判定拦不住它；必须在最前面单独识别，返回 PASS 把这一下右键完整交回给物品自己处理。
-        //   注意客户端与服务端都要让路：客户端只做预测回放，两边结果一致才不会闪一下又回滚。
+        // 灯杆复制工具必须先在这里「让路」，否则它永远用不了 —— 这就是「完全用不了」的根因。
+        // 1.20.1 服务端 ServerPlayerGameMode.useItemOn 的顺序（反编译实测）是：
+        // 非潜行时先调 blockstate.use(...)，只要它 consumesAction() 就立刻 return，
+        // 根本走不到后面的 stack.useOn(...)。
+        // 而本方法「手持的不是扳手」那条分支返回的 sidedSuccess(false) 正好是 CONSUME
+        // （consumesAction()==true）—— 于是复制工具的 useOn 一次都不会被调用：
+        // 右键灯杆只弹「交通信号杆 横杆长度 9 格」，既不复制、也放不下去，
+        // 玩家看到的就是「这个工具完全用不了」。
+        // 复制工具刻意没有实现 ISignTool（那个接口是给路牌用的），所以下面的 holdsTool
+        // 判定拦不住它；必须在最前面单独识别，返回 PASS 把这一下右键完整交回给物品自己处理。
+        // 注意客户端与服务端都要让路：客户端只做预测回放，两边结果一致才不会闪一下又回滚。
         ItemStack held = player.getItemInHand(hand);
         if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem) {
             com.hzy.lupai.Lupai.LOG.info("[copier] 灯杆 use() 让路 → side={} pos={} player={}",

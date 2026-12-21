@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/lamp_ribbon",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "lupai:block/lamp_ribbon",
+      "y": 270
+    },
+    "facing=south": {
+      "model": "lupai:block/lamp_ribbon"
+    },
+    "facing=west": {
+      "model": "lupai:block/lamp_ribbon",
+      "y": 90
+    }
+  }
+}

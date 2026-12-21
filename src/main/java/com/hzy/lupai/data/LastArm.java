@@ -5,9 +5,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * 「上次设置的横杆长度」记录（每个世界一份，随存档保存：world/data/lupai_last_arm.dat）。
- * 三类可调横杆长度的方块各记一个：红绿灯杆 / 龙门架 / 高速公路信息屏。
- * 放置新方块时 {@code Block#setPlacedBy} 读取对应类型的上次长度；玩家在编辑界面保存 / 复制工具设置后更新。
+  * 「上次设置的横杆长度」记录（每个世界一份，随存档保存：world/data/lupai_last_arm.dat）。
+  * 三类可调横杆长度的方块各记一个：红绿灯杆 / 龙门架 / 高速公路信息屏。
+  * 放置新方块时 Block#setPlacedBy 读取对应类型的上次长度；玩家在编辑界面保存 / 复制工具设置后更新。
  */
 public class LastArm extends SavedData {
 

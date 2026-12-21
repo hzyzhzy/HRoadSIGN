@@ -11,14 +11,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 /**
- * 灯杆路名牌的文字编辑。
- * <p>
- * 两行分开填：中文在上、拼音/英文在下。留空的那行就不画。
- * 保存时同时写进客户端方块实体并发包 —— 服务端落进 NBT 再广播，
- * 这样别的玩家看到的是同一份文字，而不是只有编辑者自己看得到。
- * <p>
- * ⚠ 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 ?），所以和路牌编辑界面一样
- * 提供一个「粘贴到中文」按钮走剪贴板。
+  * 灯杆路名牌的文字编辑。
+  * <p>
+  * 两行分开填：中文在上、拼音/英文在下。留空的那行就不画。
+  * 保存时同时写进客户端方块实体并发包 —— 服务端落进 NBT 再广播，
+  * 这样别的玩家看到的是同一份文字，而不是只有编辑者自己看得到。
+  * <p>
+  * 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 ?），所以和路牌编辑界面一样
+  * 提供一个「粘贴到中文」按钮走剪贴板。
  */
 public class RoadNameEditScreen extends Screen {
 
@@ -129,7 +129,7 @@ public class RoadNameEditScreen extends Screen {
                     new ArmNet.SetRoadName(pos, cn, en, this.dirImage));
             com.hzy.lupai.Lupai.LOG.info("[lupai] 路名保存 cn='{}' en='{}' dir='{}'", cn, en, this.dirImage);
         } catch (Throwable t) {
-            // ⚠ 不能抛异常后就不关界面：之前一发错，玩家只看到「点确定没反应，只能取消」。
+            // 不能抛异常后就不关界面：之前一发错，玩家只看到「点确定没反应，只能取消」。
             com.hzy.lupai.Lupai.LOG.error("[lupai] 路名保存失败", t);
         }
         onClose();

@@ -19,11 +19,11 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * 自定义图片牌面库：扫描 config/lupai/posters/ 下的 png/jpg。
- * <p>
- * 参考项目 image_map_builder 的 CanvasManager 用 {@code .limit(MAX_ENTRIES=256)} 发列表，
- * 文件一多就不显示第 257 个之后 —— 这里**不设任何条数上限**，只按路径排序。
- * 列表对外分页（每页 {@link #PAGE_SIZE} 条），但那是给 UI 用的，库本身是全量的。
+  * 自定义图片牌面库：扫描 config/lupai/posters/ 下的 png/jpg。
+  * <p>
+  * 参考项目 image_map_builder 的 CanvasManager 用 .limit(MAX_ENTRIES=256) 发列表，
+  * 文件一多就不显示第 257 个之后 —— 这里不设任何条数上限，只按路径排序。
+  * 列表对外分页（每页 {@link #PAGE_SIZE} 条），但那是给 UI 用的，库本身是全量的。
  */
 public final class PosterLibrary {
 
@@ -54,12 +54,12 @@ public final class PosterLibrary {
     private static List<Entry> entries = new ArrayList<>();
     private static long scannedStamp = -1L;
     /**
-     * 本地图库版本号：每次 {@link #rescan()} 都会自增。
-     * <p>
-     * ⚠ 跨玩家同步需要它：其他玩家收到服务端推来的图片、写盘并重扫后，本地的
-     * 文件列表才真正多出这一张；渲染器把版本号拼进贴图签名，签名一变才会
-     * 重新画「之前停在占位牌面」的那块牌。没有它的话签名不变，bigTexture
-     * 不会再被调用，牌面会一直卡在占位图直到重启游戏。
+      * 本地图库版本号：每次 {@link #rescan()} 都会自增。
+      * <p>
+      * 跨玩家同步需要它：其他玩家收到服务端推来的图片、写盘并重扫后，本地的
+      * 文件列表才真正多出这一张；渲染器把版本号拼进贴图签名，签名一变才会
+      * 重新画「之前停在占位牌面」的那块牌。没有它的话签名不变，bigTexture
+      * 不会再被调用，牌面会一直卡在占位图直到重启游戏。
      */
     private static volatile long revision = 0L;
     private static final Map<String, BufferedImage> FULL_CACHE = new HashMap<>();
@@ -187,10 +187,10 @@ public final class PosterLibrary {
     }
 
     /**
-     * 把图片铺到牌面画布上。
-     * <p>
-     * 按「裁切铺满」（cover）取比例：短边铺满、长边居中裁掉，牌面不留蓝边。
-     * 想改回留白居中版就把 max 换回 min。
+      * 把图片铺到牌面画布上。
+      * <p>
+      * 按「裁切铺满」（cover）取比例：短边铺满、长边居中裁掉，牌面不留蓝边。
+      * 想改回留白居中版就把 max 换回 min。
      */
     public static BufferedImage fitToCanvas(int index, int canvasW, int canvasH) {
         BufferedImage src = full(index);

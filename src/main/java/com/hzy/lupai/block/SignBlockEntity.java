@@ -8,10 +8,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * 路牌方块实体。
- * <p>
- * 只存「生成牌面所需的全部参数」，不存贴图本身 —— 渲染层按参数取缓存贴图。
- * 这样数据（howtogo）或主题变化时，只要清 cacheKey 就能自动重画。
+  * 路牌方块实体。
+  * <p>
+  * 只存「生成牌面所需的全部参数」，不存贴图本身 —— 渲染层按参数取缓存贴图。
+  * 这样数据（howtogo）或主题变化时，只要清 cacheKey 就能自动重画。
  */
 public class SignBlockEntity extends BlockEntity {
 
@@ -33,17 +33,17 @@ public class SignBlockEntity extends BlockEntity {
     private String posterName = "";     // 图片文件名 —— 真正用来取图，跨服/跨客户端更稳
     /**
 
-     * 海报牌<b>右侧</b>那张图（主杆另一侧镜像出来的那块牌面）。
-     * <p>
-     * 两张图各存各的：选图界面可以左右分别选，渲染时 m_panel 用左图、m_panel_r 用右图。
+      * 海报牌右侧那张图（主杆另一侧镜像出来的那块牌面）。
+      * <p>
+      * 两张图各存各的：选图界面可以左右分别选，渲染时 m_panel 用左图、m_panel_r 用右图。
      */
     private int posterIndex2 = -1;
     private String posterName2 = "";
     /**
-     * 牌面比例编码（宽/高）：0 = 6:4（默认）、1 = 5:4、2 = 4:3。
-     * <p>
-     * 左右各存一份：双面海报牌的两块牌面可以各自设置不同比例，
-     * 所以不能只存一个字段（否则改一边会把另一边也改掉）。
+      * 牌面比例编码（宽/高）：0 = 6:4（默认）、1 = 5:4、2 = 4:3。
+      * <p>
+      * 左右各存一份：双面海报牌的两块牌面可以各自设置不同比例，
+      * 所以不能只存一个字段（否则改一边会把另一边也改掉）。
      */
     private int posterRatio = 0;
     private int posterRatio2 = 0;
@@ -53,11 +53,11 @@ public class SignBlockEntity extends BlockEntity {
     private int exitCorner = 0;
     private int exitCorner2 = 0;
     /**
-     * 牌面文字用的字体族名（系统字体名，见 {@code FontLibrary}）。
-     * <p>
-     * 空串 = 用模组自带的 {@code sign.ttf}。存在方块实体里而不是只存在客户端内存里，
-     * 是为了让<b>所有玩家</b>看到的字体一致：编辑的人选完，名字随方块实体同步给服务端、
-     * 再由服务端广播给其他客户端，各自去自己系统里找同名字体。
+      * 牌面文字用的字体族名（系统字体名，见 FontLibrary）。
+      * <p>
+      * 空串 = 用模组自带的 sign.ttf。存在方块实体里而不是只存在客户端内存里，
+      * 是为了让所有玩家看到的字体一致：编辑的人选完，名字随方块实体同步给服务端、
+      * 再由服务端广播给其他客户端，各自去自己系统里找同名字体。
      */
     private String fontFamily = "";
     /** 大牌专用：完整版面参数（JSON） */
@@ -72,10 +72,10 @@ public class SignBlockEntity extends BlockEntity {
     }
 
     /**
-     * 渲染包围盒 = 整个模型（宽 15 / 高 12 / 深 15）。
-     * <p>
-     * 默认只有方块自己那 1×1×1。抬头看牌面时方块本体已经出了视锥，
-     * 整块牌就跟着不画了 —— 这就是「抬头牌子消失」的原因。
+      * 渲染包围盒 = 整个模型（宽 15 / 高 12 / 深 15）。
+      * <p>
+      * 默认只有方块自己那 1×1×1。抬头看牌面时方块本体已经出了视锥，
+      * 整块牌就跟着不画了 —— 这就是「抬头牌子消失」的原因。
      */
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
@@ -85,7 +85,7 @@ public class SignBlockEntity extends BlockEntity {
                 p.getX() + 8.0, p.getY() + 12.0, p.getZ() + 8.0);
     }
 
-    // ------------------------------------------------------------ 访问器
+    // 访问器
 
     public int getSignType() { return signType; }
 
@@ -110,11 +110,11 @@ public class SignBlockEntity extends BlockEntity {
     }
 
     /**
-     * 朝向以方块状态为准。
-     * <p>
-     * 之前只读自己的 {@code facing} 字段，而它是在 {@code onPlace} 里写的 ——
-     * {@code /setblock} 不触发 onPlace，于是所有用命令放的牌子都停在默认值 0（北），
-     * 牌面上永远是「北 N」。现在直接从 FACING 属性推，怎么放都对。
+      * 朝向以方块状态为准。
+      * <p>
+      * 之前只读自己的 facing 字段，而它是在 onPlace 里写的 ——
+      * /setblock 不触发 onPlace，于是所有用命令放的牌子都停在默认值 0（北），
+      * 牌面上永远是「北 N」。现在直接从 FACING 属性推，怎么放都对。
      */
     public int getFacing() {
         if (level != null) {
@@ -158,10 +158,10 @@ public class SignBlockEntity extends BlockEntity {
     public String getPosterName(int side) { return side == 1 ? getPosterName2() : getPosterName(); }
 
     /**
-     * 牌面比例编码 → 实际宽/高。
-     * <p>
-     * 集中放在这里，渲染层和界面共用同一套换算，避免两处各写一份导致不一致。
-     * 越界编码按默认 6:4 处理。
+      * 牌面比例编码 → 实际宽/高。
+      * <p>
+      * 集中放在这里，渲染层和界面共用同一套换算，避免两处各写一份导致不一致。
+      * 越界编码按默认 6:4 处理。
      */
     public static double ratioWH(int code) {
         switch (code) {
@@ -263,7 +263,7 @@ public class SignBlockEntity extends BlockEntity {
         }
     }
 
-    // ------------------------------------------------------------ NBT
+    // NBT
 
     @Override
     protected void saveAdditional(CompoundTag tag) {

@@ -3,9 +3,9 @@ package com.hzy.lupai.data;
 import java.nio.file.Path;
 
 /**
- * 离线诊断工具：跑一遍路口推算，把指定位置的每个牌面（每个驶离方向）的四个槽位打出来。
- * <p>
- * 用法：{@code java -cp <classes>:<gson.jar> com.hzy.lupai.data.JunctionDump <路网json> [x z]}
+  * 离线诊断工具：跑一遍路口推算，把指定位置的每个牌面（每个驶离方向）的四个槽位打出来。
+  * <p>
+  * 用法：java -cp <classes>:<gson.jar> com.hzy.lupai.data.JunctionDump <路网json> [x z]
  */
 public final class JunctionDump {
 

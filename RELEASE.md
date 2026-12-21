@@ -9,31 +9,42 @@
 
 | 项 | 值 |
 |---|---|
-| **版本** | `0.1.3`（`gradle.properties` 的 `mod_version`） |
-| **产物名** | `HRoadSIGN-0.1.3-1.20.1forge.jar` |
-| **构建时间** | 2026-12-20 08:21:31 |
-| **体积 / md5** | 6,664,074 B / `4af925cca0c3335620f449f67d25ed57` |
-| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.3-1.20.1forge.jar` |
-| **BUILD_VER** | 69（牌面缓存版本；0.1.2 从 68 bump 到 69，0.1.3 未动） |
-| **发布包** | `C:\Users\hzy\mcstudio\release\` 已刷新为 **0.1.3 六格**（2026-12-20 t17；`SHA256SUMS.txt` 6/6 自校验通过，六格 `\|v69`） |
+| **版本** | `0.1.4`（`gradle.properties` 的 `mod_version`） |
+| **产物名** | `HRoadSIGN-0.1.4-1.20.1forge.jar` |
+| **构建时间** | 2026-12-21 06:50:26 |
+| **体积 / md5** | 13,361,680 B / `98c6711a3235a93416a1a51ed57e4b34` |
+| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.4-1.20.1forge.jar` |
+| **BUILD_VER** | 69（牌面缓存版本；0.1.2 从 68 bump 到 69，0.1.3 / 0.1.4 未动） |
+| **发布包** | `C:\Users\hzy\mcstudio\release\` 已刷新为 **0.1.4 六格**（2026-12-21 t21；`SHA256SUMS.txt` 6/6 自校验通过，六格 `\|v69`） |
 | 平台 | Forge 47.4.15 / MC 1.20.1 / JDK 21 编译（release 17） |
 
-> ⚠ **`mods/` 里只允许有一个 `modId=lupai` 的 jar**。`build/libs` 里可能同时留着旧版构建产物（如 0.1.2）—— 拷进 mods 前认准 0.1.3 的名字与 md5（见上表 / `release/RELEASE.md` §2）。
+> ⚠ **`mods/` 里只允许有一个 `modId=lupai` 的 jar**。`build/libs` 里可能同时留着旧版构建产物（如 0.1.3 / 0.1.2）—— 拷进 mods 前认准 0.1.4 的名字与 md5（见上表 / `release/RELEASE.md` §2）。
 
 ### 同族产物（共享源 `hrsign-common`）
 
 | 目标 | 产物 | 备注 |
 |---|---|---|
-| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.3-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物（取代 1.21.1-Forge）**：6,660,336 B，mtime 2026-12-20 08:30:56，MD5 `74c4a102b3172fbbe84ffc59ac6dd98d`；NeoForge 21.1.268 / ModDevGradle 2.0.151；**无任何 mixin 配置**；从未实机 |
+| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.4-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物（取代 1.21.1-Forge）**：13,343,660 B，mtime 2026-12-21 08:43:40，MD5 `9b3df462136a42f006cf4b6934b733bf`；NeoForge 21.1.268 / ModDevGradle 2.0.151；**无任何 mixin 配置**；从未实机；t22 重出（含 WeatherDisplay / WeatherPainter） |
 | ~~1.21.1 Forge~~ | `hrsign-1211-forge/build/libs/*.jar`（0.1.1 止） | **已弃用，由 NeoForge 取代**（保留工程做参考，不再作为发布产物；`release/1.21.1-forge/` 目录已移除） |
-| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.3+mc1.21.1-fabric.jar` | 6,666,435 B @ 2026-12-20 08:30:09，MD5 `d78cbdd81928a0e8bfd6e467143561f8`；仅静态核验；车流 mixin 仍在 |
-| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.3+mc1.20.1-fabric.jar` | 5,891,628 B @ 2026-12-20 08:28:52，MD5 `2d92a8e448ca1190cc86f6d49d6ec3ad`；仅静态核验 |
-| 1.19.2 Forge | `hrsign-1192-forge/build/libs/HRoadSIGN-0.1.3+mc1.19.2-forge.jar` | 6,656,051 B @ 2026-12-20 08:35:47，MD5 `cbfca5552d8dbddc28c9cbf9564ef69e`；仅静态核验；无 `decor` 创造标签页 |
-| 1.19.2 Fabric | `hrsign-1192-fabric/build/libs/HRoadSIGN-0.1.3+mc1.19.2-fabric.jar` | 6,862,291 B @ 2026-12-20 08:36:08，MD5 `b101ded6bae94d8e73759986e88b5591`；仅静态核验；无创造标签页、无 `decor` 标签页 |
+| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.4+mc1.21.1-fabric.jar` | 13,353,833 B @ 2026-12-21 08:43:18，MD5 `a24a161c5b922f2e31b705254dd6c804`；仅静态核验；车流 mixin 仍在；t22 重出（含 WeatherDisplay / WeatherPainter） |
+| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.4+mc1.20.1-fabric.jar` | 13,349,828 B @ 2026-12-21 08:11:28，MD5 `fad28e7fe0df0df542503252ab621f91`；仅静态核验 |
+| 1.19.2 Forge | `hrsign-1192-forge/build/libs/HRoadSIGN-0.1.4+mc1.19.2-forge.jar` | 13,343,478 B @ 2026-12-21 08:07:51，MD5 `cdecb3637f7171c6d15213a2d76bc2c0`；仅静态核验；无 `decor` 创造标签页 |
+| 1.19.2 Fabric | `hrsign-1192-fabric/build/libs/HRoadSIGN-0.1.4+mc1.19.2-fabric.jar` | 13,549,649 B @ 2026-12-21 08:10:56，MD5 `1f3dca25aedaf514e11169ea7761b93a`；仅静态核验；无创造标签页、无 `decor` 标签页 |
 
 ---
 
 ## 2. 变更记录
+
+### 0.1.4 — 2026-12-21 06:50–08:43（BUILD_VER 69：道路标牌 road_sign / 道路测绘 road_tool·road_node·road_surface / 城市灯 7 款 + 中国结灯杆 festival_pole / OctaLod 八面体 impostor LOD / 牌面编辑器旋转手柄 / WeatherDisplay / t22 补 1.21.1 两格 / **发布包已刷新**）
+
+- **发布包刷新（t21）**：`C:\Users\hzy\mcstudio\release\` 已换成 **0.1.4 六格**（各格旧 0.1.3 已清）；`SHA256SUMS.txt` 重算并自校验 6/6；`rebuild-and-pack.ps1 -SkipBuild -VerifyOnly` 五层判据全过、六格 `|v69`。脚本 `$projects` / `check-buildver.ps1` 示例已改 0.1.4 文件名。GitHub Release v0.1.4 / CurseForge 六格回执见「### 发布」与 t21 交付记录。
+- **六格产物**（version 元数据均 0.1.4）：1.19.2-Forge 13,343,478 B @08:07:51 `cdecb363…`；1.19.2-Fabric 13,549,649 B @08:10:56 `1f3dca25…`；1.20.1-Forge 13,361,680 B @06:50:26 `98c6711a…`；1.20.1-Fabric 13,349,828 B @08:11:28 `fad28e7f…`；1.21.1-Fabric 13,353,833 B @08:43:18 `a24a161c…`（t22 重出）；1.21.1-NeoForge 13,343,660 B @08:43:40 `9b3df462…`（t22 重出）。
+- **0.1.4 内容**：道路标牌 `road_sign`（RoadSignBlock/Entity/Renderer/Shapes/Textures/Bars/EditScreen + SignFlagLibrary/SignFlagPickerScreen/RoadFlagShapePickScreen）；道路测绘 `road_tool` / `road_node` / `road_surface` + `road/*` 12 类 + `client/road/*` 5 类；城市灯 7 款 `lamp_crescent` / `lamp_solar` / `lamp_magnolia` / `lamp_weather` / `lamp_knot` / `lamp_ribbon` / `lamp_ink`（共用 `city_lamp` BE）+ `festival_pole` 中国结灯杆；`WeatherDisplay` / `WeatherPainter`；`OctaLod` 八面体 impostor（8 方向 atlas 4×2）；`SignLodRenderer` / `TrafficLightLodRenderer` 重写；`InfoScreenVbo`；`DecorVbo` 发光层优化；牌面编辑器旋转手柄 / 图形 `rot` / 整组选框随转；资源 `assets/lupai` 740 条（blockstates 32→43、`gantry_icons` 约 100）。
+- **同步**：t18（1201 链三格：core 同步 7 个 block 新类 + ModRefs/PosterNet 等；1201 桶 +33 新类 + 16 文件重转；`gen-1192.mjs` 补一批 1.19.2 API 补丁；1192 双端平台层 ModBlocks / BER / RoadNet）；t19（1211 链：1211 桶 46→78 java，两格 0.1.4）；**t22**（发现 1211 两格初版缺 `WeatherDisplay` / `WeatherPainter` + `CityLampRenderer` 旧版 → 补两个类 + 重生成 CityLampRenderer → 重编 1.21.1-Fabric / NeoForge：13,353,833 B `a24a161c…` / 13,343,660 B `9b3df462…`，旧 `710878ab…` / `074c5f6b…` 作废）。
+- **实机（t20）**：**只有 1.20.1-Forge dev `runClient` PASS**（进世界 fps 37–40、give 10 个新物品全成功、setblock 9 类新方块并渲染、road_sign 圆形「DOUANE」正常、DecorVbo/LOD 日志正常、0 崩溃）；其余 5 格仅静态核验。未验证：`RoadSignEditScreen` 打开（右键 screen 空）、灯杆标志牌槽位、`RoadToolItem` 交互、`OctaLod` 目视、`InfoScreenVbo` / `WeatherDisplay` 实机行为。
+- **已知降级（写进 `release/RELEASE.md` §1.3 / §5）**：Fabric 1.20.1/1.19.2：`road_tool` 鼠标键盘交互未接（选角/连线/Ctrl+Z/Enter）· `DecorBakedModelGuard` 未启用 · `onItemUseFirst`/`onLeftClickEntity` 不生效；1.21.1 Fabric/NeoForge：`RoadClient` 输入未接 · `RoadOverlay`/`RoadSurfaceRenderer` 未接 HUD·渲染钩子（不显示）· `OctaLod`/`DecorLod` 视锥剔除关闭；1.19.2 双端无 `decor` 创造标签页（0.1.4 的 7 路灯 / 节庆灯 / 道路标牌 / 道路工具在 1192 无标签条目，可 `/give`）。
+- **观察项**：既有模型 ERROR（`info_screen_user` / `gantry`）；新增 Forge Registry ID 漂移 WARN（`lamp_*` `Expected 1292 Got 1564`，旧世界 Forge 自动 remap，运行正常）。
+- **未部署**到用户 HZYMTR。
 
 ### 0.1.3 — 2026-12-20 08:21–08:36（BUILD_VER 69：牌面编辑器 v4 / 国标图标库 / 模板管理 / 渲染 VBO + 虚影·LOD 修复 / howtogo-connect / 1.21.1 改 **NeoForge** / **发布包已刷新**）
 

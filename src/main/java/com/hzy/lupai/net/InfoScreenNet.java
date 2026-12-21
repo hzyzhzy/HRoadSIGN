@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * 高速公路信息屏的网络包：退出编辑界面时，把「横杆长度 + 全部页文字 + 当前页 + 翻页动画 + 颜色」整份提交。
+  * 高速公路信息屏的网络包：退出编辑界面时，把「横杆长度 + 全部页文字 + 当前页 + 翻页动画 + 颜色」整份提交。
  */
 public final class InfoScreenNet {
 

@@ -17,19 +17,19 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 /**
- * 灯箱的<b>自管渲染管线</b>（照 NTE 的 sowcer 思路做的第一版）。
- * <p>
- * 为什么不走 MC 的 RenderType：Iris（Oculus）只接管 {@code RenderType → BufferBuilder → shader}
- * 这条路径，并用它做 TAA / bloom。之前用 {@code VertexBuffer.drawWithShader} 延迟到阶段外画，
- * 结果是「画得出来就进不了后处理（拖影），进了后处理又状态不对（外壳消失）」——
- * 12 种组合都验证过，这条路在 Iris 下没有解。
- * <p>
- * 这里改成 NTE 的做法：<b>自己的 shader</b>（{@code assets/lupai/shaders/core/lupai_lamp}）、
- * <b>自己的 VAO/VBO/IBO</b>，直接 {@code GlStateManager} 掉 GL。Iris 拦的是
- * {@code RenderSystem.setShader}，不是裸 GL 调用，所以这条路径它不介入。
- * <p>
- * 当前是非实例化第一版：每个灯箱一次 draw。验证「能画出来、位置对、开光影可见」之后
- * 再换成 instance buffer 一次画完 —— 那才是 NTE 的最终形态。
+  * 灯箱的自管渲染管线（照 NTE 的 sowcer 思路做的第一版）。
+  * <p>
+  * 为什么不走 MC 的 RenderType：Iris（Oculus）只接管 RenderType → BufferBuilder → shader
+  * 这条路径，并用它做 TAA / bloom。之前用 VertexBuffer.drawWithShader 延迟到阶段外画，
+  * 结果是「画得出来就进不了后处理（拖影），进了后处理又状态不对（外壳消失）」——
+  * 12 种组合都验证过，这条路在 Iris 下没有解。
+  * <p>
+  * 这里改成 NTE 的做法：自己的 shader（assets/lupai/shaders/core/lupai_lamp）、
+  * 自己的 VAO/VBO/IBO，直接 GlStateManager 掉 GL。Iris 拦的是
+  * RenderSystem.setShader，不是裸 GL 调用，所以这条路径它不介入。
+  * <p>
+  * 当前是非实例化第一版：每个灯箱一次 draw。验证「能画出来、位置对、开光影可见」之后
+  * 再换成 instance buffer 一次画完 —— 那才是 NTE 的最终形态。
  */
 public final class LampShaderRenderer {
 
@@ -133,8 +133,8 @@ public final class LampShaderRenderer {
         shader.safeGetUniform("ProjMat").set(RenderSystem.getProjectionMatrix());
         shader.apply();
 
-        // ⚠ 必须设雾参数：MC 的 entity shader 里 fog.glsl 会把颜色混向 FogColor，
-        //   FogStart/FogEnd 为 0 时整块被混成雾色（=天空色），看起来就是「模型消失」。
+        // 必须设雾参数：MC 的 entity shader 里 fog.glsl 会把颜色混向 FogColor，
+        // FogStart/FogEnd 为 0 时整块被混成雾色（=天空色），看起来就是「模型消失」。
         RenderSystem.setShaderFogStart(1.0E7F);
         RenderSystem.setShaderFogEnd(1.0E7F);
 
@@ -178,10 +178,10 @@ public final class LampShaderRenderer {
     }
 
     /**
-     * 帧末统一画：<b>shader.apply() 只做一次</b>，然后循环 draw。
-     * <p>
-     * 之前是每个灯箱一次 draw → 每次都 apply（绑 program + 上传 uniform），
-     * 实测 5 ms/次，12 个灯箱直接把帧率打到 8 fps。
+      * 帧末统一画：shader.apply() 只做一次，然后循环 draw。
+      * <p>
+      * 之前是每个灯箱一次 draw → 每次都 apply（绑 program + 上传 uniform），
+      * 实测 5 ms/次，12 个灯箱直接把帧率打到 8 fps。
      */
     public static void flush(ResourceLocation tex) {
         if (com.hzy.lupai.debug.BenchHarness.ENABLED) com.hzy.lupai.debug.BenchStats.flushCalls++;
@@ -195,8 +195,8 @@ public final class LampShaderRenderer {
         RenderSystem.assertOnRenderThread();
         RenderSystem.setShaderTexture(0, tex);
 
-        // ⚠ 必须设雾参数：MC 的 entity shader 里 fog.glsl 会把颜色混向 FogColor，
-        //   FogStart/FogEnd 为 0 时整块被混成雾色（=天空色），看起来就是「模型消失」。
+        // 必须设雾参数：MC 的 entity shader 里 fog.glsl 会把颜色混向 FogColor，
+        // FogStart/FogEnd 为 0 时整块被混成雾色（=天空色），看起来就是「模型消失」。
         RenderSystem.setShaderFogStart(1.0E7F);
         RenderSystem.setShaderFogEnd(1.0E7F);
 
@@ -212,7 +212,7 @@ public final class LampShaderRenderer {
             GlStateManager._glBindVertexArray(vaoId);
             for (Matrix4f m : PENDING) {
                 // 每个灯箱 set + apply（apply 会绑 program 并上传全部 uniform）。
-                // ⚠ 不要用 MODEL_VIEW_MATRIX.upload() 做增量：实测抛 NPE（location 没就绪）。
+                // 不要用 MODEL_VIEW_MATRIX.upload() 做增量：实测抛 NPE（location 没就绪）。
                 shader.safeGetUniform("ModelViewMat").set(m);
                 shader.safeGetUniform("ProjMat").set(RenderSystem.getProjectionMatrix());
                 shader.apply();

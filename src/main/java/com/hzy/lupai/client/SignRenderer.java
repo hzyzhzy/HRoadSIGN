@@ -27,10 +27,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 路牌方块实体渲染器（客户端）。
- * <p>
- * 贴图来源：{@link SignDataProvider} 动态绘制 → 磁盘缓存 → 这里转成 GPU 纹理并注册。
- * 同一张牌只在第一次渲染时上传纹理，之后复用 {@link ResourceLocation}。
+  * 路牌方块实体渲染器（客户端）。
+  * <p>
+  * 贴图来源：{@link SignDataProvider} 动态绘制 → 磁盘缓存 → 这里转成 GPU 纹理并注册。
+  * 同一张牌只在第一次渲染时上传纹理，之后复用 {@link ResourceLocation}。
  */
 public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
@@ -149,6 +149,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     public void render(SignBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
         ensureModels();
+        NearLodTracker.mark(NearLodTracker.Kind.SIGN, be.getBlockPos());
         // 记进远景索引：区块卸载后 afterEntities 那边还要靠它画低模
         SignLodIndex.remember(be);
         BlockState state = be.getBlockState();
@@ -180,8 +181,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
         // 自己做一次粗剔除：shouldRenderOffScreen=true 关掉了视锥剔除，
         // 背对着牌（甚至隔着几十格）也照样提交一千多个面 —— 实测这是卡顿的主因。
-        // ⚠ 门槛必须留够余量：站在牌子底下抬头看牌面时，方块本体在视野外、牌还在视野里，
-        //   卡太紧就会「一抬头牌子就没了」。所以距离门槛放到 32、点积放到 -0.5。
+        // 门槛必须留够余量：站在牌子底下抬头看牌面时，方块本体在视野外、牌还在视野里，
+        // 卡太紧就会「一抬头牌子就没了」。所以距离门槛放到 32、点积放到 -0.5。
         double wx = be.getBlockPos().getX() + 0.5;
         double wz = be.getBlockPos().getZ() + 0.5;
         var cam = Minecraft.getInstance().gameRenderer.getMainCamera();
@@ -189,8 +190,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         double cx = wx - camPos.x;
         double cy = (be.getBlockPos().getY() + 5.5) - camPos.y;
         double cz = wz - camPos.z;
-        // ⚠ 距离只算水平（XZ）。之前用 3D 距离，站得高的时候垂直差随手就是十几格，
-        //   水平还差 28 格时 dist 已经超过视距门槛 —— 表现就是「站越高牌子越早消失」。
+        // 距离只算水平（XZ）。之前用 3D 距离，站得高的时候垂直差随手就是十几格，
+        // 水平还差 28 格时 dist 已经超过视距门槛 —— 表现就是「站越高牌子越早消失」。
         double dist = Math.sqrt(cx * cx + cz * cz);
         double dist3d = Math.sqrt(cx * cx + cy * cy + cz * cz);
         // 只在「明确在正后方」时才跳过：门槛放到 64 格、角度放到 -0.9（约 154°）。
@@ -211,7 +212,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             default -> 0;
         };
 
-        // ---- 完整模型严格止于游戏视距；放大只改变屏幕取样，不延长模型绘制距离。
+        // 完整模型严格止于游戏视距；放大只改变屏幕取样，不延长模型绘制距离。
         // 游戏视距外交给 SignLodRenderer，进入 voxy 区域后只剩低模，避免完整 OBJ
         // 在远景继续提交上千面、和 LOD 粗模重叠或造成帧率下降。
         double base = viewDistanceBlocks();
@@ -262,17 +263,17 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
                 // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
                 + "|i" + System.identityHashCode(be)
-                // ⚠⚠ <b>逻辑版本必须进签名。</b>sig 里前面那几项（路名/cacheKey/朝向…）
-                //   在「取数逻辑改了但 BE 内容还没更新」时是<b>完全不变</b>的，
-                //   于是 sig 命中、LOC 里还是旧贴图，bigTexture() 本次会话一次都不会再调 ——
-                //   表现就是「改了逻辑、重启进游戏，牌面一个像素都没变」。
-                //   加上版本号后，换代即重画。
+                // 逻辑版本必须进签名。sig 里前面那几项（路名/cacheKey/朝向…）
+                // 在「取数逻辑改了但 BE 内容还没更新」时是完全不变的，
+                // 于是 sig 命中、LOC 里还是旧贴图，bigTexture() 本次会话一次都不会再调 ——
+                // 表现就是「改了逻辑、重启进游戏，牌面一个像素都没变」。
+                // 加上版本号后，换代即重画。
                 //
-                // ⚠ 这里用 BUILD_VER（代码版本）而不是 cacheTag()（含 dataRev）：
-                //   玩家改一个路名会让 dataRev+1，若 sig 跟着变，<b>视野里每一块牌</b>
-                //   都要重新走 bigTexture → 重绘 2268×1513 → 重新上传 GPU —— 那正是
-                //   「改完路名又卡一次」的来源。改名只需要让<b>被波及的那几块</b>重画，
-                //   而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
+                // 这里用 BUILD_VER（代码版本）而不是 cacheTag()（含 dataRev）：
+                // 玩家改一个路名会让 dataRev+1，若 sig 跟着变，视野里每一块牌
+                // 都要重新走 bigTexture → 重绘 2268×1513 → 重新上传 GPU —— 那正是
+                // 「改完路名又卡一次」的来源。改名只需要让被波及的那几块重画，
+                // 而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
                 + "|v" + SignContent.BUILD_VER;
         // 海报牌：把本地图库版本号拼进签名。
         // 其他玩家从服务端拿到的图落盘后，PosterLibrary.rescan() 会让 revision 自增，
@@ -296,12 +297,12 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                                     : SignDataProvider.smallTexture(be, theme);
             if (tex == null) {
                 // 没内容（howtogo 路网里找不到这个路口、或者牌还没配内容）：
-                // ⚠ 不能直接 return —— 粗模是无条件画的，那样就成了「远处有牌子、走近整块消失」。
+                // 不能直接 return —— 粗模是无条件画的，那样就成了「远处有牌子、走近整块消失」。
                 // 给一张占位牌面，至少让人看见这一格上确实有块牌。
                 loc = placeholderFace();
                 if (loc == null) return;
             } else {
-                // ⚠ texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
+                // texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
                 // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
                 // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
                 String texKey = sig;
@@ -315,7 +316,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
 
         final ResourceLocation panelLoc = loc;
         // 双面海报牌右侧牌面（m_panel_r）的贴图：没选图就回退成左图
-        // ⚠ 必须带 sig 缓存判断 —— 否则每帧都调 bigTexture（会刷「POSTER 诊断」日志、白算）
+        // 必须带 sig 缓存判断 —— 否则每帧都调 bigTexture（会刷「POSTER 诊断」日志、白算）
         ResourceLocation locR = null;
         if (poster2Kind) {
             if (sig.equals(SIG_R.get(bp))) {
@@ -363,7 +364,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 mat -> (mat != null && mat.contains("metal")) ? METAL_TEX
                         : ((mat != null && mat.contains("panel_r")) ? panelLocR : panelLoc));
 
-        // ---- 出口编号小牌（立在牌顶上方，独立小牌 + 竖杆延伸 + 扣件）----
+        // 出口编号小牌（立在牌顶上方，独立小牌 + 竖杆延伸 + 扣件）
         if (poster2Kind) {
             float wl = (float) (4.0 * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioL));
             float wr = (float) (4.0 * com.hzy.lupai.block.SignBlockEntity.ratioWH(ratioR));
@@ -385,10 +386,10 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     private static long lastDistanceLogAt;
 
     /**
-     * 没内容时的占位牌面：一块深蓝底 + 浅色边框的牌子。
-     * <p>
-     * 比「什么都不画」强 —— 空牌在远处有粗模、走近却整块消失，看起来像幽灵。
-     * 内容补上之后（路网加载 / 手填文字）签名变了，会自动换成真牌面。
+      * 没内容时的占位牌面：一块深蓝底 + 浅色边框的牌子。
+      * <p>
+      * 比「什么都不画」强 —— 空牌在远处有粗模、走近却整块消失，看起来像幽灵。
+      * 内容补上之后（路网加载 / 手填文字）签名变了，会自动换成真牌面。
      */
     private static ResourceLocation placeholderFace() {
         return upload("__lupai_placeholder_face", makePlaceholderFace());
@@ -409,13 +410,13 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     }
 
     /**
-     * 远景低模：一块牌面薄板 + 一根立柱，2 个 box（12 个面），顶点色、不加载牌面贴图。
-     * 几百块牌的远景开销可以忽略。
+      * 远景低模：一块牌面薄板 + 一根立柱，2 个 box（12 个面），顶点色、不加载牌面贴图。
+      * 几百块牌的远景开销可以忽略。
      */
     private static void renderLowDetail(boolean big, PoseStack pose, MultiBufferSource buf) {
         org.joml.Matrix4f m = pose.last().pose();
-        // ⚠ 不能强转：acceleratedrendering + Iris 会传 IrisEntityAcceleratableBufferSource，
-        //    它不是 BufferSource 的子类，强转必崩（视距设小以后牌子很快进低模，就必现）。
+        // 不能强转：acceleratedrendering + Iris 会传 IrisEntityAcceleratableBufferSource，
+        // 它不是 BufferSource 的子类，强转必崩（视距设小以后牌子很快进低模，就必现）。
         if (!(buf instanceof net.minecraft.client.renderer.MultiBufferSource.BufferSource src)) {
             return;   // 不是 BufferSource 就不画低模，总比崩掉好
         }
@@ -461,13 +462,13 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     }
 
     /**
-     * 远景模组（voxy / Distant Horizons）自己的 LOD 半径（格）。
-     * 低模最多画到这个距离，再远就交给它们的 LOD 地形。
-     * 都没装就返回 0。
+      * 远景模组（voxy / Distant Horizons）自己的 LOD 半径（格）。
+      * 低模最多画到这个距离，再远就交给它们的 LOD 地形。
+      * 都没装就返回 0。
      */
     public static double lodDistanceBlocks() {
-        // ⚠ 必须缓存：这个方法每帧会被 LOD 渲染器调用，而它要读 config 文件 + 跑正则。
-        //   不缓存等于每帧读一次磁盘，实测直接把帧率从 165 打到 10。
+        // 必须缓存：这个方法每帧会被 LOD 渲染器调用，而它要读 config 文件 + 跑正则。
+        // 不缓存等于每帧读一次磁盘，实测直接把帧率从 165 打到 10。
         long now = System.currentTimeMillis();
         if (lodCacheAt != 0L && now - lodCacheAt < 5000L) return lodCached;
         lodCacheAt = now;
@@ -512,9 +513,9 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     public static double viewDistanceBlocks() {
         try {
             Minecraft mc = Minecraft.getInstance();
-            // ⚠ 用玩家设置值 renderDistance()，不要用 getEffectiveRenderDistance()：
-            //    后者是 Embeddium/Sodium 的「有效」值，光影或优化组件会把它砍掉一半，
-            //    结果高模距离只有真实视距的一半（实测 12 区块 → 只画到 96 格）。
+            // 用玩家设置值 renderDistance()，不要用 getEffectiveRenderDistance()：
+            // 后者是 Embeddium/Sodium 的「有效」值，光影或优化组件会把它砍掉一半，
+            // 结果高模距离只有真实视距的一半（实测 12 区块 → 只画到 96 格）。
             int chunks = Math.max(2, mc.options.renderDistance().get());
             return chunks * 16.0;
         } catch (Throwable t) {
@@ -542,8 +543,8 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     }
 
     /**
-     * 在一个牌面（panelLeft~panelRight）上方画「出口编号小牌」：
-     * 小牌立在牌顶上方（高度按 2:1），盖住的竖杆向上延伸到小牌顶并加扣件。
+      * 在一个牌面（panelLeft~panelRight）上方画「出口编号小牌」：
+      * 小牌立在牌顶上方（高度按 2:1），盖住的竖杆向上延伸到小牌顶并加扣件。
      */
     private static void renderExitSide(PoseStack pose, MultiBufferSource buf, int light,
                                        SignBlockEntity be, int side,
@@ -615,11 +616,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     }
 
     /**
-     * 玩家是否在「远程放大观看」。
-     * <p>
-     * 用 {@code Camera#getFov()}（voxy 里 getGameFoV 读的也是这个）——
-     * 它是<b>实际生效</b>的 FOV，望远镜、缩放键、药水效果全算进去了；
-     * 读 {@code options.fov()} 只是设置值，开镜时不会变。
+      * 玩家是否在「远程放大观看」。
+      * <p>
+      * 用 Camera#getFov()（voxy 里 getGameFoV 读的也是这个）——
+      * 它是实际生效的 FOV，望远镜、缩放键、药水效果全算进去了；
+      * 读 options.fov() 只是设置值，开镜时不会变。
      */
     public static boolean zoomedIn() {
         try {

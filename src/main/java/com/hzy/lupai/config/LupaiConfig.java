@@ -3,11 +3,11 @@ package com.hzy.lupai.config;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 /**
- * 本模组的可配置项。
- * <p>
- * ⚠ 注册类型是 {@code ModConfig.Type.CLIENT}（见 {@code Lupai.java}）：<b>专用服务器上这份 toml
- * 根本不会被读</b>，直接 {@code .get()} 会抛异常。所以所有取值都必须走本类下面那几个
- * {@code mtrXxx()} 静态兜底方法 —— 异常时退回代码里的默认值，绝不能把异常漏给列车逻辑。
+  * 本模组的可配置项。
+  * <p>
+  * 注册类型是 ModConfig.Type.CLIENT（见 Lupai.java）：专用服务器上这份 toml
+  * 根本不会被读，直接 .get() 会抛异常。所以所有取值都必须走本类下面那几个
+  * mtrXxx() 静态兜底方法 —— 异常时退回代码里的默认值，绝不能把异常漏给列车逻辑。
  */
 public final class LupaiConfig {
 
@@ -98,11 +98,11 @@ public final class LupaiConfig {
     private LupaiConfig() {
     }
 
-    // ------------------------------------------------------------------ 列车侧的兜底读取
+    // 列车侧的兜底读取
     // 服务器上没有 lupai-client.toml ⇒ .get() 抛异常。所有列车逻辑一律走这层，
     // 取值失败就用代码默认值，绝不把异常抛给 MTR。
-    // ⚠ 必须带缓存：这些方法会被「每列车每 tick」调好几次，
-    //   而 .get() 在配置没加载时是「抛异常」，每 tick 造几个异常足以把 tick 拖垮。
+    // 必须带缓存：这些方法会被「每列车每 tick」调好几次，
+    // 而 .get() 在配置没加载时是「抛异常」，每 tick 造几个异常足以把 tick 拖垮。
 
     private static volatile long snapAt = 0L;
     private static volatile boolean snapEnable = true;

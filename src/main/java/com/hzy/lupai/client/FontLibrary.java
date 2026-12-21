@@ -11,15 +11,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 系统字体库：把本机装的所有字体列出来供路牌使用。
- * <p>
- * <b>为什么存在这里而不是画牌的时候现查</b>：{@code GraphicsEnvironment} 第一次枚举要扫整个字体目录，
- * 几十到几百毫秒，放到渲染线程里会卡帧。这里只在后台做一次，之后全是纯内存查表。
- * <p>
- * <b>跨玩家一致性</b>：路牌上存的只是<b>字体族名</b>。A 玩家选了「微软雅黑」，名字随方块实体同步到
- * 服务端再广播出去，B 玩家收到后去<b>自己</b>系统里找同名字体渲染 —— 所以大家看到的是同一种字体，
- * 前提是两边都装了它。B 那边没有时 {@link #get} 返回 null，绘制端回退到内置 sign.ttf，
- * 并在界面上明确标出来，不会静默变成别的样子。
+  * 系统字体库：把本机装的所有字体列出来供路牌使用。
+  * <p>
+  * 为什么存在这里而不是画牌的时候现查：GraphicsEnvironment 第一次枚举要扫整个字体目录，
+  * 几十到几百毫秒，放到渲染线程里会卡帧。这里只在后台做一次，之后全是纯内存查表。
+  * <p>
+  * 跨玩家一致性：路牌上存的只是字体族名。A 玩家选了「微软雅黑」，名字随方块实体同步到
+  * 服务端再广播出去，B 玩家收到后去自己系统里找同名字体渲染 —— 所以大家看到的是同一种字体，
+  * 前提是两边都装了它。B 那边没有时 {@link #get} 返回 null，绘制端回退到内置 sign.ttf，
+  * 并在界面上明确标出来，不会静默变成别的样子。
  */
 public final class FontLibrary {
 
@@ -90,9 +90,9 @@ public final class FontLibrary {
     }
 
     /**
-     * 按名字取 {@link Font}（64pt，调用方自己 {@code deriveFont} 到需要的字号）。
-     *
-     * @return null 表示用内置字体（名字为空）或系统里没有这个字体
+      * 按名字取 {@link Font}（64pt，调用方自己 deriveFont 到需要的字号）。
+      *
+      * @return null 表示用内置字体（名字为空）或系统里没有这个字体
      */
     public static Font get(String family) {
         if (isBuiltin(family)) return null;

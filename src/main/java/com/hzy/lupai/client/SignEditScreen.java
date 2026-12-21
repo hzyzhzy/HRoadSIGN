@@ -18,17 +18,17 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 路牌文字编辑界面。
- * <p>
- * 中间是当前牌面的实时预览，每个文字槽位都能直接点；点中之后镜头会
- * <b>非线性地放大 2 倍并聚焦到那个位置</b>（缓出三次曲线，约 0.2 秒），
- * 然后在下面打字、回车生效，世界里的牌子立刻重画。
- * <p>
- * 顶部有「手动编辑」开关：
- * <ul>
- *   <li>关闭（默认）：内容跟着路网自动算，和以前一样；</li>
- *   <li>打开：先按自动内容算一遍，之后不再自动更新，全按这里编辑的文字来。</li>
- * </ul>
+  * 路牌文字编辑界面。
+  * <p>
+  * 中间是当前牌面的实时预览，每个文字槽位都能直接点；点中之后镜头会
+  * 非线性地放大 2 倍并聚焦到那个位置（缓出三次曲线，约 0.2 秒），
+  * 然后在下面打字、回车生效，世界里的牌子立刻重画。
+  * <p>
+  * 顶部有「手动编辑」开关：
+  * <ul>
+  * <li>关闭（默认）：内容跟着路网自动算，和以前一样；</li>
+  * <li>打开：先按自动内容算一遍，之后不再自动更新，全按这里编辑的文字来。</li>
+  * </ul>
  */
 public class SignEditScreen extends Screen {
 
@@ -81,14 +81,14 @@ public class SignEditScreen extends Screen {
     private int previewW, previewH;
     private int uploadedFor = Integer.MIN_VALUE;
 
-    // ---- 镜头（预览视口）：zoom + 聚焦中心（画布坐标）
+    // 镜头（预览视口）：zoom + 聚焦中心（画布坐标）
     private float zoom = 1f;
     private float cx = (float) (CANVAS_W / 2), cy = (float) (CANVAS_H / 2);
     private float zoomFrom = 1f, zoomTo = 1f;
     private float cxFrom, cyFrom, cxTo, cyTo;
     private float animT = 1f;
 
-    // ---- 3D 倾斜（跟随鼠标）
+    // 3D 倾斜（跟随鼠标）
     private float tiltX, tiltY;          // 当前角度
     private float tiltXTo, tiltYTo;      // 目标角度
     /** 最大倾斜角（度） */
@@ -122,7 +122,7 @@ public class SignEditScreen extends Screen {
         return (level != null && level.getBlockEntity(pos) instanceof SignBlockEntity sbe) ? sbe : null;
     }
 
-    // ------------------------------------------------------------ 布局
+    // 布局
 
     private int pvX() {
         return (this.width - previewW) / 2;
@@ -152,8 +152,8 @@ public class SignEditScreen extends Screen {
         }
 
         // 操作区两行：
-        //   第一行 [自动获取] [编辑：正面/背面]
-        //   第二行 [输入框 ............] [应用]
+        // 第一行 [自动获取] [编辑：正面/背面]
+        // 第二行 [输入框 ............] [应用]
         // 关闭挪到标题栏右侧。一行塞四个一定挤爆（previewW 只有 330 左右）。
         int barY = pvY() + previewH + 6;
 
@@ -294,8 +294,8 @@ public class SignEditScreen extends Screen {
     }
 
     /**
-     * 某个槽位「此刻牌面上显示的文字」：自定义过就是自定义的，否则按服务端存的版面算出来。
-     * 编辑时用它预填输入框，点开就能直接改。
+      * 某个槽位「此刻牌面上显示的文字」：自定义过就是自定义的，否则按服务端存的版面算出来。
+      * 编辑时用它预填输入框，点开就能直接改。
      */
     private String currentText(String slot) {
         SignBlockEntity sbe = be();
@@ -366,7 +366,7 @@ public class SignEditScreen extends Screen {
         say("已应用：" + LABELS.get(selected));
     }
 
-    // ------------------------------------------------------------ 镜头动画
+    // 镜头动画
 
     private void flyTo(double tx, double ty, float tz) {
         zoomFrom = zoom;
@@ -427,14 +427,14 @@ public class SignEditScreen extends Screen {
         return new int[]{sx, sy, sw, sh};
     }
 
-    // ------------------------------------------------------------ 预览贴图
+    // 预览贴图
 
     private void uploadPreview(SignBlockEntity sbe) {
         if (sbe == null) return;
-        // ⚠ 签名必须覆盖所有会影响贴图的字段。
-        //    之前只算了 manualEdit / customText / roadName / facing，漏掉字体（还有主题、海报）——
-        //    于是改字体时 hash 不变，函数当场 return，预览一直停在旧字体上，
-        //    非得像用户说的那样"再改一个字"才因为 customText 变了而重画。
+        // 签名必须覆盖所有会影响贴图的字段。
+        // 之前只算了 manualEdit / customText / roadName / facing，漏掉字体（还有主题、海报）——
+        // 于是改字体时 hash 不变，函数当场 return，预览一直停在旧字体上，
+        // 非得像用户说的那样"再改一个字"才因为 customText 变了而重画。
         int hash = (sbe.isManualEdit() + "|" + sbe.getCustomText() + "|" + sbe.getFontFamily()
                 + "|" + sbe.getTheme() + "|" + sbe.getPosterName() + "|" + sbe.getCacheKey()
                 + "|" + sbe.getRoadName() + "|" + sbe.getRoadEn()).hashCode()
@@ -469,9 +469,9 @@ public class SignEditScreen extends Screen {
     }
 
     /**
-     * 小牌预览：直接把整块模型（牌面 + 立柱）画进界面。
-     * 切「正面 / 背面」时模型绕 Y 轴真的转 180°（不是换一张贴图），
-     * 同时非线性推近一点，手感和大牌点槽位那套一致。
+      * 小牌预览：直接把整块模型（牌面 + 立柱）画进界面。
+      * 切「正面 / 背面」时模型绕 Y 轴真的转 180°（不是换一张贴图），
+      * 同时非线性推近一点，手感和大牌点槽位那套一致。
      */
     private void renderSmall3D(GuiGraphics g, SignBlockEntity sbe, int x, int y,
                                int mouseX, int mouseY) {
@@ -503,7 +503,7 @@ public class SignEditScreen extends Screen {
         var pose = new com.mojang.blaze3d.vertex.PoseStack();
         pose.translate(x + previewW / 2.0, y + previewH / 2.0, 200.0);
         // 用负 Y 缩放把「Y 朝上」的模型塞进「Y 朝下」的界面。
-        // ⚠ 别改成 rotateX(180)：那是纯旋转，会把牌子的正面转到背面去，文字就镜像了。
+        // 别改成 rotateX(180)：那是纯旋转，会把牌子的正面转到背面去，文字就镜像了。
         pose.scale(scale, -scale, scale);
 
         var rot = new org.joml.Quaternionf();
@@ -530,7 +530,7 @@ public class SignEditScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------ 渲染
+    // 渲染
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
@@ -684,8 +684,8 @@ public class SignEditScreen extends Screen {
     }
 
     /**
-     * 把屏幕点按当前的倾斜矩阵逆变换回「未倾斜的 2D 坐标」。
-     * 仿射矩阵是 x' = cos(ry)·dx、y' = sin(rx)sin(ry)·dx + cos(rx)·dy，直接解回来即可。
+      * 把屏幕点按当前的倾斜矩阵逆变换回「未倾斜的 2D 坐标」。
+      * 仿射矩阵是 x' = cos(ry)·dx、y' = sin(rx)sin(ry)·dx + cos(rx)·dy，直接解回来即可。
      */
     private double[] untransform(double mx, double my) {
         double ox = pvX() + previewW / 2.0;
@@ -708,7 +708,7 @@ public class SignEditScreen extends Screen {
         double[] mapped = untransform(mx, my);
         double ux = mapped[0], uy = mapped[1];
 
-        // ⚠ 只有落在预览区里才去判槽位 —— 否则放大后槽位的屏幕矩形会伸到
+        // 只有落在预览区里才去判槽位 —— 否则放大后槽位的屏幕矩形会伸到
         // 下面的按钮条上，点「应用 / 关闭」会被槽位先吃掉（实测就是这么误触的）。
         boolean inPreview = ux >= pvX() && ux < pvX() + previewW
                 && uy >= pvY() && uy < pvY() + previewH;

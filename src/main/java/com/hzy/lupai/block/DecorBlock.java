@@ -18,10 +18,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 通用道路装饰方块（护栏 / 隔离栏 / 隔离带 / 轮廓桩 / 鱼骨线）。
- * <p>
- * 几何完全来自 OBJ（渲染在 {@code DecorRenderer}），方块本身只占放下那一格。
- * 「鱼骨线」是贴地标线：<b>没有碰撞体积</b>（只保留一个很薄的选中框，方便准星指到后拆掉）。
+  * 通用道路装饰方块（护栏 / 隔离栏 / 隔离带 / 轮廓桩 / 鱼骨线）。
+  * <p>
+  * 几何完全来自 OBJ（渲染在 DecorRenderer），方块本身只占放下那一格。
+  * 「鱼骨线」是贴地标线：没有碰撞体积（只保留一个很薄的选中框，方便准星指到后拆掉）。
  */
 public class DecorBlock extends HorizontalDirectionalBlock implements EntityBlock {
 
@@ -101,11 +101,11 @@ public class DecorBlock extends HorizontalDirectionalBlock implements EntityBloc
         return new DecorBlockEntity(pos, state);
     }
 
-    // ------------------------------------------------------------------ 路灯：灯头位置的光源
+    // 路灯：灯头位置的光源
 
     /**
-     * 路灯光源方块的放置点（模型局部坐标，y=0 即灯所在那一层的地面）。
-     * 4 个四处散开：沿灯臂方向 x = -3.4 / -1.15 / +1.15 / +3.4，把地面照亮得更均匀。
+      * 路灯光源方块的放置点（模型局部坐标，y=0 即灯所在那一层的地面）。
+      * 4 个四处散开：沿灯臂方向 x = -3.4 / -1.15 / +1.15 / +3.4，把地面照亮得更均匀。
      */
     private static final float[][] LAMP_HEADS = {
             {-3.4f, 0f, 0.5f}, {-1.15f, 0f, 0.5f}, {1.15f, 0f, 0.5f}, {3.4f, 0f, 0.5f}};
@@ -139,7 +139,7 @@ public class DecorBlock extends HorizontalDirectionalBlock implements EntityBloc
 
     private void removeLampLights(net.minecraft.world.level.Level level, BlockPos pos, BlockState state) {
         for (BlockPos lp : lampLightPositions(pos, state.getValue(FACING))) {
-            if (level.getBlockState(lp).is(ModBlocks.LAMP_LIGHT.get())) {
+            if (level.getBlockState(lp).is(ModBlocks.LAMP_LIGHT.get()) && !CityLampBlock.isClaimedByNeighbor(level, lp, pos)) {
                 level.setBlock(lp, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
             }
         }
@@ -188,7 +188,7 @@ public class DecorBlock extends HorizontalDirectionalBlock implements EntityBloc
         return getShape(state, level, pos, ctx);
     }
 
-    // ------------------------------------------------------------------ 线形诱导标：扳手调节旋转角度
+    // 线形诱导标：扳手调节旋转角度
 
     @Override
     public net.minecraft.world.InteractionResult use(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,

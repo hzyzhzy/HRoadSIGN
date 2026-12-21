@@ -1,86 +1,198 @@
 package com.hzy.lupai.client;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
-/**
- * 八面体 LOD impostor：8 个三角面对应 8 个对角方向 (±1,±1,±1)/√3，每面直接贴该方向的正交投影整格透明图。
- * atlas 4 列 × 2 行（格序 idx=(sx>0?1:0)|(sy>0?2:0)|(sz>0?4:0)）；三角面三顶点(k=0,1,2) 在格内 UV 固定为
- * (0,1),(1,1),(0.5,0) → 整格投影图铺进三角面，透明底由 alpha cutout 裁掉。出图见 tools/bake_lod_impostor.py。
- * 只画外法线朝向相机的 4 个面；顶点绕序按外法线 CCW；法线为面法线（避免 Oculus 光影翻法线变暗）。
- */
-public final class OctaLod {
-    private OctaLod() {}
+import java.util.LinkedHashMap;
 
-    private static final float INVSQRT3 = 1f / (float) Math.sqrt(3.0);
+/** 八向投影按零件选格，杆脚和挂点始终在各自的模型坐标上。 */
+final class OctaLod {
+    static final int POST = 0, RAIL = 1, PANEL = 2, BADGE = 3, CAMERA = 4, ROAD = 5,
+            ROUND = 6, SCREEN = 7, VERTICAL = 8, HORIZONTAL = 9, LENS = 10, TRUSS = 11,
+            WAVE_DOUBLE = 12, WAVE_TRIPLE = 13, FENCE = 14, MEDIAN_GREEN = 15;
+    private static final int WHITE = 0xffffff;
+    private final RenderType[] types = new RenderType[4];
+    private final RenderType knotType;
+    private final LinkedHashMap<RenderType, BufferBuilder> fixed = new LinkedHashMap<>();
+    private final LinkedHashMap<String, CitySheet> citySheets = new LinkedHashMap<>();
+    private final MultiBufferSource.BufferSource buffers;
+    private final Vector3f camera = new Vector3f();
+    private PoseStack.Pose pose;
+    private int view;
+    private float sin, cos;
+    private int ambientLight = LightTexture.pack(0, 15);
+    private boolean brightAll;
 
-    /** 世界相机位置 → 实例局部（对应 pose 的 translate(bx+0.5,by,bz+0.5)·rotY(180°-facing·90°)）。 */
-    public static Vector3f toLocal(double camX, double camY, double camZ, int bx, int by, int bz, int facing) {
-        return new Vector3f((float) (camX - (bx + 0.5)), (float) (camY - by), (float) (camZ - (bz + 0.5)))
-                .rotateY((float) Math.toRadians(-(180f - facing * 90f)));
+    void worldLight(int packed) {
+        ambientLight = packed;
     }
 
-    /** 不发光层：cutout 材质 + 传入的位置光照。 */
-    public static void drawBase(MultiBufferSource.BufferSource buf, PoseStack pose, ResourceLocation tex,
-                                float cx, float cy, float hx, float hy, float hz, int light, Vector3f camLocal) {
-        VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(tex));
-        emitFaces(vc, pose, cx, cy, hx, hy, hz, 255, 255, 255, 255, light, camLocal);
+    void brightAll(boolean bright) {
+        brightAll = bright;
     }
 
-    /** 发光层：自发光材质 + 满亮 lightmap + 顶点色（红绿灯相位色 / 暖白）。 */
-    public static void drawEmit(MultiBufferSource.BufferSource buf, PoseStack pose, ResourceLocation tex,
-                                float cx, float cy, float hx, float hy, float hz, int r, int g, int b, Vector3f camLocal) {
-        VertexConsumer vc = buf.getBuffer(RenderType.entityTranslucentEmissive(tex));
-        emitFaces(vc, pose, cx, cy, hx, hy, hz, r, g, b, 255, LightTexture.FULL_BRIGHT, camLocal);
+    OctaLod() {
+        for (int i = 0; i < 4; i++) {
+            boolean emit = i >= 2;
+            String name = (i & 1) == 0 ? "big" : "pole";
+            var tex = new ResourceLocation("lupai", "textures/lod/lod_" + name + (emit ? "_emit.png" : "_base.png"));
+            types[i] = emit ? RenderType.entityTranslucentEmissive(tex) : RenderType.entityCutoutNoCull(tex);
+            fixed.put(types[i], new BufferBuilder(4096));
+        }
+        knotType = RenderType.entityCutoutNoCull(
+                new ResourceLocation("lupai", "textures/decor/festival_pole_bb.png"));
+        fixed.put(knotType, new BufferBuilder(1024));
+        buffers = MultiBufferSource.immediateWithBuffers(fixed, new BufferBuilder(256));
     }
 
-    private static void emitFaces(VertexConsumer vc, PoseStack pose, float cx, float cy,
-                                  float hx, float hy, float hz, int r, int g, int b, int a, int light, Vector3f camLocal) {
-        Matrix4f m = pose.last().pose();
-        Matrix3f nm = pose.last().normal();
-        // 相机相对中心方向（只用于判断哪些面朝向相机）
-        float dirx = camLocal.x - cx, diry = camLocal.y - cy, dirz = camLocal.z;
-        if (dirx * dirx + diry * diry + dirz * dirz < 1e-6f) { dirx = 0f; diry = 0f; dirz = 1f; }
+    private record CitySheet(RenderType type, float inset) {}
 
-        // 三角内 UV（k=0,1,2）→ 格内 (0,1),(1,1),(0.5,0)
-        float[] ucs = {0f, 1f, 0.5f};
-        float[] vcs = {1f, 1f, 0f};
+    private CitySheet citySheet(String id) {
+        CitySheet sheet = citySheets.get(id);
+        if (sheet != null) return sheet;
+        ResourceLocation tex = new ResourceLocation("lupai", "textures/decor/lod_" + id + ".png");
+        RenderType type = RenderType.entityCutoutNoCull(tex);
+        fixed.put(type, new BufferBuilder(2048));
+        // 两栏紧邻，按总宽 512 像素内缩约半像素，避免边缘采样到邻栏。
+        sheet = new CitySheet(type, .5f / 512f);
+        citySheets.put(id, sheet);
+        return sheet;
+    }
 
-        for (int idx = 0; idx < 8; idx++) {
-            int sx = (idx & 1) != 0 ? 1 : -1;
-            int sy = (idx & 2) != 0 ? 1 : -1;
-            int sz = (idx & 4) != 0 ? 1 : -1;
-            float fnx = sx * INVSQRT3, fny = sy * INVSQRT3, fnz = sz * INVSQRT3;
-            if (fnx * dirx + fny * diry + fnz * dirz <= 0f) continue;   // 只画外法线朝向相机的面
+    /**
+     * 城市路灯远景：正面（左栏）与侧面（右栏）是两片随朝向固定的正交竖片，
+     * 按相机方位只用较正对视线的一片，既不在侧视时缩成一条线，也不让两片在斜角叠画。
+     */
+    void cityLamp(String id) {
+        CitySheet sheet = citySheet(id);
+        VertexConsumer vc = buffers.getBuffer(sheet.type());
+        float inset = sheet.inset();
+        boolean tall = "lamp_magnolia".equals(id);
+        float half = tall ? 5f : 4f;
+        float top = tall ? 20f : 16f;
+        if (Math.abs(camera.z) >= Math.abs(camera.x)) {
+            float nz = camera.z >= 0f ? 1f : -1f;
+            cityVertex(vc, -half, 0f, 0f, inset, 1f, 0f, nz);
+            cityVertex(vc, half, 0f, 0f, .5f - inset, 1f, 0f, nz);
+            cityVertex(vc, half, top, 0f, .5f - inset, 0f, 0f, nz);
+            cityVertex(vc, -half, top, 0f, inset, 0f, 0f, nz);
+        } else {
+            float nx = camera.x >= 0f ? 1f : -1f;
+            cityVertex(vc, 0f, 0f, half, .5f + inset, 1f, nx, 0f);
+            cityVertex(vc, 0f, 0f, -half, 1f - inset, 1f, nx, 0f);
+            cityVertex(vc, 0f, top, -half, 1f - inset, 0f, nx, 0f);
+            cityVertex(vc, 0f, top, half, .5f + inset, 0f, nx, 0f);
+        }
+    }
 
-            float[] p0 = {sx * hx, 0f, 0f};
-            float[] p1 = {0f, sy * hy, 0f};
-            float[] p2 = {0f, 0f, sz * hz};
-            // 顶点绕序：外法线与 (p1-p0)×(p2-p0) 同向需 sx*sy*sz>0；否则交换后两个顶点
-            int i1 = 1, i2 = 2;
-            if (sx * sy * sz < 0) { i1 = 2; i2 = 1; }
-            int col = idx % 4, row = idx / 4;
-            for (int k = 0; k < 3; k++) {
-                float[] p = k == 0 ? p0 : (k == 1 ? (i1 == 1 ? p1 : p2) : (i2 == 2 ? p2 : p1));
-                float dx = p[0], dy = p[1], dz = p[2];
-                float tu = (col + ucs[k]) * 0.25f;
-                float tv = (row + vcs[k]) * 0.5f;
-                vc.vertex(m, cx + dx, cy + dy, dz)
-                        .color(r, g, b, a)
-                        .uv(tu, tv)
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(nm, fnx, fny, fnz)
-                        .endVertex();
+    private void cityVertex(VertexConsumer vc, float x, float y, float z, float u, float v,
+                            float nx, float nz) {
+        vc.vertex(pose.pose(), x, y, z)
+                .color(255, 255, 255, 255)
+                .uv(u, v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY)
+                .uv2(LightTexture.FULL_BRIGHT)
+                .normal(pose.normal(), nx, 0f, nz)
+                .endVertex();
+    }
+
+    void begin(PoseStack stack, Vec3 eye, SignLodIndex.Entry entry) {
+        beginAt(stack, eye, entry.x(), entry.y(), entry.z(), 180f - entry.facing() * 90f);
+    }
+
+    void beginAt(PoseStack stack, Vec3 eye, double x, double y, double z, float yaw) {
+        double dx = x + .5 - eye.x, dy = y - eye.y, dz = z + .5 - eye.z;
+        stack.translate(dx, dy, dz);
+        stack.mulPose(Axis.YP.rotationDegrees(yaw));
+        pose = stack.last();
+        camera.set((float) -dx, (float) -dy, (float) -dz).rotateY((float) Math.toRadians(-yaw));
+        float inv = 1f / (float) Math.hypot(camera.x, camera.z);
+        sin = camera.x * inv;
+        cos = camera.z * inv;
+        view = (int) Math.round(Math.atan2(sin, cos) * 4 / Math.PI) & 7;
+    }
+
+    void finish() {
+        buffers.endBatch();
+        pose = null;
+    }
+
+    void post(float x, float bottom, float top, float width) {
+        quad(POST, 0, x, (bottom + top) / 2, 0, cos * width, -sin * width, top - bottom, WHITE, false);
+    }
+
+    void rail(float x0, float x1, float y, float height) {
+        part(RAIL, (x0+x1)/2, y, 0, Math.abs(x1-x0), height, height);
+    }
+
+    void part(int row, float x, float y, float z, float w, float h, float depth) {
+        boolean front = camera.z >= z;
+        // 正面/背面是固定在模型朝向里的平面，不能再用斜视图二次透视（会在大牌上裁出空洞）。
+        quad(row, front ? 0 : 4, x, y, z + (front ? depth : -depth) * .5f, front ? w : -w, 0, h, WHITE, false);
+        if (depth > 0 && Math.abs(camera.x - x) > w*.5f) {
+            boolean right = camera.x > x;
+            quad(row, right ? 2 : 6, x + (right ? w : -w) * .5f, y, z, 0, right ? -depth : depth, h, WHITE, false);
+        }
+        // 镂空护栏/防眩板是薄片，不需要顶部纹理；只给灯箱/桁架等实心件保留顶底面。
+        if (row < WAVE_DOUBLE && depth > 0 && Math.abs(camera.y-y) > h*.5f) {
+            float ny = camera.y > y ? 1 : -1;
+            VertexConsumer vc = buffers.getBuffer(types[0]);
+            for (int i = 0; i < 4; i++) {
+                float k = i == 1 || i == 2 ? .5f : -.5f;
+                vc.vertex(pose.pose(), x+k*w, y+ny*h*.5f, z+(i < 2 ? .5f : -.5f)*depth*ny)
+                        .color(255, 255, 255, 255).uv(.0625f, .1875f).overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(ambientLight).normal(pose.normal(), 0, ny, 0).endVertex();
             }
+        }
+    }
+
+    void emit(int row, float x, float y, float z, float w, float h, int color) {
+        if (camera.z > z) quad(row, 0, x, y, z, w, 0, h, color, true);
+    }
+
+    /** 远景中国结：朝向相机的单个 cutout 贴片（图集左半为 bbmodel 内嵌中国结）。 */
+    void knot(float x, float y, float z, float w, float h) {
+        VertexConsumer vc = buffers.getBuffer(knotType);
+        float hw = w * .5f, hh = h * .5f;
+        for (int i = 0; i < 4; i++) {
+            boolean right = i == 1 || i == 2;
+            float k = right ? hw : -hw;
+            vc.vertex(pose.pose(), x + k * cos, y + (i < 2 ? -hh : hh), z - k * sin)
+                    .color(255, 255, 255, 255)
+                    .uv(right ? .5f : 0f, i < 2 ? 1f : 0f)
+                    .overlayCoords(OverlayTexture.NO_OVERLAY)
+                    .uv2(LightTexture.FULL_BRIGHT)
+                    .normal(pose.normal(), sin, 0, cos).endVertex();
+        }
+    }
+
+    private void quad(int row, int col, float x, float y, float z, float dx, float dz, float h, int rgb, boolean emit) {
+        boolean pole = row >= 8;
+        VertexConsumer vc = buffers.getBuffer(types[(pole ? 1 : 0) + (emit ? 2 : 0)]);
+        float rows = pole ? 16 : 8;
+        int localRow = pole ? row - 8 : row;
+        float inset = .5f / 32;
+        float u0 = (col + inset) / 8, u1 = (col + 1 - inset) / 8;
+        float v0 = (localRow + inset) / rows, v1 = (localRow + 1 - inset) / rows;
+        float nx = dx == 0 ? -Math.signum(dz) : dz == 0 ? 0 : sin;
+        float nz = dz == 0 ? Math.signum(dx) : dx == 0 ? 0 : cos;
+        int light = (emit || brightAll) ? LightTexture.FULL_BRIGHT : ambientLight;
+        for (int i = 0; i < 4; i++) {
+            boolean right = i == 1 || i == 2;
+            float k = right ? .5f : -.5f;
+            vc.vertex(pose.pose(), x + k*dx, y + (i < 2 ? -.5f : .5f)*h, z + k*dz)
+                    .color(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, 255)
+                    .uv(right ? u1 : u0, i < 2 ? v1 : v0).overlayCoords(OverlayTexture.NO_OVERLAY)
+                    .uv2(light).normal(pose.normal(), nx, 0, nz).endVertex();
         }
     }
 }

@@ -57,10 +57,7 @@ public final class ObjModel {
         }
     }
 
-    private final float[] pos;       // xyz
-    private final float[] uv;        // uv
-    private final float[] nrm;       // xyz
-    private final List<Group> groups;
+    private static final java.util.regex.Pattern SPACE = java.util.regex.Pattern.compile("\\s+");
     private final Baked[] baked;
     private final float minX, minY, minZ, maxX, maxY, maxZ;
     /** RenderType 缓存：同一张贴图不要每帧重新构造 CompositeRenderType */
@@ -68,10 +65,6 @@ public final class ObjModel {
     private final Map<ResourceLocation, RenderType> rtNoCull = new HashMap<>();
 
     private ObjModel(float[] pos, float[] uv, float[] nrm, List<Group> groups) {
-        this.pos = pos;
-        this.uv = uv;
-        this.nrm = nrm;
-        this.groups = groups;
         float a = Float.MAX_VALUE, b = Float.MAX_VALUE, c = Float.MAX_VALUE;
         float d = -Float.MAX_VALUE, e = -Float.MAX_VALUE, f = -Float.MAX_VALUE;
         for (int i = 0; i < pos.length; i += 3) {
@@ -80,15 +73,11 @@ public final class ObjModel {
             c = Math.min(c, pos[i + 2]); f = Math.max(f, pos[i + 2]);
         }
         minX = a; minY = b; minZ = c; maxX = d; maxY = e; maxZ = f;
-        this.baked = bake();
+        this.baked = bake(pos, uv, nrm, groups);
     }
 
     /** 细分副本专用构造（复用已烘焙的顶点，不保留原始面表） */
     private ObjModel(Baked[] baked, float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
-        this.pos = new float[0];
-        this.uv = new float[0];
-        this.nrm = new float[0];
-        this.groups = java.util.Collections.emptyList();
         this.baked = baked;
         this.minX = minX; this.minY = minY; this.minZ = minZ;
         this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
@@ -148,7 +137,7 @@ public final class ObjModel {
     }
 
     /** 把面表展开成扁平顶点流（载入时做一次，渲染时零解引用） */
-    private Baked[] bake() {
+    private Baked[] bake(float[] pos, float[] uv, float[] nrm, List<Group> groups) {
         Baked[] out = new Baked[groups.size()];
         for (int gi = 0; gi < groups.size(); gi++) {
             Group g = groups.get(gi);
@@ -265,14 +254,10 @@ public final class ObjModel {
         return new float[]{minX, minY, minZ, maxX, maxY, maxZ};
     }
 
-    public List<Group> groups() {
-        return groups;
-    }
-
     /** 面数（诊断用） */
     public int faceCount() {
         int n = 0;
-        for (Group g : groups) n += g.faces.size();
+        for (Baked g : baked) n += g.v.length / 32;
         return n;
     }
 
@@ -290,7 +275,7 @@ public final class ObjModel {
             while ((line = br.readLine()) != null) {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
-                String[] t = line.split("\\s+");
+                String[] t = SPACE.split(line);
                 switch (t[0]) {
                     case "v" -> vs.add(new float[]{
                             Float.parseFloat(t[1]), Float.parseFloat(t[2]), Float.parseFloat(t[3])});
@@ -299,7 +284,9 @@ public final class ObjModel {
                     case "vn" -> vns.add(new float[]{
                             Float.parseFloat(t[1]), Float.parseFloat(t[2]), Float.parseFloat(t[3])});
                     case "usemtl" -> {
-                        cur = new Group(t.length > 1 ? t[1] : "");
+                        String material = t.length > 1 ? t[1] : "";
+                        if (cur != null && cur.material.equals(material)) continue;
+                        cur = new Group(material);
                         groups.add(cur);
                     }
                     case "f" -> {
@@ -311,14 +298,14 @@ public final class ObjModel {
                         if (n < 3) break;
                         int[][] idx = new int[n][];
                         for (int i = 0; i < n; i++) {
-                            String[] part = t[i + 1].split("/");
-                            int vi = part.length > 0 && !part[0].isEmpty()
-                                    ? Integer.parseInt(part[0]) - 1 : -1;
-                            int ti = part.length > 1 && !part[1].isEmpty()
-                                    ? Integer.parseInt(part[1]) - 1 : -1;
-                            int ni = part.length > 2 && !part[2].isEmpty()
-                                    ? Integer.parseInt(part[2]) - 1 : -1;
-                            idx[i] = new int[]{vi, ti, ni};
+                            String token = t[i + 1];
+                            int[] indices = idx[i] = new int[]{-1, -1, -1};
+                            for (int k = 0, from = 0; k < 3 && from < token.length(); k++) {
+                                int end = token.indexOf('/', from);
+                                if (end < 0) end = token.length();
+                                if (end > from) indices[k] = Integer.parseInt(token, from, end, 10) - 1;
+                                from = end + 1;
+                            }
                         }
                         // 关键：MC 的 RenderType 都按 QUADS 解释顶点流（每 4 个顶点一个方形面）。
                         // 如果这里把四边形拆成三角形，顶点数就变成 3 的倍数，后续面全部错位，
@@ -327,12 +314,12 @@ public final class ObjModel {
                         // - 三角形：补一个重复顶点成退化四边形
                         // - 五边形以上：扇形拆成多个四边形
                         if (n == 4) {
-                            cur.faces.add(new Face(new int[][]{idx[0], idx[1], idx[2], idx[3]}));
+                            cur.faces.add(new Face(idx));
                         } else if (n == 3) {
                             cur.faces.add(new Face(new int[][]{idx[0], idx[1], idx[2], idx[2]}));
                         } else {
-                            for (int i = 1; i + 2 < n; i += 2) {
-                                cur.faces.add(new Face(new int[][]{idx[i - 1], idx[i], idx[i + 1], idx[i + 2]}));
+                            for (int i = 1; i + 1 < n; i += 2) {
+                                cur.faces.add(new Face(new int[][]{idx[0], idx[i], idx[i + 1], idx[Math.min(i + 2, n - 1)]}));
                             }
                         }
                     }
@@ -521,35 +508,13 @@ public final class ObjModel {
             System.arraycopy(out, 0, trim, 0, on);
             nb[gi] = new Baked(g.material, trim);
         }
-        return new ObjModel(this, nb);
-    }
-
-    /** 子集副本：共享其余数组与包围盒，只替换 baked 顶点流 */
-    private ObjModel(ObjModel base, Baked[] nb) {
-        this.pos = base.pos; this.uv = base.uv; this.nrm = base.nrm; this.groups = base.groups;
-        this.baked = nb;
-        this.minX = base.minX; this.minY = base.minY; this.minZ = base.minZ;
-        this.maxX = base.maxX; this.maxY = base.maxY; this.maxZ = base.maxZ;
+        return new ObjModel(nb, minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     public void feedWorldFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                   float cr, float cg, float cb, float ca,
                                   java.util.function.Predicate<String> matFilter) {
-        org.joml.Matrix3f nmat = new org.joml.Matrix3f(mat);
-        for (Baked g : baked) {
-            if (g.v.length == 0) continue;
-            if (matFilter != null && !matFilter.test(g.material)) continue;
-            float[] a = g.v;
-            for (int i = 0; i + 8 <= a.length; i += 8) {
-                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
-                        .color(cr, cg, cb, ca)
-                        .uv(a[i + 3], a[i + 4])
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
-            }
-        }
+        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, false);
     }
 
     /**
@@ -559,22 +524,28 @@ public final class ObjModel {
     public void feedWorldFilteredBlock(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                        float cr, float cg, float cb, float ca,
                                        java.util.function.Predicate<String> matFilter) {
-        org.joml.Matrix3f nmat = new org.joml.Matrix3f(mat);
+        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, true);
+    }
+
+    private void feedFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
+                              float cr, float cg, float cb, float ca,
+                              java.util.function.Predicate<String> matFilter, boolean beam) {
+        float bias = beam ? .002f : 0;
         for (Baked g : baked) {
             if (g.v.length == 0) continue;
             if (matFilter != null && !matFilter.test(g.material)) continue;
             float[] a = g.v;
             for (int i = 0; i + 8 <= a.length; i += 8) {
                 // 加色发光层与本体同模型同位置：沿法线外推 2mm，避免与 base 层同深度在光影下 z-fight 闪烁
-                float bx = a[i] + a[i + 5] * 0.002f;
-                float by = a[i + 1] + a[i + 6] * 0.002f;
-                float bz = a[i + 2] + a[i + 7] * 0.002f;
-                vc.vertex(mat, bx, by, bz)
-                        .color(cr, cg, cb, ca)
-                        .uv(a[i + 3], a[i + 4])
-                        .uv2(light)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                float nx = a[i+5], ny = a[i+6], nz = a[i+7];
+                float x = a[i] + nx*bias, y = a[i+1] + ny*bias, z = a[i+2] + nz*bias;
+                vc.vertex(mat.m00()*x + mat.m10()*y + mat.m20()*z + mat.m30(),
+                        mat.m01()*x + mat.m11()*y + mat.m21()*z + mat.m31(),
+                        mat.m02()*x + mat.m12()*y + mat.m22()*z + mat.m32(),
+                        cr, cg, cb, ca, a[i+3], a[i+4], OverlayTexture.NO_OVERLAY, light,
+                        mat.m00()*nx + mat.m10()*ny + mat.m20()*nz,
+                        mat.m01()*nx + mat.m11()*ny + mat.m21()*nz,
+                        mat.m02()*nx + mat.m12()*ny + mat.m22()*nz);
             }
         }
     }
@@ -822,6 +793,40 @@ public final class ObjModel {
                 l = light;
                 cr = cg = cb = 1.0f;
             }
+            float[] a = g.v;
+            for (int i = 0; i < a.length; i += 8) {
+                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
+                        .color(cr, cg, cb, alpha)
+                        .uv(a[i + 3], a[i + 4])
+                        .overlayCoords(OverlayTexture.NO_OVERLAY)
+                        .uv2(l)
+                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
+                        .endVertex();
+            }
+        }
+    }
+
+    /**
+      * 满亮自发光但使用 cutout（alpha test + 写深度）：用于中国结灯箱等实体发光贴图，
+      * 避免半透明 RenderType 不写深度导致背后支架/灯杆穿透发光面。
+     */
+    public void renderWithEmissiveCutout(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
+                                         float alpha, int light,
+                                         java.util.function.Function<String, ResourceLocation> texOf,
+                                         java.util.function.Predicate<String> emissiveTest) {
+        PoseStack.Pose p = pose.last();
+        Matrix4f mat = p.pose();
+        Matrix3f nmat = p.normal();
+        for (Baked g : baked) {
+            if (g.v.length == 0) continue;
+            ResourceLocation tex = texOf.apply(g.material);
+            if (tex == null) continue;
+            boolean em = emissiveTest.test(g.material);
+            VertexConsumer vc = buf.getBuffer(rt(tex, false));
+            int l = em ? LightTexture.FULL_BRIGHT : light;
+            float cr = em ? 1.0f : 1.0f;
+            float cg = em ? 0.93f : 1.0f;
+            float cb = em ? 0.75f : 1.0f;
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
                 vc.vertex(mat, a[i], a[i + 1], a[i + 2])

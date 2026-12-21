@@ -12,25 +12,25 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.event.TickEvent;
 
 /**
- * 编辑横杆时接管镜头：把相机飞到信号杆正前方偏上，FOV 固定 50。
- * <p>
- * <b>为什么不用传送玩家</b>：改玩家坐标会被服务端判定成作弊并拉回，
- * 而且第一人称的眼位每帧都重算。这里只改「本帧的相机」——
- * 在 {@code ComputeCameraAngles} 里直接覆写 {@link Camera} 的位置与朝向，
- * 世界照常渲染，玩家实体一步没动。
- * <p>
- * 所有位移/转角都走 {@link #easeInOutCubic}，进出编辑界面、每次增减横杆都是缓动，不会瞬移。
+  * 编辑横杆时接管镜头：把相机飞到信号杆正前方偏上，FOV 固定 50。
+  * <p>
+  * 为什么不用传送玩家：改玩家坐标会被服务端判定成作弊并拉回，
+  * 而且第一人称的眼位每帧都重算。这里只改「本帧的相机」——
+  * 在 ComputeCameraAngles 里直接覆写 {@link Camera} 的位置与朝向，
+  * 世界照常渲染，玩家实体一步没动。
+  * <p>
+  * 所有位移/转角都走 {@link #easeInOutCubic}，进出编辑界面、每次增减横杆都是缓动，不会瞬移。
  */
 @Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class CameraRig {
 
     /**
-     * 不聚焦时的竖直 FOV —— 80° 广角。
-     * <p>
-     * 广角能在一根长横杆离得很近时把它整根塞进画面，站得近也不切头。
-     * 聚焦某一格时反而收到 {@code ArmEditScreen.DOLLY_FOV}（30°）做长焦特写：
-     * 视野变窄 + 镜头推近，那一格被明显放大，背景被压平。方向是反的，别套 dolly zoom 的公式。
+      * 不聚焦时的竖直 FOV —— 80° 广角。
+      * <p>
+      * 广角能在一根长横杆离得很近时把它整根塞进画面，站得近也不切头。
+      * 聚焦某一格时反而收到 ArmEditScreen.DOLLY_FOV（30°）做长焦特写：
+      * 视野变窄 + 镜头推近，那一格被明显放大，背景被压平。方向是反的，别套 dolly zoom 的公式。
      */
     public static final float PREVIEW_FOV = 80f;
 
@@ -51,11 +51,11 @@ public final class CameraRig {
     private static float fromPitch, toPitch, curPitch;
     private static float fromFov = 70f, toFov = PREVIEW_FOV, curFov = PREVIEW_FOV;
     /**
-     * 进预览前的 FOV 设置值，退出时还原。
-     * <p>
-     * 只靠 {@code ComputeFov} 事件压不住 —— 装了 Oculus/Iris 之后投影矩阵是光影自己算的，
-     * 那个事件根本不参与（实测画面还是原来的广角）。这里直接把 {@code options.fov} 改掉，
-     * 事件那道保留当双保险。
+      * 进预览前的 FOV 设置值，退出时还原。
+      * <p>
+      * 只靠 ComputeFov 事件压不住 —— 装了 Oculus/Iris 之后投影矩阵是光影自己算的，
+      * 那个事件根本不参与（实测画面还是原来的广角）。这里直接把 options.fov 改掉，
+      * 事件那道保留当双保险。
      */
     private static int origFov = -1;
 
@@ -77,7 +77,7 @@ public final class CameraRig {
     private CameraRig() {
     }
 
-    // ------------------------------------------------------------------ 对外
+    // 对外
 
     /** 进入预览：从玩家当前视角缓动到给定位置与朝向 */
     public static void enter(Vec3 eye, float yaw, float pitch) {
@@ -85,19 +85,19 @@ public final class CameraRig {
     }
 
     /**
-     * 进入预览，并指定目标 FOV。
-     * <p>
-     * 多这个参数是为了<b>希区柯克变焦</b>（dolly zoom）：镜头推近的同时把 FOV 拉大，
-     * 主体在画面里大小基本不变，而背景因为透视剧烈变化整个「撑开」。
+      * 进入预览，并指定目标 FOV。
+      * <p>
+      * 多这个参数是为了希区柯克变焦（dolly zoom）：镜头推近的同时把 FOV 拉大，
+      * 主体在画面里大小基本不变，而背景因为透视剧烈变化整个「撑开」。
      */
     public static void enter(Vec3 eye, float yaw, float pitch, float fov) {
         Minecraft mc = Minecraft.getInstance();
         Camera cam = mc.gameRenderer.getMainCamera();
         if (origFov < 0) origFov = mc.options.fov().get();
-        // ⚠ 起点不能无脑用 cam.getPosition()：上一次退出编辑的缓动要 500ms，
-        //   如果玩家在这段时间里又打开了另一根杆的编辑界面，相机此刻还停在旧杆那里 ——
-        //   新预览从旧杆位置滑过来，看起来就是「一进去对着另一根杆，动下鼠标才回来」。
-        //   只要还在退出缓动里，起点就改用玩家真实眼位。
+        // 起点不能无脑用 cam.getPosition()：上一次退出编辑的缓动要 500ms，
+        // 如果玩家在这段时间里又打开了另一根杆的编辑界面，相机此刻还停在旧杆那里 ——
+        // 新预览从旧杆位置滑过来，看起来就是「一进去对着另一根杆，动下鼠标才回来」。
+        // 只要还在退出缓动里，起点就改用玩家真实眼位。
         Vec3 from;
         if (leaving || !active) {
             Entity e = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
@@ -180,7 +180,7 @@ public final class CameraRig {
         if (event.phase == TickEvent.Phase.END && active) tick();
     }
 
-    // ------------------------------------------------------------------ 事件
+    // 事件
 
     @SubscribeEvent
     public static void onAngles(ViewportEvent.ComputeCameraAngles event) {
@@ -216,7 +216,7 @@ public final class CameraRig {
         }
     }
 
-    // ------------------------------------------------------------------ 缓动
+    // 缓动
 
     private static void tick() {
         if (!active) return;

@@ -14,10 +14,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 大牌（门架式路口指路牌）贴图绘制。
- * <p>
- * 移植自 render_pil.py：底图不动，只在固定槽位里擦字 + 画字。
- * 底图尺寸 2268×1512（与 新模板.pptx 画布一致）。
+  * 大牌（门架式路口指路牌）贴图绘制。
+  * <p>
+  * 移植自 render_pil.py：底图不动，只在固定槽位里擦字 + 画字。
+  * 底图尺寸 2268×1512（与 新模板.pptx 画布一致）。
  */
 public final class LargeSignPainter {
 
@@ -59,10 +59,10 @@ public final class LargeSignPainter {
     public static final double DIST_PT = 110;
 
     /**
-     * 方位标记的固定版式：{汉字左边界, 字母左边界, 底边 y, 字母纵向微调}。
-     * <p>
-     * 四个方向各调各的，不参与动态居中 —— 每个字的字形高低本来就不一样，
-     * 自动对齐反而会一低一高，必须逐方向手工校。
+      * 方位标记的固定版式：{汉字左边界, 字母左边界, 底边 y, 字母纵向微调}。
+      * <p>
+      * 四个方向各调各的，不参与动态居中 —— 每个字的字形高低本来就不一样，
+      * 自动对齐反而会一低一高，必须逐方向手工校。
      */
     private static final Map<String, double[]> DIR_LAYOUT = new HashMap<>();
 
@@ -127,7 +127,7 @@ public final class LargeSignPainter {
         this.fallbackFont = loadCjkFallback(64f);
     }
 
-    // ---------------------------------------------------------------- 度量
+    // 度量
 
     /** 一段文字在给定字号下的 ink 轮廓；xScale/yScale 做非等比压缩（字号不变） */
     private Shape shape(String text, double sizePx, double tracking, double xScale, double yScale) {
@@ -188,12 +188,12 @@ public final class LargeSignPainter {
     }
 
     /**
-     * 横向压缩系数：放不下时**只压字宽，不缩字号**（用户要求：宁可字形变窄，不要字变小）。
-     * 返回 1.0 表示不用压。
+      * 横向压缩系数：放不下时只压字宽，不缩字号（用户要求：宁可字形变窄，不要字变小）。
+      * 返回 1.0 表示不用压。
      */
     /**
-     * 先压字宽、压到下限还放不下才缩字号。
-     * 返回 {最终字号, 横向压缩比}。
+      * 先压字宽、压到下限还放不下才缩字号。
+      * 返回 {最终字号, 横向压缩比}。
      */
     private double[] fit(String text, double sizePx, double maxW, double tracking) {
         double sx = squash(text, sizePx, maxW, tracking);
@@ -208,15 +208,15 @@ public final class LargeSignPainter {
     private double squash(String text, double sizePx, double maxW, double tracking) {
         double w = inkWidth(text, sizePx, tracking);
         if (w <= maxW || w <= 0) return 1.0;
-        // ⚠ 必须留下限：输入一整句话时 maxW/w 可能是 0.02，
+        // 必须留下限：输入一整句话时 maxW/w 可能是 0.02，
         // 字被压成一根细线 —— 屏幕上看起来就是「这个槽位是空的」。
         return Math.max(0.35, maxW / w);
     }
 
     /**
-     * 在槽位里画中英两行（整体垂直居中）。
-     *
-     * @return 中文那一行的 ink 边界；画距离时要把距离贴到名字右边，就靠它定位
+      * 在槽位里画中英两行（整体垂直居中）。
+      *
+      * @return 中文那一行的 ink 边界；画距离时要把距离贴到名字右边，就靠它定位
      */
     public Rectangle2D drawBlock(Graphics2D g, String cn, String en, Slot s, Color color,
                                  double trackingCn, double trackingEn) {
@@ -224,15 +224,15 @@ public final class LargeSignPainter {
     }
 
     /**
-     * 在槽位里画中英两行（整体垂直居中）。放不下时压字宽、不缩字号。
-     *
-     * @param maxW 中文行允许的最大宽度（外部可传更小的值，比如要给右边距离让位）
-     * @return 中文那一行的 ink 边界；画距离时要把距离贴到名字右边，就靠它定位
+      * 在槽位里画中英两行（整体垂直居中）。放不下时压字宽、不缩字号。
+      *
+      * @param maxW 中文行允许的最大宽度（外部可传更小的值，比如要给右边距离让位）
+      * @return 中文那一行的 ink 边界；画距离时要把距离贴到名字右边，就靠它定位
      */
     public Rectangle2D drawBlock(Graphics2D g, String cn, String en, Slot s, Color color,
                                  double trackingCn, double trackingEn, double maxW) {
-        // ⚠ 单行槽位（cross 菱形 / bottom 白条 / *_dist）没有中文字号 cnPt，进这里一定画成
-        //   0×0 空轮廓 —— 直接拒绝，交给 paint() 的单行分支（用 sizePt）。
+        // 单行槽位（cross 菱形 / bottom 白条 / *_dist）没有中文字号 cnPt，进这里一定画成
+        // 0×0 空轮廓 —— 直接拒绝，交给 paint() 的单行分支（用 sizePt）。
         if (cn == null || cn.isEmpty() || s.cnPt <= 0) return null;
         double cs = s.cnPt * PT;
         double[] fitCn = fit(cn, cs, maxW, trackingCn);  // 先压宽，压不动才缩字号
@@ -290,7 +290,7 @@ public final class LargeSignPainter {
         g.setTransform(old);
     }
 
-    // ---------------------------------------------------------------- 主流程
+    // 主流程
 
     /** 单个槽位绘制请求 */
     public static final class Text {
@@ -306,10 +306,10 @@ public final class LargeSignPainter {
     }
 
     /**
-     * 在底图上绘制完整一块大牌。
-     *
-     * @param base  无字底图（2268×1512）
-     * @param texts 要填的槽位文字
+      * 在底图上绘制完整一块大牌。
+      *
+      * @param base  无字底图（2268×1512）
+      * @param texts 要填的槽位文字
      */
     public BufferedImage paint(BufferedImage base, java.util.List<Text> texts) {
         BufferedImage out = new BufferedImage(base.getWidth(), base.getHeight(),
@@ -320,7 +320,7 @@ public final class LargeSignPainter {
                 RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.drawImage(base, 0, 0, null);
 
-        // ---- 临时诊断：底部白条有文字却画不出来时看这行日志（定位完就删）----
+        // 临时诊断：底部白条有文字却画不出来时看这行日志（定位完就删）
         if (System.currentTimeMillis() - LAST_DIAG > 3000L) {
             for (Text t : texts) {
                 if (!"bottom".equals(t.slot)) continue;
@@ -338,7 +338,7 @@ public final class LargeSignPainter {
             }
         }
 
-        // ---- 顶部区域整体排版：主路名 + 距离当成一组，把可用宽度撑满 ----
+        // 顶部区域整体排版：主路名 + 距离当成一组，把可用宽度撑满
         String topCn = null, topEn = null, topDist = null;
         for (Text t : texts) {
             if ("top_name".equals(t.slot)) {
@@ -426,15 +426,15 @@ public final class LargeSignPainter {
                 drawLine(g, cnPart, lay[0], yCn, cnSize, s.color, 0.02, false);
                 continue;
             }
-            // ⚠ 必须同时看槽位有没有中文行字号：只有 sizePt 的单行槽位（cross / bottom / *_dist）
-            //   被上游塞了 en 时，drawBlock 会用 cnPt=0 的字号画成空轮廓（不报错、不崩溃），
-            //   表现就是「这个槽位不显示了」。
+            // 必须同时看槽位有没有中文行字号：只有 sizePt 的单行槽位（cross / bottom / *_dist）
+            // 被上游塞了 en 时，drawBlock 会用 cnPt=0 的字号画成空轮廓（不报错、不崩溃），
+            // 表现就是「这个槽位不显示了」。
             if (t.en != null && s.cnPt > 0) {
                 drawBlock(g, t.cn, t.en, s, s.color, 0.07, 0.02);
             } else {
                 // 单行（距离 / 中央标签）—— 超宽压窄字形，左对齐的不动左边界
-                // ⚠ sizePt 为 0 的双行槽位（*_name）在 en 为空时会掉到这里，字号不能取 0，
-                //    否则画出来是空白（用户看到的就是"这个槽位什么都显示不出来"）。
+                // sizePt 为 0 的双行槽位（*_name）在 en 为空时会掉到这里，字号不能取 0，
+                // 否则画出来是空白（用户看到的就是"这个槽位什么都显示不出来"）。
                 double size = (s.sizePt > 0 ? s.sizePt : s.cnPt) * PT;
                 double sx = squash(t.cn, size, s.W * 0.96, 0.02);
                 double cx = s.centerX ? (s.L + s.W / 2.0) : s.L;

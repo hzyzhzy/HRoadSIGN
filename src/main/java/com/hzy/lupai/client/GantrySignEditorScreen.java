@@ -66,6 +66,15 @@ public class GantrySignEditorScreen extends Screen {
 
     private final BlockPos gantryPos;
     private final boolean signMode;
+    private boolean lampMode;
+    private BufferedImage lampBackground;
+    private String lampBackgroundName = "";
+
+    static GantrySignEditorScreen forLamp(BlockPos pos, float aspect, String name, Consumer<String> onPick) {
+        var editor = new GantrySignEditorScreen(pos, aspect, name, onPick);
+        editor.lampMode = true;
+        return editor;
+    }
     private final int signSide;
     private final float aspect;
     private final String initialName;
@@ -142,6 +151,7 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private static final class Loaded {
+        String background = "";
         int bg = 0; String font = ""; boolean warn = false; List<Item> items = new ArrayList<>();
     }
 
@@ -151,6 +161,7 @@ public class GantrySignEditorScreen extends Screen {
             if (a.length == 0) continue;
             try {
                 switch (a[0]) {
+                    case "B" -> { if (a.length == 2) ld.background = a[1]; }
                     case "L" -> {
                         if (a.length >= 3) {
                             ld.bg = Math.floorMod(Integer.parseInt(a[1]), BG.length);
@@ -232,14 +243,23 @@ public class GantrySignEditorScreen extends Screen {
             bg = ld.bg; fontFamily = ld.font; warn = ld.warn;
             items.clear(); items.addAll(ld.items);
         } else {
-            Item it = new Item(); it.text = "新文字"; it.x = 0.5f; it.y = 0.40f; it.size = 0.22f;
+            Item it = new Item(); it.text = "新文字"; it.x = 0.5f; it.y = 0.40f; it.size = lampMode ? .105f : .22f;
             items.add(it);
         }
+        if (lampMode) setBackgroundPhoto(got ? ld.background : initialName);
         selected = Math.max(0, Math.min(selected, items.size() - 1));
+    }
+
+    private void setBackgroundPhoto(String name) {
+        if (lampBackgroundName.equals(name)) return;
+        lampBackgroundName = name;
+        var photo = PosterLibrary.byName(name);
+        lampBackground = photo == null ? null : PosterLibrary.fitToCanvas(photo.index, Math.round(1600 * aspect), 1600);
     }
 
     private String serializeData() {
         StringBuilder sb = new StringBuilder();
+        if (lampMode && lampBackground != null) sb.append("B\t").append(lampBackgroundName).append('\n');
         sb.append("L\t").append(bg).append('\t').append(fontFamily).append('\t').append(warn ? 1 : 0).append('\n');
         for (Item it : items) {
             if (it.shape >= 0) {
@@ -292,6 +312,7 @@ public class GantrySignEditorScreen extends Screen {
             Loaded ld = new Loaded();
             parseInto(ld, java.util.Arrays.asList(state.split("\n")));
             if (ld.items.isEmpty()) return;
+            if (lampMode) setBackgroundPhoto(ld.background);
             items.clear(); items.addAll(ld.items);
             bg = ld.bg; fontFamily = ld.font; warn = ld.warn;
             selected = Math.max(0, Math.min(selected, items.size() - 1));
@@ -464,15 +485,16 @@ public class GantrySignEditorScreen extends Screen {
         java.awt.Color fg = new java.awt.Color(fgColor(), true);
         g.setColor(new java.awt.Color(BG[bg], true));
         g.fillRect(0, 0, W, H);
+        if (lampMode && lampBackground != null) g.drawImage(lampBackground, 0, 0, W, H, null);
         // 边框：大路牌底图 big_base 的样式（贴外沿的圆角细框），内收 3 个预览像素
         int bw = 13;   // 固定边框宽度：不随牌面大小缩放，统一取最宽时的宽度（原 1600 宽导出 0.008*1600≈13）
         int m = Math.max(1, Math.round(W * 0.004f)) + Math.max(3, Math.round(W * 0.006f));
         int rr = Math.round(W * 0.024f);
         g.setColor(fg);
         g.setStroke(new java.awt.BasicStroke(bw, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
-        g.drawRoundRect(m + bw / 2, m + bw / 2, W - bw - 2 * m, H - bw - 2 * m, rr, rr);
+        if (!lampMode) g.drawRoundRect(m + bw / 2, m + bw / 2, W - bw - 2 * m, H - bw - 2 * m, rr, rr);
 
-        if (warn) {
+        if (!lampMode && warn) {
             // 出口警示区：底部 1/4 亮黄，黄色一直铺到牌面外框外沿，黑色外框盖在黄区外沿并与牌面原边框相接
             int y0 = Math.round(H * 0.75f);
             g.setColor(new java.awt.Color(0xFFFF00));
@@ -577,7 +599,7 @@ public class GantrySignEditorScreen extends Screen {
 
     private void updatePreviewTexture() {
         try {
-            int W = PREVIEW_W, H = Math.round(W / aspect);
+            int W = lampMode ? Math.round(768 * aspect) : PREVIEW_W, H = Math.round(W / aspect);
             BufferedImage img = renderImage(W);
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             javax.imageio.ImageIO.write(img, "png", bo);
@@ -612,13 +634,14 @@ public class GantrySignEditorScreen extends Screen {
         int m = 14, top = 44;
         int contentH = this.height - top - m;
         lw = Math.round((this.width - 2 * m - 12) * 0.74f);
+        if (lampMode) lw = this.width - 2 * m - 12 - Math.min(220, Math.max(156, this.width / 3));
         lh = contentH;
         lx = m; ly = top;
         rx = lx + lw + 12; ry = top; rw = Math.max(96, this.width - rx - m); rh = contentH;
 
         int pad = 12;
         int availW = lw - pad * 2, availH = lh - pad * 2 - 16;
-        pw = Math.max(100, Math.min(availW, Math.round(availH * aspect)));
+        pw = Math.max(lampMode ? 1 : 100, Math.min(availW, Math.round(availH * aspect)));
         ph = Math.round(pw / aspect);
         px = lx + (lw - pw) / 2;
         py = ly + (lh - ph) / 2 - 4;
@@ -646,6 +669,22 @@ public class GantrySignEditorScreen extends Screen {
         y += 22;
         bWarn = addBtn(sx, y, sw, 18, () -> "出口警示：" + (warn ? "开" : "关"), () -> { warn = !warn; previewDirty = true; });
         y += 26;
+        if (lampMode) {
+            bWarn.visible = bAddDyn.visible = false;
+            int half = (sw - 4) / 2;
+            int row = ry + 23;
+            for (int i = 0; i < 3; i++) btns.get(i).y = row + (i == 0 ? 0 : 21);
+            int count = 0;
+            for (int i = 3; i < btns.size(); i++) {
+                Btn b = btns.get(i);
+                if (!b.visible) continue;
+                b.w = b == bDel ? sw : half;
+                b.x = sx + (count % 2) * (half + 4);
+                b.y = row + (2 + count / 2) * 21;
+                count++;
+            }
+            y = row + 5 * 21;
+        }
         chipS = Math.max(10, Math.min(22, (sw - 20) / 6));
         chipGap = sw > 6 * chipS ? (sw - 6 * chipS) / 5 : 2;
         chipX = sx; chipY = y;
@@ -669,6 +708,10 @@ public class GantrySignEditorScreen extends Screen {
         });
         addRenderableWidget(textBox);
         syncControls();
+    }
+
+    private int layerRows() {
+        return lampMode ? Math.max(0, Math.min(10, (ry + rh - 28 - layerY) / layerRowH)) : 10;
     }
 
     private static boolean isTextItem(Item it) { return it != null && it.icon < 0 && it.shape < 0 && it.dyn < 0; }
@@ -771,7 +814,7 @@ public class GantrySignEditorScreen extends Screen {
     private void addItem(boolean icon) {
         pushUndo();
         Item it = new Item();
-        it.x = 0.5f; it.y = 0.5f; it.size = 0.2f;
+        it.x = 0.5f; it.y = 0.5f; it.size = lampMode ? .105f : 0.2f;
         it.text = "新文字";
         items.add(it);
         selected = items.size() - 1;
@@ -866,6 +909,7 @@ public class GantrySignEditorScreen extends Screen {
             Loaded ld = new Loaded();
             parseInto(ld, Files.readAllLines(f, StandardCharsets.UTF_8));
             if (!ld.items.isEmpty()) {
+                if (lampMode) setBackgroundPhoto(ld.background);
                 items.clear(); items.addAll(ld.items);
                 bg = ld.bg; fontFamily = ld.font; warn = ld.warn;
                 selected = 0;
@@ -996,7 +1040,7 @@ public class GantrySignEditorScreen extends Screen {
         // 层级栏：点选并可以拖动重排
         {
             int ln = items.size();
-            for (int r = 0; r < ln && r < 10; r++) {
+            for (int r = 0; r < ln && r < layerRows(); r++) {
                 int yy = layerY + r * layerRowH;
                 if (mx >= layerX - 2 && mx < layerX + layerW && my >= yy && my < yy + layerRowH) {
                     int idx = ln - 1 - r;
@@ -1028,7 +1072,11 @@ public class GantrySignEditorScreen extends Screen {
         }
         for (int i = 0; i < BG.length; i++) {
             int cx = chipX + i * (chipS + chipGap);
-            if (LupaiUi.hit(mx, my, cx, chipY, chipS, chipS)) { pushUndo(); bg = i; previewDirty = true; return true; }
+            if (LupaiUi.hit(mx, my, cx, chipY, chipS, chipS)) {
+                pushUndo();
+                if (lampMode) setBackgroundPhoto("");
+                bg = i; previewDirty = true; return true;
+            }
         }
         if (mx >= px && mx < px + pw && my >= py && my < py + ph) {
             if (selected >= 0 && selected < items.size()) {
@@ -1298,8 +1346,8 @@ public class GantrySignEditorScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         g.fill(0, 0, this.width, this.height, 0xD8101012);
-        g.drawString(this.font, "牌面编辑", 14, 13, 0xFFFFFF);
-        g.drawString(this.font, "单击文字直接改 · 拖动吸附 · 图形可拖顶点 · Del 删除", 14 + this.font.width("牌面编辑") + 10, 17, LupaiUi.SUB);
+        g.drawString(this.font, lampMode ? "广告编辑" : "牌面编辑", 14, 13, 0xFFFFFF);
+        if (!lampMode || width >= 560) g.drawString(this.font, "单击文字直接改 · 拖动吸附 · 图形可拖顶点 · Del 删除", 14 + this.font.width("牌面编辑") + 10, 17, LupaiUi.SUB);
         LupaiUi.rr(g, lx, ly, lx + lw, ly + lh, 12, LupaiUi.CARD);
 
         if (previewDirty) { previewDirty = false; updatePreviewTexture(); }
@@ -1348,27 +1396,28 @@ public class GantrySignEditorScreen extends Screen {
             int gy = Math.round(py + guideHy * ph);
             g.fill(px - 6, gy - 1, px + pw + 6, gy + 1, 0xFFFF9F0A);
         }
-        g.drawString(this.font, "牌面 " + Math.round(pw) + "×" + Math.round(ph) + " px（导出 1600 宽）· " + BG_NAMES[bg] + (warn ? " · 出口警示" : ""), lx + 12, ly + lh - 13, LupaiUi.SUB);
+        g.drawString(this.font, lampMode ? Math.round(1600 * aspect) + " × 1600 px" : "牌面 " + Math.round(pw) + "×" + Math.round(ph) + " px（导出 1600 宽）· " + BG_NAMES[bg] + (warn ? " · 出口警示" : ""), lx + 12, ly + lh - 13, LupaiUi.SUB);
 
         LupaiUi.rr(g, rx, ry, rx + rw, ry + rh, 12, LupaiUi.CARD);
         g.drawString(this.font, "属性", rx + 9, ry + 8, LupaiUi.TXT);
         for (int i = 0; i < BG.length; i++) {
             int cxx = chipX + i * (chipS + chipGap);
-            chip(g, cxx, chipY, chipS, i, bg == i, LupaiUi.hit(mouseX, mouseY, cxx, chipY, chipS, chipS));
+            chip(g, cxx, chipY, chipS, i, lampBackground == null && bg == i, LupaiUi.hit(mouseX, mouseY, cxx, chipY, chipS, chipS));
         }
-        if (selected >= 0 && selected < items.size()) {
+        if ((!lampMode || chipY + chipS < ry + rh - 15) && selected >= 0 && selected < items.size()) {
             Item it = items.get(selected);
             String info = "x " + Math.round(it.x * 100) + "%  y " + Math.round(it.y * 100) + "%";
             g.drawString(this.font, info, rx + 9, ry + rh - 13, LupaiUi.SUB);
         }
         if (!templateMsg.isEmpty()) {
             String m = templateMsg.length() > 20 ? templateMsg.substring(templateMsg.length() - 20) : templateMsg;
+            if (lampMode) m = font.plainSubstrByWidth(m, rw - 18);
             g.drawString(this.font, m, rx + 9, ry + rh - 25, 0xFF8ED4FF);
         }
         // 元素层级栏（上面 = 顶层 / 后画 / 优先被选中）
         int ln = items.size();
-        g.drawString(this.font, "层级（上=顶层，可拖动）", layerX, layerY - 12, LupaiUi.SUB);
-        for (int r = 0; r < ln && r < 10; r++) {
+        if (layerRows() > 0) g.drawString(this.font, "层级（上=顶层，可拖动）", layerX, layerY - 12, LupaiUi.SUB);
+        for (int r = 0; r < ln && r < layerRows(); r++) {
             int idx = ln - 1 - r;
             int yy = layerY + r * layerRowH;
             boolean selr = idx == selected;
@@ -1391,6 +1440,7 @@ public class GantrySignEditorScreen extends Screen {
                 LupaiUi.pillBg(g, b.x, b.y, b.w, b.h, hov, b.primary, !dis, b.danger);
             }
             String lab = b.label.get();
+            if (lampMode) lab = font.plainSubstrByWidth(lab, b.w - 4);
             int tw = this.font.width(lab);
             int col = dis ? LupaiUi.SUB : (b == bSave ? fgColor() : (b.primary ? 0xFFFFFFFF : (b.danger ? 0xFFFF6961 : LupaiUi.TXT)));
             g.drawString(this.font, lab, b.x + (b.w - tw) / 2, b.y + (b.h - 8) / 2, col);
@@ -1409,10 +1459,19 @@ public class GantrySignEditorScreen extends Screen {
         super.render(g, mouseX, mouseY, partial);
     }
 
+    @Override public void removed() {
+        if (lampMode && previewId != null) {
+            Minecraft.getInstance().getTextureManager().release(previewId);
+            previewId = null;
+            previewTex = null;
+        }
+        super.removed();
+    }
+
     private void save() {
         try {
             String name = "ppt_" + System.currentTimeMillis() + ".png";
-            BufferedImage img = renderImage(1600);
+            BufferedImage img = renderImage(lampMode ? Math.round(1600 * aspect) : 1600);
             Path out = PosterLibrary.dir().resolve(name);
             javax.imageio.ImageIO.write(img, "png", out.toFile());
             saveData(name);
@@ -1430,6 +1489,10 @@ public class GantrySignEditorScreen extends Screen {
     }
 
     private void backToGantry() {
+        if (lampMode) {
+            Minecraft.getInstance().setScreen(null);
+            return;
+        }
         // 退出编辑器 → 回到龙门架编辑界面（真正退出世界由它的「完成」/Esc 的 CameraRig.leave 负责，另有客户端 tick 兜底）
         Minecraft.getInstance().setScreen(signMode ? new PosterSelectScreen(gantryPos, null, null, signSide) : new GantryEditScreen(gantryPos));
     }
@@ -1439,6 +1502,11 @@ public class GantrySignEditorScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (lampMode) {
+            Minecraft.getInstance().setScreen(null);
+            PosterSelectScreen.openLamp(gantryPos);
+            return;
+        }
         // 意外退出（Esc/关闭界面）：自动保存当前牌面并回填槽位/路牌，不丢编辑
         save();
     }

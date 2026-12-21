@@ -10,8 +10,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * 路灯用的不可见光源方块：由路灯 {@code DecorBlock} 在地面位置自动放置/清除，
- * 本身不渲染、不碰撞、不刷物品，只为把路灯下面的地面照亮（地面上就会出现光斑）。
+  * 路灯用的不可见光源方块：由路灯 DecorBlock 在地面位置自动放置/清除，
+  * 本身不渲染、不碰撞、不刷物品，只为把路灯下面的地面照亮（地面上就会出现光斑）。
  */
 public class LampLightBlock extends Block {
 

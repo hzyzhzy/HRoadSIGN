@@ -17,8 +17,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * 模板浏览器：文件夹导航（前进/后退/上级）、新建文件夹、导入模板（输入本机路径）、删除模板、载入模板。
- * 只显示目录和 *.lupai.txt 模板。Apple 风格自绘。
+  * 模板浏览器：文件夹导航（前进/后退/上级）、新建文件夹、导入模板（输入本机路径）、删除模板、载入模板。
+  * 只显示目录和 *.lupai.txt 模板。Apple 风格自绘。
  */
 public class GantryTemplateBrowserScreen extends Screen {
 

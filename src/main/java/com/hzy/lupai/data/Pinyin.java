@@ -9,33 +9,33 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 中文路名 → 拼音英文（<b>离线通用兜底</b>）。
- * <p>
- * ⚠ 为什么需要这个类：
- * {@link RoadNames#lookup} 是<b>纯查表</b>（{@code roads_en.json} 里一条条硬编码的中文 → 英文），
- * 里面<b>没有任何汉字转拼音的规则</b>。玩家在 HowToGo 里新起一个路名，那个名字必然不在表里
- * ⇒ {@code lookup} 返回 null ⇒ 一路落到 {@code fixAbbr(cn)} ⇒ 牌面英文行<b>原样照抄中文</b>。
- * 这就是「新加的路名不会自动加英文行」的根因。
- * <p>
- * 这里用一张<b>内嵌</b>的常用汉字拼音表解决它（只覆盖路名常见字，不是全字表）：
- * <ul>
- *   <li>不引第三方依赖 —— 这是离线构建，加 gradle 依赖很可能直接拉不到包；</li>
- *   <li>不做 IO —— 放进 assets 要处理资源缺失、jar 内外路径等一堆边界，常量表最稳；</li>
- *   <li><b>表外的字保留原字符</b>，绝不因为一个字不认识就整条放弃。</li>
- * </ul>
- * 用法上它<b>永远排在人工表和 roads_en.json 之后</b>（见 {@link SignContent#en}），
- * 所以已经译好的路名一个都不会变。玩家想修正某条译名，照旧写
- * {@code config/lupai/roads_en.json} 覆盖即可，那层优先级更高。
+  * 中文路名 → 拼音英文（离线通用兜底）。
+  * <p>
+  * 为什么需要这个类：
+  * {@link RoadNames#lookup} 是纯查表（roads_en.json 里一条条硬编码的中文 → 英文），
+  * 里面没有任何汉字转拼音的规则。玩家在 HowToGo 里新起一个路名，那个名字必然不在表里
+  * ⇒ lookup 返回 null ⇒ 一路落到 fixAbbr(cn) ⇒ 牌面英文行原样照抄中文。
+  * 这就是「新加的路名不会自动加英文行」的根因。
+  * <p>
+  * 这里用一张内嵌的常用汉字拼音表解决它（只覆盖路名常见字，不是全字表）：
+  * <ul>
+  * <li>不引第三方依赖 —— 这是离线构建，加 gradle 依赖很可能直接拉不到包；</li>
+  * <li>不做 IO —— 放进 assets 要处理资源缺失、jar 内外路径等一堆边界，常量表最稳；</li>
+  * <li>表外的字保留原字符，绝不因为一个字不认识就整条放弃。</li>
+  * </ul>
+  * 用法上它永远排在人工表和 roads_en.json 之后（见 {@link SignContent#en}），
+  * 所以已经译好的路名一个都不会变。玩家想修正某条译名，照旧写
+  * config/lupai/roads_en.json 覆盖即可，那层优先级更高。
  */
 public final class Pinyin {
 
     /**
-     * 汉字 → 拼音（无音调，全小写）。
-     * <p>
-     * 格式：每项 = 一个汉字 + 它的拼音，用空格分隔。
-     * 多音字取<b>路名里最常见的那个读音</b>：
-     * 「长」用 chang（长沙/长湖，不用 zhang）、「行」用 hang（银行）、
-     * 「朝」用 chao、「乐」用 le、「石」用 shi、「区」用 qu。
+      * 汉字 → 拼音（无音调，全小写）。
+      * <p>
+      * 格式：每项 = 一个汉字 + 它的拼音，用空格分隔。
+      * 多音字取路名里最常见的那个读音：
+      * 「长」用 chang（长沙/长湖，不用 zhang）、「行」用 hang（银行）、
+      * 「朝」用 chao、「乐」用 le、「石」用 shi、「区」用 qu。
      */
     private static final String RAW =
             // 方位 / 中心 / 规模
@@ -78,18 +78,18 @@ public final class Pinyin {
 
     private static final Map<Character, String> HAN = new HashMap<>();
     /**
-     * 全量拼音表：构建期由 pypinyin 生成的 {@code assets/lupai/pinyin.tsv}
-     * （U+4E00–U+9FFF 基本汉字区 20924 字）。{@link #HAN} 里的手写条目优先，
-     * 用来纠正多音字/路名习惯读法（长=chang、行=hang 等）。
+      * 全量拼音表：构建期由 pypinyin 生成的 assets/lupai/pinyin.tsv
+      * （U+4E00–U+9FFF 基本汉字区 20924 字）。{@link #HAN} 里的手写条目优先，
+      * 用来纠正多音字/路名习惯读法（长=chang、行=hang 等）。
      */
     private static final Map<Character, String> FULL = new HashMap<>();
 
     /**
-     * 道路类型后缀 → 英文。
-     * <p>
-     * 静态块里按「中文长度降序」排过序，保证长后缀先命中：
-     * 「大道」必须先于「道」、「高速公路」必须先于「高速」和「公路」。
-     * 这里只写不带句点的缩写，结尾统一交给 {@link SignContent#fixAbbr} 补点（Rd → Rd.）。
+      * 道路类型后缀 → 英文。
+      * <p>
+      * 静态块里按「中文长度降序」排过序，保证长后缀先命中：
+      * 「大道」必须先于「道」、「高速公路」必须先于「高速」和「公路」。
+      * 这里只写不带句点的缩写，结尾统一交给 {@link SignContent#fixAbbr} 补点（Rd → Rd.）。
      */
     private static final String[][] SUFFIX = {
             {"高速公路", "Expy"},
@@ -156,9 +156,9 @@ public final class Pinyin {
     }
 
     /**
-     * 把一个中文路名转成「拼音 + 道路后缀英文」。
-     *
-     * @return 转换结果；<b>没有汉字</b>（已经是英文）或无法转换时返回 null，让调用方走原样返回
+      * 把一个中文路名转成「拼音 + 道路后缀英文」。
+      *
+      * @return 转换结果；没有汉字（已经是英文）或无法转换时返回 null，让调用方走原样返回
      */
     public static String convert(String cn) {
         if (cn == null) return null;
@@ -201,15 +201,15 @@ public final class Pinyin {
     }
 
     /**
-     * 逐字转拼音拼成一串，<b>整串只大写第一个字母</b>（中央北 → Zhongyangbei、经一 → Jingyi），
-     * 与内置 roads_en.json 和拉丁转写的惯例一致。
-     * <p>
-     * ⚠ 以前是每个字的拼音都大写首字母（ZhongYangBei），和内置表 "Zhongyangbei" 不一致；
-     * 而且「经」不在字表里时会被原样留下，变成「经Yi Rd.」这种中英混杂 ——
-     * 用户实测「经一路 → 经YI Rd.」就是这个原因。
-     * <p>
-     * 遇到表里没有的字直接跳过（绝不把汉字混进英文路名）。只有整条都认不出时
-     * {@link #convert(String)} 才返回 null，由调用方回退原中文。
+      * 逐字转拼音拼成一串，整串只大写第一个字母（中央北 → Zhongyangbei、经一 → Jingyi），
+      * 与内置 roads_en.json 和拉丁转写的惯例一致。
+      * <p>
+      * 以前是每个字的拼音都大写首字母（ZhongYangBei），和内置表 "Zhongyangbei" 不一致；
+      * 而且「经」不在字表里时会被原样留下，变成「经Yi Rd.」这种中英混杂 ——
+      * 用户实测「经一路 → 经YI Rd.」就是这个原因。
+      * <p>
+      * 遇到表里没有的字直接跳过（绝不把汉字混进英文路名）。只有整条都认不出时
+      * {@link #convert(String)} 才返回 null，由调用方回退原中文。
      */
     private static String romanize(String s) {
         StringBuilder sb = new StringBuilder();

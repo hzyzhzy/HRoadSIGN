@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"lupai:block/festival_pole"},"facing=east":{"model":"lupai:block/festival_pole","y":90},"facing=south":{"model":"lupai:block/festival_pole","y":180},"facing=west":{"model":"lupai:block/festival_pole","y":270}}}

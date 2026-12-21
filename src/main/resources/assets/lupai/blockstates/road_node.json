@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "direction=0": {
+      "model": "lupai:block/road_node_00"
+    },
+    "direction=1": {
+      "model": "lupai:block/road_node_01"
+    },
+    "direction=2": {
+      "model": "lupai:block/road_node_02"
+    },
+    "direction=3": {
+      "model": "lupai:block/road_node_03"
+    },
+    "direction=4": {
+      "model": "lupai:block/road_node_04"
+    },
+    "direction=5": {
+      "model": "lupai:block/road_node_05"
+    },
+    "direction=6": {
+      "model": "lupai:block/road_node_06"
+    },
+    "direction=7": {
+      "model": "lupai:block/road_node_07"
+    },
+    "direction=8": {
+      "model": "lupai:block/road_node_08"
+    },
+    "direction=9": {
+      "model": "lupai:block/road_node_09"
+    },
+    "direction=10": {
+      "model": "lupai:block/road_node_10"
+    },
+    "direction=11": {
+      "model": "lupai:block/road_node_11"
+    },
+    "direction=12": {
+      "model": "lupai:block/road_node_12"
+    },
+    "direction=13": {
+      "model": "lupai:block/road_node_13"
+    },
+    "direction=14": {
+      "model": "lupai:block/road_node_14"
+    },
+    "direction=15": {
+      "model": "lupai:block/road_node_15"
+    },
+    "direction=16": {
+      "model": "lupai:block/road_node_16"
+    },
+    "direction=17": {
+      "model": "lupai:block/road_node_17"
+    },
+    "direction=18": {
+      "model": "lupai:block/road_node_18"
+    },
+    "direction=19": {
+      "model": "lupai:block/road_node_19"
+    },
+    "direction=20": {
+      "model": "lupai:block/road_node_20"
+    },
+    "direction=21": {
+      "model": "lupai:block/road_node_21"
+    },
+    "direction=22": {
+      "model": "lupai:block/road_node_22"
+    },
+    "direction=23": {
+      "model": "lupai:block/road_node_23"
+    }
+  }
+}

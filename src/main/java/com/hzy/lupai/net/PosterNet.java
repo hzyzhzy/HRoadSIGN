@@ -1,10 +1,15 @@
 package com.hzy.lupai.net;
 
 import com.hzy.lupai.Lupai;
+import com.hzy.lupai.block.CityLampBlockEntity;
+import com.hzy.lupai.block.CityLampSpec;
+import com.hzy.lupai.item.SignWrenchItem;
 import com.hzy.lupai.poster.PosterLibrary;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -31,20 +36,20 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
- * 自定义图片牌面的联网同步。
- * <p>
- * 思路与参考项目 image_map_builder 一致：<b>把图片字节分块传上服务器</b>，
- * 只不过它落到地图画（MapItem），这里直接落到 {@code config/lupai/posters/}，
- * 省掉生成地图的那一大圈，牌面取图仍然是本地读文件 + 缓存。
- * <p>
- * 协议（每块 512 字节，远低于 Forge 自定义包上限）：
- * <ul>
- *   <li>C→S {@link Upload} —— 客户端把自己目录里的图逐块上传；</li>
- *   <li>S→C {@link ListMsg} —— 服务端已有的文件名清单（登录时 + 有新图时）；</li>
- *   <li>C→S {@link Request} —— 客户端请求自己缺的那几张；</li>
- *   <li>S→C {@link Push} —— 服务端把文件逐块推下来。</li>
- * </ul>
- * 单人游戏两边共用同一个游戏目录，上传/下载都是同路径覆盖，天然一致。
+  * 自定义图片牌面的联网同步。
+  * <p>
+  * 思路与参考项目 image_map_builder 一致：把图片字节分块传上服务器，
+  * 只不过它落到地图画（MapItem），这里直接落到 config/lupai/posters/，
+  * 省掉生成地图的那一大圈，牌面取图仍然是本地读文件 + 缓存。
+  * <p>
+  * 协议（每块 512 字节，远低于 Forge 自定义包上限）：
+  * <ul>
+  * <li>C→S {@link Upload} —— 客户端把自己目录里的图逐块上传；</li>
+  * <li>S→C {@link ListMsg} —— 服务端已有的文件名清单（登录时 + 有新图时）；</li>
+  * <li>C→S {@link Request} —— 客户端请求自己缺的那几张；</li>
+  * <li>S→C {@link Push} —— 服务端把文件逐块推下来。</li>
+  * </ul>
+  * 单人游戏两边共用同一个游戏目录，上传/下载都是同路径覆盖，天然一致。
  */
 public final class PosterNet {
 
@@ -100,9 +105,35 @@ public final class PosterNet {
         CHANNEL.messageBuilder(Push.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(Push::encode).decoder(Push::new)
                 .consumerMainThread(Push::handle).add();
+        CHANNEL.messageBuilder(LampVisibility.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(LampVisibility::encode).decoder(LampVisibility::new)
+                .consumerMainThread(LampVisibility::handle).add();
     }
 
-    // ------------------------------------------------------------------ 文件名
+    public record LampVisibility(BlockPos pos, ResourceLocation dimension, boolean hidden) {
+        LampVisibility(FriendlyByteBuf buf) {
+            this(buf.readBlockPos(), buf.readResourceLocation(), buf.readBoolean());
+        }
+
+        void encode(FriendlyByteBuf buf) {
+            buf.writeBlockPos(pos);
+            buf.writeResourceLocation(dimension);
+            buf.writeBoolean(hidden);
+        }
+
+        void handle(Supplier<NetworkEvent.Context> ctx) {
+            var c = ctx.get();
+            ServerPlayer sp = c.getSender();
+            if (sp != null && dimension.equals(sp.serverLevel().dimension().location())) {
+                CityLampBlockEntity lamp = editableLamp(sp, pos);
+                if (lamp != null) lamp.setAdHidden(hidden);
+                else rejectLamp(sp, "无法切换广告牌：请手持扳手并靠近可编辑的路灯");
+            }
+            c.setPacketHandled(true);
+        }
+    }
+
+    // 文件名
 
     /** 只留安全字符，防止 ../ 之类的路径穿越 */
     public static String sanitize(String raw) {
@@ -123,7 +154,7 @@ public final class PosterNet {
         return out;
     }
 
-    // ------------------------------------------------------------------ 分块
+    // 分块
 
     private static List<byte[]> split(byte[] data) {
         List<byte[]> out = new ArrayList<>();
@@ -160,45 +191,74 @@ public final class PosterNet {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new ListMsg(names));
     }
 
-    // ------------------------------------------------------------------ 服务端存档
+    // 服务端存档
 
     private static final Map<UUID, Session> UPLOADS = new ConcurrentHashMap<>();
 
     /**
-     * 「用这张图」先到了、但图片字节还在上传路上的牌子。
-     * <p>
-     * 玩家能从文件浏览器里随便挑一张本地新图，那条链路是：
-     * 复制进 posters/ → {@link ClientSync#uploadAll} 按 512 字节分块发 → 服务端收齐落盘。
-     * 一张 1MB 的图就是两千多个包，落盘明显晚于选图动作，所以不能一发 {@link SetPoster}
-     * 就套用（那时 {@code PosterLibrary.indexOfName} 还是 -1，牌子会白掉）。
-     * 这里记下来，等 {@link #handleUpload} 写完这个文件再补上 —— 不靠延时猜，大图慢也不会漏。
+      * 「用这张图」先到了、但图片字节还在上传路上的牌子。
+      * <p>
+      * 玩家能从文件浏览器里随便挑一张本地新图，那条链路是：
+      * 复制进 posters/ → {@link ClientSync#uploadAll} 按 512 字节分块发 → 服务端收齐落盘。
+      * 一张 1MB 的图就是两千多个包，落盘明显晚于选图动作，所以不能一发 {@link SetPoster}
+      * 就套用（那时 PosterLibrary.indexOfName 还是 -1，牌子会白掉）。
+      * 这里记下来，等 {@link #handleUpload} 写完这个文件再补上 —— 不靠延时猜，大图慢也不会漏。
      */
-    /** 待办的一项：哪块牌 + 哪一侧（0=左 1=右）+ 选图时带的比例编码 */
-    private record Pending(BlockPos pos, int side, int ratio) {
+    /**
+     * 待办的一项：哪块牌 + 哪一侧（0=左 1=右）+ 选图时带的比例编码。
+     * 灯杆广告只借这张队列等图片落盘，不认 side/ratio，另带过期时间。
+     */
+    private record Pending(BlockPos pos, int side, int ratio, boolean lamp, long expiresAt,
+                           ResourceLocation dimension, CityLampBlockEntity lampEntity) {
+        static Pending sign(BlockPos pos, int side, int ratio) {
+            return new Pending(pos, side, ratio, false, Long.MAX_VALUE, null, null);
+        }
+
+        static Pending lamp(ServerLevel level, CityLampBlockEntity lamp, long expiresAt) {
+            return new Pending(lamp.getBlockPos(), 0, 0, true, expiresAt,
+                    level.dimension().location(), lamp);
+        }
     }
 
     private static final Map<UUID, Map<String, List<Pending>>> PENDING_SET = new ConcurrentHashMap<>();
+    private static final long LAMP_PENDING_TTL_MS = 10L * 60L * 1000L;
 
-    private static void queuePending(UUID pid, String name, BlockPos pos, int side, int ratio) {
-        PENDING_SET.computeIfAbsent(pid, k -> new ConcurrentHashMap<>())
-                .computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
-                .add(new Pending(pos, side, ratio));
-        Lupai.LOG.info("图片 {} 还没到服务端，先记下牌子 {} side={} ratio={} 等上传完成",
-                name, pos, side, ratio);
+    private static void queuePending(UUID pid, String name, Pending pending) {
+        Map<String, List<Pending>> byName = PENDING_SET.computeIfAbsent(pid, k -> new ConcurrentHashMap<>());
+        long now = System.currentTimeMillis();
+        if (pending.lamp()) {
+            // 同一玩家对同一维度的同一杆只认最新选择；过期的灯杆待办顺手清掉。
+            byName.values().forEach(l -> l.removeIf(p -> p.lamp()
+                    && (p.expiresAt() < now || (p.pos().equals(pending.pos())
+                    && pending.dimension().equals(p.dimension())))));
+            byName.entrySet().removeIf(en -> en.getValue().isEmpty());
+        }
+        byName.computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(pending);
+        Lupai.LOG.info("图片 {} 还没到服务端，先记下{} {} 等上传完成",
+                name, pending.lamp() ? "灯杆广告" : "牌子", pending.pos());
     }
 
     private static List<Pending> takePending(UUID pid, String name) {
         Map<String, List<Pending>> m = PENDING_SET.get(pid);
         if (m == null) return List.of();
         List<Pending> got = m.remove(name);
-        if (m.isEmpty()) PENDING_SET.remove(pid);
+        if (m.isEmpty()) PENDING_SET.remove(pid, m);
         return got != null ? got : List.of();
     }
 
+    /** 灯杆广告已写入或清除后，丢掉同一玩家还挂在其他图片名下的这盏灯的待办。 */
+    private static void dropLampPending(UUID pid, CityLampBlockEntity lamp) {
+        Map<String, List<Pending>> byName = PENDING_SET.get(pid);
+        if (byName == null) return;
+        byName.values().forEach(l -> l.removeIf(p -> p.lamp() && p.lampEntity() == lamp));
+        byName.entrySet().removeIf(en -> en.getValue().isEmpty());
+        if (byName.isEmpty()) PENDING_SET.remove(pid, byName);
+    }
+
     /**
-     * 真正把牌面套到方块实体上。
-     * @param side 0=左侧牌面（posterName），1=右侧镜像牌面（posterName2）
-     * @param ratio 牌面比例编码（0=6:4 1=5:4 2=4:3），一并写入，保证选图时设置的比例不丢
+      * 真正把牌面套到方块实体上。
+      * @param side 0=左侧牌面（posterName），1=右侧镜像牌面（posterName2）
+      * @param ratio 牌面比例编码（0=6:4 1=5:4 2=4:3），一并写入，保证选图时设置的比例不丢
      */
     private static void applyPoster(ServerPlayer sp, BlockPos pos, String name, int side, int ratio) {
         if (!(sp.level().getBlockEntity(pos) instanceof com.hzy.lupai.block.SignBlockEntity sbe)) return;
@@ -213,6 +273,11 @@ public final class PosterNet {
         sbe.setManualEdit(false);
         sbe.setCacheKey("");
         sbe.sync();
+        notifyWatchers(sp, pos);
+    }
+
+    /** 给目标附近、同维的其他玩家发最新图库清单；缺图的客户端收到后会按需请求。 */
+    private static void notifyWatchers(ServerPlayer sp, BlockPos pos) {
         // 跨玩家同步的关键一步：SetPoster 只把 posterName 写进 BE 并广播给客户端，
         // 客户端本地不一定有这张图的文件（比如是别人刚上传的、或自己还没拉过）。
         // 这里顺手把最新清单发给这块牌附近的玩家 —— 缺图的客户端收到 List 后会
@@ -227,6 +292,133 @@ public final class PosterNet {
                 if (other.distanceToSqr(cx, cy, cz) > r2) continue;
                 sendList(other);
             }
+        }
+    }
+
+    // 城市路灯广告
+
+    /** 路灯屏幕挂在灯头，允许从灯下操作；超出这个半径的包一律丢弃。 */
+    private static final double LAMP_EDIT_RANGE = 24.0;
+
+    /** 灯杆只认持有扳手、在该维度已加载区块内的可建造玩家；任一条件不满足返回 null。 */
+    private static CityLampBlockEntity editableLamp(ServerPlayer sp, BlockPos pos) {
+        if (sp == null || pos == null || sp.hasDisconnected() || sp.isSpectator() || !sp.mayBuild()) return null;
+        if (!holdsWrench(sp)) return null;
+        ServerLevel level = sp.serverLevel();
+        if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) return null;
+        if (!(level.getBlockEntity(pos) instanceof CityLampBlockEntity lamp)) return null;
+        if (!CityLampSpec.isAd(lamp.lampId())) return null;
+        // ServerPlayer.mayInteract 还包含游戏模式交互限制，Level 的检查管出生点保护。
+        if (!level.mayInteract(sp, pos) || !sp.mayInteract(level, pos)) return null;
+        double dx = sp.getX() - (pos.getX() + 0.5);
+        double dy = sp.getY() - (pos.getY() + 0.5);
+        double dz = sp.getZ() - (pos.getZ() + 0.5);
+        if (dx * dx + dy * dy + dz * dz > LAMP_EDIT_RANGE * LAMP_EDIT_RANGE) return null;
+        return lamp;
+    }
+
+    private static boolean holdsWrench(ServerPlayer sp) {
+        return sp.getMainHandItem().getItem() instanceof SignWrenchItem
+                || sp.getOffhandItem().getItem() instanceof SignWrenchItem;
+    }
+
+    /** 仅已加载且确为路灯的坐标走灯杆分支，避免拿灯杆包去触碰海报牌或加载未加载区块。 */
+    private static boolean isLoadedLamp(ServerPlayer sp, BlockPos pos) {
+        if (sp == null || pos == null) return false;
+        ServerLevel level = sp.serverLevel();
+        return level.isInWorldBounds(pos) && level.isLoaded(pos)
+                && level.getBlockEntity(pos) instanceof CityLampBlockEntity;
+    }
+
+    /**
+     * 只认服务端本地图库里能解码的 png/jpg，文件名本身必须就是白名单形式。
+     * 目录 mtime 只有毫秒精度，新落盘的文件索引里查不到时强制重扫一次再认。
+     */
+    private static PosterLibrary.Entry serverPoster(String rawName) {
+        if (rawName == null) return null;
+        String name = rawName.trim();
+        if (name.isEmpty() || name.length() > MAX_NAME || !name.equals(sanitize(name))) return null;
+        Path file = PosterLibrary.dir().resolve(name);
+        try {
+            if (!Files.isRegularFile(file)) return null;
+            long size = Files.size(file);
+            if (size <= 0 || size > MAX_FILE_BYTES) return null;
+        } catch (IOException e) {
+            return null;
+        }
+        PosterLibrary.Entry entry = PosterLibrary.byName(name);
+        if (entry == null) {
+            PosterLibrary.rescan();
+            entry = PosterLibrary.byName(name);
+        }
+        return entry;
+    }
+
+    public static boolean validCopiedPoster(String name) {
+        return name.isEmpty() || name.equals(sanitize(name)) && serverPoster(name) != null;
+    }
+
+    public static void applyCopiedPoster(ServerPlayer player, CityLampBlockEntity lamp, String name, boolean hidden) {
+        dropLampPending(player.getUUID(), lamp);
+        lamp.setPosterName(name);
+        if (lamp.isAdHidden() != hidden) lamp.setAdHidden(hidden);
+        else lamp.sync();
+    }
+
+    /** 调用前必须已通过 editableLamp；文件无效时不写入并返回 false。 */
+    private static boolean writeLampPoster(ServerPlayer sp, CityLampBlockEntity lamp, String rawName) {
+        PosterLibrary.Entry entry = serverPoster(rawName);
+        if (entry == null) return false;
+        lamp.setPosterName(entry.fileName);
+        lamp.sync();
+        dropLampPending(sp.getUUID(), lamp);
+        notifyWatchers(sp, lamp.getBlockPos());
+        return true;
+    }
+
+    /** 落盘后补写只认排队时那盏实体、那个维度；切维后同坐标或拆掉重放的灯都不写。 */
+    private static CityLampBlockEntity editablePendingLamp(ServerPlayer sp, Pending pending) {
+        if (pending.dimension() == null || pending.lampEntity() == null) return null;
+        ServerLevel level = sp.serverLevel();
+        if (!level.dimension().location().equals(pending.dimension())) return null;
+        CityLampBlockEntity lamp = editableLamp(sp, pending.pos());
+        return lamp == pending.lampEntity() ? lamp : null;
+    }
+
+    private static void clearLampPoster(ServerPlayer sp, CityLampBlockEntity lamp) {
+        lamp.setPosterName("");
+        lamp.sync();
+        dropLampPending(sp.getUUID(), lamp);
+    }
+
+    private static void rejectLamp(ServerPlayer sp, String message) {
+        sp.displayClientMessage(Component.literal(message), true);
+    }
+
+    private static void handleLampPoster(ServerPlayer sp, BlockPos pos, String rawName) {
+        CityLampBlockEntity lamp = editableLamp(sp, pos);
+        if (lamp == null) {
+            rejectLamp(sp, "路灯广告未更新：需带广告位的款式、手持扳手、可建造状态、同维度已加载且在 24 格内");
+            return;
+        }
+        // 选图界面的“恢复默认”只发精确空串；带空白的名字不算清除。
+        if (rawName != null && rawName.isEmpty()) {
+            clearLampPoster(sp, lamp);
+            return;
+        }
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty() || name.length() > MAX_NAME || !name.equals(sanitize(name))) {
+            rejectLamp(sp, "路灯广告只接受本地图库里的 png/jpg 文件名");
+            return;
+        }
+        if (!Files.isRegularFile(PosterLibrary.dir().resolve(name))) {
+            // 图片字节还在上传：先排队，落盘后再走同一套完整校验写入；这期间灯箱保持原广告。
+            queuePending(sp.getUUID(), name,
+                    Pending.lamp(sp.serverLevel(), lamp, System.currentTimeMillis() + LAMP_PENDING_TTL_MS));
+            return;
+        }
+        if (!writeLampPoster(sp, lamp, name)) {
+            rejectLamp(sp, "路灯广告未更新：这张图在服务端图库里无法识别或超出大小限制");
         }
     }
 
@@ -274,9 +466,9 @@ public final class PosterNet {
         Path target = PosterLibrary.dir().resolve(name);
         try {
             Files.write(target, data);
-            // ⚠ 写完必须强制刷新服务端索引：rescanIfChanged 只看目录 mtime（毫秒），
-            //   若和上次扫描落在同一毫秒内，indexOfName 会误判「图不存在」→ SetPoster
-            //   被塞进 pending，而 handleUpload 已经走完不会再来补，牌子永远白着。
+            // 写完必须强制刷新服务端索引：rescanIfChanged 只看目录 mtime（毫秒），
+            // 若和上次扫描落在同一毫秒内，indexOfName 会误判「图不存在」→ SetPoster
+            // 被塞进 pending，而 handleUpload 已经走完不会再来补，牌子永远白着。
             PosterLibrary.rescan();
             Lupai.LOG.info("收到图片牌面 {} （{} KB，来自 {}）",
                     name, data.length / 1024, player.getGameProfile().getName());
@@ -286,7 +478,13 @@ public final class PosterNet {
             }
             // 有人先点了「用这张图」但当时字节还没到 → 现在落盘了，补上
             for (Pending waiting : takePending(pid, name)) {
-                applyPoster(player, waiting.pos(), name, waiting.side(), waiting.ratio());
+                if (waiting.expiresAt() < System.currentTimeMillis()) continue;
+                if (waiting.lamp()) {
+                    CityLampBlockEntity lamp = editablePendingLamp(player, waiting);
+                    if (lamp != null) writeLampPoster(player, lamp, name);
+                } else {
+                    applyPoster(player, waiting.pos(), name, waiting.side(), waiting.ratio());
+                }
             }
         } catch (IOException e) {
             Lupai.LOG.error("保存图片牌面失败 {}", target, e);
@@ -309,7 +507,7 @@ public final class PosterNet {
         }
     }
 
-    // ------------------------------------------------------------------ 客户端下载
+    // 客户端下载
 
     private static final Map<String, ByteArrayOutputStream> DOWNLOADS = new ConcurrentHashMap<>();
 
@@ -351,15 +549,26 @@ public final class PosterNet {
                 sendList(sp);
             }
         }
+
+        /** 灯杆待办要求玩家在线持扳手等待落盘；下线即作废，海报牌待办保持原语义。 */
+        @SubscribeEvent
+        public static void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
+            if (!(e.getEntity() instanceof ServerPlayer sp)) return;
+            Map<String, List<Pending>> byName = PENDING_SET.get(sp.getUUID());
+            if (byName == null) return;
+            byName.values().forEach(l -> l.removeIf(Pending::lamp));
+            byName.entrySet().removeIf(en -> en.getValue().isEmpty());
+            if (byName.isEmpty()) PENDING_SET.remove(sp.getUUID(), byName);
+        }
     }
 
-    // ================================================================== 消息体
+    // 消息体
 
     /**
-     * 客户端 → 服务端：改某个文字槽位的内容（路牌文字编辑界面用）。
-     * <p>
-     * {@code slot} 为空 = 关闭手动编辑并清空全部自定义文字；
-     * {@code manual=true} = 同时打开手动开关。
+      * 客户端 → 服务端：改某个文字槽位的内容（路牌文字编辑界面用）。
+      * <p>
+      * slot 为空 = 关闭手动编辑并清空全部自定义文字；
+      * manual=true = 同时打开手动开关。
      */
     public static final class SetSignText {
         final net.minecraft.core.BlockPos pos;
@@ -503,15 +712,21 @@ public final class PosterNet {
             NetworkEvent.Context c = ctx.get();
             ServerPlayer sp = c.getSender();
             c.enqueueWork(() -> {
-                if (sp == null) return;
+                if (sp == null || m.pos == null) return;
+                ServerLevel level = sp.serverLevel();
+                if (!level.isInWorldBounds(m.pos) || !level.isLoaded(m.pos)) return;
+                // 路灯只沿用这个包的 pos/name；side/ratio 只属于海报牌，灯杆分支不读取。
+                if (isLoadedLamp(sp, m.pos)) {
+                    handleLampPoster(sp, m.pos, m.name);
+                    return;
+                }
                 String name = sanitize(m.name);
                 if (name.isEmpty()) return;
-                if (!(sp.level().getBlockEntity(m.pos)
-                        instanceof com.hzy.lupai.block.SignBlockEntity)) return;
+                if (!(level.getBlockEntity(m.pos) instanceof com.hzy.lupai.block.SignBlockEntity)) return;
                 if (PosterLibrary.indexOfName(name) < 0) {
                     // 刚在文件浏览器里挑中的本地新图，字节还在上传路上
                     // → 先记下，等 handleUpload 落盘后补上
-                    queuePending(sp.getUUID(), name, m.pos, m.side, m.ratio);
+                    queuePending(sp.getUUID(), name, Pending.sign(m.pos, m.side, m.ratio));
                     return;
                 }
                 applyPoster(sp, m.pos, name, m.side, m.ratio);
@@ -521,10 +736,10 @@ public final class PosterNet {
     }
 
     /**
-     * 客户端 → 服务端：只改某块海报牌某一侧的比例（不改图片）。
-     * <p>
-     * 比例是每块牌、每侧独立的，由界面上的「比例」按钮循环发送；
-     * 服务端改完 sync() 一次，其他客户端就能从 BE 同步看到新比例。
+      * 客户端 → 服务端：只改某块海报牌某一侧的比例（不改图片）。
+      * <p>
+      * 比例是每块牌、每侧独立的，由界面上的「比例」按钮循环发送；
+      * 服务端改完 sync() 一次，其他客户端就能从 BE 同步看到新比例。
      */
     public static final class SetPosterRatio {
         final net.minecraft.core.BlockPos pos;
@@ -735,25 +950,25 @@ public final class PosterNet {
         }
     }
 
-    // ------------------------------------------------------------------ 客户端侧
+    // 客户端侧
 
     /** 客户端行为：缺什么拉什么；把自己多出来的推上去 */
     public static final class ClientSync {
 
         /**
-         * 正在向服务端请求/下载中的文件名。
-         * <p>
-         * ⚠ 必须去重：一份 List 可能短时间发两次（上传广播 + SetPoster 广播），
-         * 渲染器/方块实体同步也可能补发 Request。如果同一个文件名并发请求两遍，
-         * 服务端会 pushFile 两遍，而客户端的 DOWNLOADS 是「按文件名一个桶」，
-         * 两路分块交错写入会把图片写坏。
+          * 正在向服务端请求/下载中的文件名。
+          * <p>
+          * 必须去重：一份 List 可能短时间发两次（上传广播 + SetPoster 广播），
+          * 渲染器/方块实体同步也可能补发 Request。如果同一个文件名并发请求两遍，
+          * 服务端会 pushFile 两遍，而客户端的 DOWNLOADS 是「按文件名一个桶」，
+          * 两路分块交错写入会把图片写坏。
          */
         private static final java.util.Set<String> DOWNLOADING = ConcurrentHashMap.newKeySet();
         /** 文件名 → 最近一次请求发出的时间（毫秒）；配合 DOWNLOADING 处理「服务端根本没有」的超时重试 */
         private static final Map<String, Long> REQUEST_AT = new ConcurrentHashMap<>();
         /** 超过这么久没下完就认为请求丢了（或服务端根本没有这张图），允许重发。
-         *  设大一些：16MB 的图在慢网下也可能传一分钟以上，超时太短会重发第二路请求，
-         *  Push 包里没有会话 id、两路分块交错会把图写坏。 */
+          * 设大一些：16MB 的图在慢网下也可能传一分钟以上，超时太短会重发第二路请求，
+          * Push 包里没有会话 id、两路分块交错会把图写坏。 */
         private static final long DOWNLOAD_TIMEOUT_MS = 120_000L;
 
         private ClientSync() {
@@ -767,12 +982,12 @@ public final class PosterNet {
         }
 
         /**
-         * 客户端发现本地没有某张图时主动向服务端要。
-         * <p>
-         * 这是跨玩家同步的兜底入口：以前只有收到 ListMsg 时才会发 Request，可
-         * 「玩家 A 选一张服务端已有的图 → SetPoster → BE 同步给 B」这条路完全不发 List，
-         * B 本地没有文件就只会一直画占位图，没人去拉。现在渲染器（SignDataProvider）
-         * 和方块实体同步（SignBlockEntity.load）发现缺图都会走这里。
+          * 客户端发现本地没有某张图时主动向服务端要。
+          * <p>
+          * 这是跨玩家同步的兜底入口：以前只有收到 ListMsg 时才会发 Request，可
+          * 「玩家 A 选一张服务端已有的图 → SetPoster → BE 同步给 B」这条路完全不发 List，
+          * B 本地没有文件就只会一直画占位图，没人去拉。现在渲染器（SignDataProvider）
+          * 和方块实体同步（SignBlockEntity.load）发现缺图都会走这里。
          */
         public static void requestMissing(String rawName) {
             if (rawName == null || rawName.isEmpty()) return;
@@ -789,7 +1004,7 @@ public final class PosterNet {
         }
 
         /**
-         * 发出一批缺图请求；已在下载中（且未超时）的名字会被跳过。
+          * 发出一批缺图请求；已在下载中（且未超时）的名字会被跳过。
          */
         private static void requestNames(List<String> rawNames) {
             List<String> ask = new ArrayList<>();

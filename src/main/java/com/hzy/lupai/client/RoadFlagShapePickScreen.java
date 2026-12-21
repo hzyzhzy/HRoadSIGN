@@ -10,8 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 /**
- * 灯杆槽位选「标志牌」第一步：选形状（圆形 / 正三角 / 倒三角 / 八角形），
- * 第二步进入对应形状的图标库选图案；选中后挂到该槽位（背部竖杆 + 扣件由 TrafficLightRenderer.drawRoundSign 绘制）。
+  * 灯杆槽位选「标志牌」第一步：选形状（圆形 / 正三角 / 倒三角 / 八角形），
+  * 第二步进入对应形状的图标库选图案；选中后挂到该槽位（背部竖杆 + 扣件由 TrafficLightRenderer.drawRoundSign 绘制）。
  */
 public class RoadFlagShapePickScreen extends Screen {
     private final Screen parent;

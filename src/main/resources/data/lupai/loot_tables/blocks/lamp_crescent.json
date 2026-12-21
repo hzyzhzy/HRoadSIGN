@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "bonuses": 0,
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "lupai:lamp_crescent"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "lupai:blocks/lamp_crescent"
+}

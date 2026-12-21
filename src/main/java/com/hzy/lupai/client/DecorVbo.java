@@ -31,18 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-/**
-  * 「道路护栏与标线」物品栏所有装饰方块的静态 VBO 优化。两条路径：
-  * <ul>
-  * <li>有光影（Iris）：整组合并（NTE 轨道式）：按（渲染层+贴图）分组的全局大 VBO（世界坐标），
-  * 所有实例合并，一组每帧只 draw 一次；实例增删/朝向/角度/光照变化才整组重建。</li>
-  * <li>无光影（原版管线）：每个实例一个「方块本地空间」VBO，帧末用 BER 的 pose（view×方块）矩阵
-  * per-instance drawWithShader —— 原版管线下世界坐标+view 的方式不可见，这条是 0.1.1 验证过正常的那套。</li>
-  * </ul>
-  * 三层照搬原 {@link DecorRenderer}：本体 cutout、发光层 entityTranslucentEmissive、诱导标反光膜 entityTranslucent。
-  * 光影 shadow pass 直接返回 false 走原逐顶点（细分/AABB 盒）路径，让 Iris 正常生成影子。
-  * 异常把 disabled 置 true，{@link DecorRenderer} 自动回退原来的逐顶点渲染。
- */
+/** 光影按材质合批；原版管线保留方块局部坐标。 */
 public final class DecorVbo {
 
     private static final int KIND_CUTOUT = 0;
@@ -53,14 +42,19 @@ public final class DecorVbo {
     private static final boolean ENABLED = true;
 
     private record Spec(Predicate<String> mat, ResourceLocation tex, int kind,
-                        boolean fullBright, float r, float g, float b) {
+                        boolean fullBright, float r, float g, float b, String key) {
+        Spec(Predicate<String> mat, ResourceLocation tex, int kind, boolean fullBright, float r, float g, float b) {
+            this(mat, tex, kind, fullBright, r, g, b, kind + "|" + tex);
+        }
     }
 
     // 有光影：整组合批
     private static final class Inst {
-        long sig;
+        DecorBlockEntity owner;
+        BlockState state;
+        float angle;
+        Spec[] specs;
         String id;
-        boolean stud, chevron;
         final Matrix4f local = new Matrix4f();
         int posX, posY, posZ;
         int light;
@@ -83,27 +77,32 @@ public final class DecorVbo {
     }
 
     private static final class SoloInst {
-        long sig;
+        BlockState state;
+        float angle;
+        final SoloPending pending = new SoloPending();
         SoloLayer[] layers = new SoloLayer[0];
         long lastSeen;
     }
 
     private static final class SoloPending {
         SoloInst inst;
-        Matrix4f pose;
+        final Matrix4f pose = new Matrix4f();
     }
 
     private record SDraw(SoloLayer ly, Matrix4f pose) {
     }
 
-    private static final Map<Long, Inst> CACHE = new HashMap<>();
+    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Inst> CACHE = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    private static final Map<String, Spec[]> LAYERS = new HashMap<>();
+    private static final HashSet<String> CHANGED = new HashSet<>();
+    private static final HashSet<String> VISIBLE = new HashSet<>();
     private static final Map<String, Group> GROUPS = new LinkedHashMap<>();
-    private static final Map<Long, SoloInst> SOLO = new HashMap<>();
+    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<SoloInst> SOLO = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private static final List<SoloPending> SOLO_PENDING = new ArrayList<>();
-    private static final HashSet<Long> SEEN = new HashSet<>();
+    private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet SEEN = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static final Map<Long, RenderType> RT = new HashMap<>();
     private static final Matrix4f FRAME_VIEW = new Matrix4f();
-    private static boolean frameViewSet, frameSeen, dirty = true, disabled;
+    private static boolean frameViewSet, frameSeen, disabled;
     private static Object lastLevel;
     private static boolean lastIris;
     private static long frameNo;
@@ -120,16 +119,16 @@ public final class DecorVbo {
     /** BER 里调用：登记本实例（返回 true = 本帧由 VBO 池接管，不逐顶点绘制） */
     public static boolean trySubmit(DecorBlockEntity be, int light, PoseStack poseStack) {
         if (disabled || !ENABLED) return false;
-        if (!TrafficLightRenderer.irisInUse()) return trySubmitSolo(be, light, poseStack);
+
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return false;
         try {
             boolean iris = TrafficLightRenderer.irisInUse();
+            if (!iris) return trySubmitSolo(be, light, poseStack);
             if (mc.level != lastLevel || iris != lastIris) {
                 lastLevel = mc.level;
                 lastIris = iris;
                 clearAll();
-                dirty = true;
             }
             // 光影 shadow pass：不接管，返回 false 走原逐顶点（DecorRenderer 用 AABB 盒/细分模型），让 Iris 正常生成影子
             if (TrafficLightRenderer.shadowPassNow()) {
@@ -149,8 +148,6 @@ public final class DecorVbo {
             } else {
                 return false;
             }
-            ObjModel model = DecorRenderer.model(id);
-            if (model == null) return false;
 
             BlockPos pos = be.getBlockPos();
             long key = pos.asLong();
@@ -163,54 +160,29 @@ public final class DecorVbo {
                 frameViewSet = true;
             }
 
-            Matrix4f mat = new Matrix4f();
-            long sig = 1469598103934665603L;
-            sig = mix(sig, id.hashCode());
-            // light 不入签名：光照变化不触发整组重建（首次登记时的 light 保留作顶点光照）
-            if (stud) {
-                Direction face = st.getValue(RoadStudBlock.FACING);
-                int rot = st.getValue(RoadStudBlock.ROT);
-                switch (face) {
-                    case UP -> mat.translate(0.5f, 0.0f, 0.5f);
-                    case DOWN -> { mat.translate(0.5f, 1.0f, 0.5f); mat.rotateX((float) Math.PI); }
-                    case NORTH -> { mat.translate(0.5f, 0.5f, 1.0f); mat.rotateX((float) Math.toRadians(-90)); }
-                    case SOUTH -> { mat.translate(0.5f, 0.5f, 0.0f); mat.rotateX((float) Math.toRadians(90)); }
-                    case EAST -> { mat.translate(0.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(-90)); }
-                    case WEST -> { mat.translate(1.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(90)); }
-                }
-                mat.rotateY((float) Math.toRadians(rot * 90f));
-                sig = mix(sig, face.ordinal() * 4 + rot);
-            } else {
-                Direction dir = st.getValue(DecorBlock.FACING);
-                float yaw = 180f - dir.toYRot() + ((db.isMarking() || db.isChevron() || "delineator_post".equals(id)) ? 180f : 0f);
-                float sc = DecorRenderer.SCALE.getOrDefault(id, 1f);
-                float angle = db.isChevron() ? be.getAngle() : 0f;
-                mat.translate(0.5f, 0.0f, 0.5f);
-                mat.rotateY((float) Math.toRadians(yaw));
-                if (sc != 1f) mat.scale(sc, sc, sc);
-                if (db.isChevron()) mat.rotateY((float) Math.toRadians(angle));
-                sig = mix(sig, dir.ordinal());
-                sig = mix(sig, Float.floatToIntBits(angle));
-            }
-
+            float angle = db != null && db.isChevron() ? be.getAngle() : 0;
             Inst inst = CACHE.get(key);
-            if (inst == null || inst.sig != sig) {
+            if (inst == null || inst.state != st || inst.angle != angle) {
+                if (DecorRenderer.model(id) == null) return false;
+                if (inst != null) mark(inst, CHANGED);
                 Inst fresh = new Inst();
-                fresh.sig = sig;
+                fresh.state = st;
+                fresh.angle = angle;
                 fresh.id = id;
-                fresh.stud = stud;
-                fresh.chevron = db != null && db.isChevron();
-                fresh.local.set(mat);
+                fresh.specs = specs(id, stud, db != null && db.isChevron());
+                fresh.local.set(local(st, db, id, stud, angle));
+                mark(fresh, CHANGED);
                 fresh.posX = pos.getX(); fresh.posY = pos.getY(); fresh.posZ = pos.getZ();
                 fresh.light = light;
                 CACHE.put(key, inst = fresh);
-                dirty = true;
                 if (!loggedBake) {
                     loggedBake = true;
                     Lupai.LOG.info("[lupai] 装饰 VBO(整体合批/光影) 首次登记 id={} 实例={}", id, CACHE.size());
                 }
             }
+            inst.owner = be;
             inst.lastSeen = frameNo;
+            mark(inst, VISIBLE);
             return true;
         } catch (Throwable t) {
             disabled = true;
@@ -231,7 +203,6 @@ public final class DecorVbo {
                 lastLevel = mc.level;
                 lastIris = false;
                 clearAll();
-                dirty = true;
             }
             if (TrafficLightRenderer.shadowPassNow()) {
                 statShadow++;
@@ -250,57 +221,29 @@ public final class DecorVbo {
             } else {
                 return false;
             }
-            ObjModel model = DecorRenderer.model(id);
-            if (model == null) return false;
             BlockPos pos = be.getBlockPos();
             long key = pos.asLong();
             if (!SEEN.add(key)) return true;
             statMain++;
             frameSeen = true;
 
-            Matrix4f mat = new Matrix4f();
-            long sig = 1469598103934665603L;
-            sig = mix(sig, id.hashCode());
-            // light 不入签名：光照变化不触发整组重建（首次登记时的 light 保留作顶点光照）
-            boolean chevron;
-            if (stud) {
-                Direction face = st.getValue(RoadStudBlock.FACING);
-                int rot = st.getValue(RoadStudBlock.ROT);
-                switch (face) {
-                    case UP -> mat.translate(0.5f, 0.0f, 0.5f);
-                    case DOWN -> { mat.translate(0.5f, 1.0f, 0.5f); mat.rotateX((float) Math.PI); }
-                    case NORTH -> { mat.translate(0.5f, 0.5f, 1.0f); mat.rotateX((float) Math.toRadians(-90)); }
-                    case SOUTH -> { mat.translate(0.5f, 0.5f, 0.0f); mat.rotateX((float) Math.toRadians(90)); }
-                    case EAST -> { mat.translate(0.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(-90)); }
-                    case WEST -> { mat.translate(1.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(90)); }
-                }
-                mat.rotateY((float) Math.toRadians(rot * 90f));
-                sig = mix(sig, face.ordinal() * 4 + rot);
-                chevron = false;
-            } else {
-                Direction dir = st.getValue(DecorBlock.FACING);
-                float yaw = 180f - dir.toYRot() + ((db.isMarking() || db.isChevron() || "delineator_post".equals(id)) ? 180f : 0f);
-                float sc = DecorRenderer.SCALE.getOrDefault(id, 1f);
-                float angle = db.isChevron() ? be.getAngle() : 0f;
-                mat.translate(0.5f, 0.0f, 0.5f);
-                mat.rotateY((float) Math.toRadians(yaw));
-                if (sc != 1f) mat.scale(sc, sc, sc);
-                if (db.isChevron()) mat.rotateY((float) Math.toRadians(angle));
-                sig = mix(sig, dir.ordinal());
-                sig = mix(sig, Float.floatToIntBits(angle));
-                chevron = db.isChevron();
-            }
+            boolean chevron = db != null && db.isChevron();
+            float angle = chevron ? be.getAngle() : 0;
             SoloInst inst = SOLO.get(key);
-            if (inst == null || inst.sig != sig) {
-                SoloInst fresh = bakeSolo(id, stud, chevron, model, mat, light, sig);
+            if (inst == null || inst.state != st || inst.angle != angle) {
+                ObjModel model = DecorRenderer.model(id);
+                if (model == null) return false;
+                SoloInst fresh = bakeSolo(id, stud, chevron, model, local(st, db, id, stud, angle), light);
+                fresh.state = st;
+                fresh.angle = angle;
                 SoloInst old = SOLO.put(key, inst = fresh);
                 if (old != null) closeSolo(old);
             }
             inst.lastSeen = frameNo;
             if (inst.layers.length > 0) {
-                SoloPending sp = new SoloPending();
+                SoloPending sp = inst.pending;
                 sp.inst = inst;
-                sp.pose = new Matrix4f(poseStack.last().pose());
+                sp.pose.set(poseStack.last().pose());
                 SOLO_PENDING.add(sp);
             }
             return true;
@@ -312,9 +255,8 @@ public final class DecorVbo {
         }
     }
 
-    private static SoloInst bakeSolo(String id, boolean stud, boolean chevron, ObjModel model, Matrix4f mat, int light, long sig) {
-        List<Spec> specs = new ArrayList<>();
-        collectSpecs(id, stud, chevron, specs);
+    private static SoloInst bakeSolo(String id, boolean stud, boolean chevron, ObjModel model, Matrix4f mat, int light) {
+        Spec[] specs = specs(id, stud, chevron);
         List<SoloLayer> layers = new ArrayList<>();
         for (Spec sp : specs) {
             BufferBuilder bb = new BufferBuilder(1 << 14);
@@ -341,13 +283,46 @@ public final class DecorVbo {
             layers.add(ly);
         }
         SoloInst inst = new SoloInst();
-        inst.sig = sig;
         inst.layers = layers.toArray(new SoloLayer[0]);
         return inst;
     }
 
-    private static long mix(long h, long v) {
-        return (h ^ v) * 1099511628211L;
+    private static Matrix4f local(BlockState st, DecorBlock db, String id, boolean stud, float angle) {
+        Matrix4f mat = new Matrix4f();
+        if (stud) {
+            Direction face = st.getValue(RoadStudBlock.FACING);
+            int rot = st.getValue(RoadStudBlock.ROT);
+            switch (face) {
+                case UP -> mat.translate(0.5f, 0.0f, 0.5f);
+                case DOWN -> { mat.translate(0.5f, 1.0f, 0.5f); mat.rotateX((float) Math.PI); }
+                case NORTH -> { mat.translate(0.5f, 0.5f, 1.0f); mat.rotateX((float) Math.toRadians(-90)); }
+                case SOUTH -> { mat.translate(0.5f, 0.5f, 0.0f); mat.rotateX((float) Math.toRadians(90)); }
+                case EAST -> { mat.translate(0.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(-90)); }
+                case WEST -> { mat.translate(1.0f, 0.5f, 0.5f); mat.rotateZ((float) Math.toRadians(90)); }
+            }
+            mat.rotateY((float) Math.toRadians(rot * 90f));
+        } else {
+            Direction dir = st.getValue(DecorBlock.FACING);
+            float yaw = 180f - dir.toYRot() + ((db.isMarking() || db.isChevron() || "delineator_post".equals(id)) ? 180f : 0f);
+            float sc = DecorRenderer.SCALE.getOrDefault(id, 1f);
+            mat.translate(0.5f, 0.0f, 0.5f);
+            mat.rotateY((float) Math.toRadians(yaw));
+            if (sc != 1f) mat.scale(sc, sc, sc);
+            if (db.isChevron()) mat.rotateY((float) Math.toRadians(angle));
+        }
+        return mat;
+    }
+
+    private static Spec[] specs(String id, boolean stud, boolean chevron) {
+        return LAYERS.computeIfAbsent(id, key -> {
+            List<Spec> specs = new ArrayList<>();
+            collectSpecs(key, stud, chevron, specs);
+            return specs.toArray(Spec[]::new);
+        });
+    }
+
+    private static void mark(Inst inst, HashSet<String> keys) {
+        for (Spec spec : inst.specs) keys.add(spec.key);
     }
 
     /** 某实例的所有渲染层（照 DecorRenderer.render 分支逐项对应） */
@@ -375,26 +350,20 @@ public final class DecorVbo {
         }
     }
 
-    /** 重建全部渲染组：把所有已登记实例重新写进各组的大 VBO（只在 dirty 时执行，有光影） */
-    private static void rebuildAll() {
-        dirty = false;
+    private static void rebuildChanged() {
         long rbT0 = System.nanoTime();
         statRebuilds++;
         LinkedHashMap<String, BufferBuilder> bbs = new LinkedHashMap<>();
         LinkedHashMap<String, ResourceLocation> texOf = new LinkedHashMap<>();
         LinkedHashMap<String, Integer> kindOf = new LinkedHashMap<>();
-        List<Spec> specs = new ArrayList<>();
         Matrix4f w = new Matrix4f();
         for (Inst ins : CACHE.values()) {
             ObjModel model = DecorRenderer.model(ins.id);
             if (model == null) continue;
-            specs.clear();
-            collectSpecs(ins.id, ins.stud, ins.chevron, specs);
-            w.identity();
-            w.translation(ins.posX, ins.posY, ins.posZ);
-            w.mul(ins.local);
-            for (Spec sp : specs) {
-                String gk = sp.kind + "|" + sp.tex;
+            w.translation(ins.posX, ins.posY, ins.posZ).mul(ins.local);
+            for (Spec sp : ins.specs) {
+                String gk = sp.key;
+                if (!CHANGED.contains(gk)) continue;
                 BufferBuilder bb = bbs.get(gk);
                 if (bb == null) {
                     bb = new BufferBuilder(1 << 16);
@@ -408,10 +377,11 @@ public final class DecorVbo {
                 else { ObjModel fm = (sp.kind == KIND_EMISSIVE && DecorRenderer.LAMP_E.equals(sp.tex)) ? DecorRenderer.emissiveLampModel(ins.id) : model; if (fm == null) fm = model; fm.feedWorldFiltered(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat); }
             }
         }
-        for (Group g : GROUPS.values()) {
-            if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } }
+        for (String key : CHANGED) {
+            Group old = GROUPS.remove(key);
+            if (old != null && old.vbo != null) old.vbo.close();
         }
-        GROUPS.clear();
+        CHANGED.clear();
         for (var en : bbs.entrySet()) {
             BufferBuilder.RenderedBuffer rb = en.getValue().end();
             if (rb == null || rb.isEmpty()) {
@@ -443,15 +413,22 @@ public final class DecorVbo {
         }
     }
 
+    static void logout() {
+        clearAll();
+        lastLevel = null;
+    }
+
     private static void clearAll() {
         for (Group g : GROUPS.values()) {
             if (g.vbo != null) { try { g.vbo.close(); } catch (Throwable ignored) { } g.vbo = null; }
         }
         GROUPS.clear();
         CACHE.clear();
+        CHANGED.clear();
         for (SoloInst si : SOLO.values()) closeSolo(si);
         SOLO.clear();
         SOLO_PENDING.clear();
+        VISIBLE.clear();
         SEEN.clear();
         frameSeen = false;
         frameViewSet = false;
@@ -527,12 +504,14 @@ public final class DecorVbo {
                 drawSolo(proj);
             } else {
                 pruneUnseen();
-                if (dirty) rebuildAll();
+                if (!CHANGED.isEmpty()) rebuildChanged();
                 if (GROUPS.isEmpty()) return;
                 for (int kind = KIND_CUTOUT; kind <= KIND_BEAM; kind++) {
                     var shader = shaderFor(kind);
                     if (shader == null) continue;
-                    for (Group g : GROUPS.values()) {
+                    for (String key : VISIBLE) {
+                        Group g = GROUPS.get(key);
+                        if (g == null) continue;
                         if (g.kind != kind || g.vbo == null || g.verts <= 0) continue;
                         statDraws++;
                         RenderType rt = renderType(kind, g.tex);
@@ -578,6 +557,7 @@ public final class DecorVbo {
 
     private static void PENDING_CLEAR() {
         SOLO_PENDING.clear();
+        VISIBLE.clear();
         SEEN.clear();
         frameSeen = false;
         frameViewSet = false;
@@ -589,34 +569,25 @@ public final class DecorVbo {
         return v;
     }
 
-        /**
-      * 移除本帧没有被 BER 提交的实例（方块被拆 / 离开渲染范围）。
-      * 不清理的话，整组合批（Iris 光影路径）会继续把已拆除的旧实例画出来 —— 就是「放方块旁边出现虚影」。
-     */
+    // 转头不会改变几何；拆除、换向和卸载不能等到定期清理。
     private static void pruneUnseen() {
-        boolean removed = false;
-        var it = CACHE.entrySet().iterator();
+        var level = Minecraft.getInstance().level;
+        var it = CACHE.values().iterator();
         while (it.hasNext()) {
-            var en = it.next();
-            if (!SEEN.contains(en.getKey())) {
+            Inst inst = it.next();
+            if (inst.lastSeen == frameNo - 1) continue;
+            DecorBlockEntity be = inst.owner;
+            if (be.isRemoved() || be.getLevel() != level || !level.hasChunkAt(be.getBlockPos())
+                    || level.getBlockEntity(be.getBlockPos()) != be || be.getBlockState() != inst.state
+                    || (inst.state.getBlock() instanceof DecorBlock db && db.isChevron() && be.getAngle() != inst.angle)
+                    || (frameNo % 120 == 0 && frameNo - inst.lastSeen > 240)) {
+                mark(inst, CHANGED);
                 it.remove();
-                removed = true;
             }
         }
-        if (removed) dirty = true;
     }
-/** 清理长时间没再被 BER 登记的实例（方块被拆掉 / 走远了），整组重建一次 */
+
     private static void cleanup() {
-        boolean removed = false;
-        var it = CACHE.entrySet().iterator();
-        while (it.hasNext()) {
-            var en = it.next();
-            if (frameNo - en.getValue().lastSeen > 600L) {
-                it.remove();
-                removed = true;
-            }
-        }
-        if (removed) dirty = true;
         var it2 = SOLO.entrySet().iterator();
         while (it2.hasNext()) {
             var en = it2.next();

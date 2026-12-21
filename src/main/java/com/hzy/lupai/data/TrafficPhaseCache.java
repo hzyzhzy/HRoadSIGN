@@ -4,19 +4,19 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 黑山车流的实时相位：<b>客户端算、上报给服务端缓存</b>。
- * <p>
- * <b>为什么需要它</b>：车流的相位是客户端算的（{@code TrafficLanes$Junction.signal(...)} 被动调用），
- * 服务端只有一份静态 JSON 配置，没有运行时相位。于是：
- * <ul>
- *   <li>单人：集成服务器与客户端同进程，{@code TrafficPulseSignals} 的静态表服务端也读得到 —— 看起来正常；</li>
- *   <li><b>专用服 / 局域网跨进程</b>：服务端读不到那张表 ⇒ 灯（服务端 BE）与列车（服务端逻辑）只能退回
- *       本模组四相位，而玩家看到的却是车流相位 ⇒「灯显示绿、列车却在等红」。</li>
- * </ul>
- * 修法：客户端每秒把「路口 + 轴 + 颜色」发给服务端，服务端存这一份，查询时优先用它。
- * <p>
- * <b>零影响原则</b>：没装车流 ⇒ 客户端不上报 ⇒ 缓存永远空 ⇒ 全部走四相位，和以前一模一样。
- * 本类<b>不引用任何 {@code heishan.traffic.*}</b>，专用服务器不装车流也能收包。
+  * 黑山车流的实时相位：客户端算、上报给服务端缓存。
+  * <p>
+  * 为什么需要它：车流的相位是客户端算的（TrafficLanes$Junction.signal(...) 被动调用），
+  * 服务端只有一份静态 JSON 配置，没有运行时相位。于是：
+  * <ul>
+  * <li>单人：集成服务器与客户端同进程，TrafficPulseSignals 的静态表服务端也读得到 —— 看起来正常；</li>
+  * <li>专用服 / 局域网跨进程：服务端读不到那张表 ⇒ 灯（服务端 BE）与列车（服务端逻辑）只能退回
+  * 本模组四相位，而玩家看到的却是车流相位 ⇒「灯显示绿、列车却在等红」。</li>
+  * </ul>
+  * 修法：客户端每秒把「路口 + 轴 + 颜色」发给服务端，服务端存这一份，查询时优先用它。
+  * <p>
+  * 零影响原则：没装车流 ⇒ 客户端不上报 ⇒ 缓存永远空 ⇒ 全部走四相位，和以前一模一样。
+  * 本类不引用任何 heishan.traffic.*，专用服务器不装车流也能收包。
  */
 public final class TrafficPhaseCache {
 
@@ -51,9 +51,9 @@ public final class TrafficPhaseCache {
     }
 
     /**
-     * 客户端上报一条。服务端线程调用（由 {@code PhaseReportNet} 的 handler 甩到主线程）。
-     *
-     * @param color 0=绿 1=黄 2=红
+      * 客户端上报一条。服务端线程调用（由 PhaseReportNet 的 handler 甩到主线程）。
+      *
+      * @param color 0=绿 1=黄 2=红
      */
     public static void report(double jx, double jz, boolean northSouth, int color, long gameTime) {
         if (!Double.isFinite(jx) || !Double.isFinite(jz)) return;
@@ -68,9 +68,9 @@ public final class TrafficPhaseCache {
     }
 
     /**
-     * 服务端查一条相位。
-     *
-     * @return 0=绿 1=黄 2=红；<b>-1 = 没有可用数据，请退回四相位</b>
+      * 服务端查一条相位。
+      *
+      * @return 0=绿 1=黄 2=红；-1 = 没有可用数据，请退回四相位
      */
     public static int lookup(double jx, double jz, boolean northSouth, long gameTime) {
         if (CACHE.isEmpty()) return -1;
@@ -121,7 +121,7 @@ public final class TrafficPhaseCache {
         return "车流上报（缓存 " + n + " 条，TTL " + (TTL_MS / 1000) + "s）";
     }
 
-    // ------------------------------------------------------------------ 内部
+    // 内部
 
     private static Entry fresh(Entry e, long now) {
         if (e == null) return null;
@@ -130,7 +130,7 @@ public final class TrafficPhaseCache {
     }
 
     /**
-     * 路口坐标 + 轴 → key。末位是轴：南北向 0、东西向 1。
+      * 路口坐标 + 轴 → key。末位是轴：南北向 0、东西向 1。
      */
     private static long key(double x, double z, boolean northSouth) {
         long ix = Math.round(x);

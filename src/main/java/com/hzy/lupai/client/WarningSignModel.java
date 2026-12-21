@@ -1,19 +1,19 @@
 package com.hzy.lupai.client;
 
 /**
- * 施工警示立牌的几何数据 —— <b>由用户在 Blockbench 里定稿的 bbmodel 原样导出</b>，
- * 不要再手动改这里的数字：要改就回 Blockbench 改，然后重新导出这张表。
- * <p>
- * 每行 = 一个 bbmodel 元素：
- * <pre>
- *   x0,y0,z0, x1,y1,z1   AABB（bbmodel 单位，1 格 = 16）
- *   rotX                 bbmodel 的 rotation[0]（绕 X 轴度数，绕 origin 转）
- *   ox,oy,oz             bbmodel 的 origin
- *   faceMask             画哪些面，位序见 DIRS
- *   texIdx               0 = warning_sign.png（牌面）, 1 = metal.png（金属件）
- *   u0,v0,u1,v1          归一化 UV
- * </pre>
- * 生成脚本：{@code tools/bbmodel_to_java.py}
+  * 施工警示立牌的几何数据 —— 由用户在 Blockbench 里定稿的 bbmodel 原样导出，
+  * 不要再手动改这里的数字：要改就回 Blockbench 改，然后重新导出这张表。
+  * <p>
+  * 每行 = 一个 bbmodel 元素：
+  * <pre>
+  * x0,y0,z0, x1,y1,z1   AABB（bbmodel 单位，1 格 = 16）
+  * rotX                 bbmodel 的 rotation[0]（绕 X 轴度数，绕 origin 转）
+  * ox,oy,oz             bbmodel 的 origin
+  * faceMask             画哪些面，位序见 DIRS
+  * texIdx               0 = warning_sign.png（牌面）, 1 = metal.png（金属件）
+  * u0,v0,u1,v1          归一化 UV
+  * </pre>
+  * 生成脚本：tools/bbmodel_to_java.py
  */
 final class WarningSignModel {
 

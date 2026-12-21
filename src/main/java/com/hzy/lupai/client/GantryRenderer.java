@@ -66,7 +66,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     /** 海报牌板厚 0.08、原 OBJ 背面 z=0.12；整体前移让它离开扣件外径 */
     private static final float POSTER_Z0 = 0.12f;
     private static final float POSTER_HALF_T = 0.04f;
-    private static final float POSTER_Z_SHIFT = COLLAR_R + 0.008f - POSTER_Z0; // 0.077
+    static final float POSTER_Z_SHIFT = COLLAR_R + 0.008f - POSTER_Z0; // 0.077
     private static final float EXIT_BADGE_W_RATIO = 0.378f;
     private static final String[] PLATE_TAGS = {"64", "54", "44", "35", "74"};
     static final float[] PLATE_W = {6f, 5f, 4f, 3.5f, 7f};
@@ -392,10 +392,13 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
 
     @Override
     public void render(GantryBlockEntity be, float partialTick, PoseStack pose, MultiBufferSource buf, int light, int overlay) {
+        SignLodIndex.remember(be, SignLodIndex.Kind.GANTRY, be.getFacing(), 0, be.getArmLength());
+        if (SignLodRenderer.outside(be.getBlockPos())) return;
+        NearLodTracker.mark(NearLodTracker.Kind.GANTRY, be.getBlockPos());
         ensure();
         // VBO 优化（与红绿灯灯箱同一套）：静态 VertexBuffer + 帧末 drawWithShader(pose, proj, shader)。
         // 返回 true = 本帧已登记/烘焙到 VBO；失败或不可用则走下面原来的逐顶点渲染。
-        if (GantryVbo.trySubmit(be, light, new org.joml.Matrix4f(pose.last().pose()))) return;
+        if (GantryVbo.trySubmit(be, light, pose.last().pose())) return;
         Direction dir = be.getBlockState().getValue(com.hzy.lupai.block.GantryBlock.FACING);
         pose.pushPose();
         pose.translate(0.5, 0.0, 0.5);
@@ -588,7 +591,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
         }
     }
 
-    private static ResourceLocation upload(String key, BufferedImage img) {
+    static ResourceLocation upload(String key, BufferedImage img) {
         int w = img.getWidth(), h = img.getHeight();
         NativeImage ni = new NativeImage(NativeImage.Format.RGBA, w, h, false);
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {

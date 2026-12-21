@@ -17,18 +17,18 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 小牌（两块牌式路名牌）贴图绘制。
- * <p>
- * 移植自 gen_lupai.py：
- * <ul>
- *   <li>模板贴图里牌面是「上下翻转」的，本类先在翻正后的坐标系里擦字、写字，再翻回去；</li>
- *   <li>只改写路名与白条英文，方向字 / 箭头 / 边框 / 立柱全部沿用模板像素；</li>
- *   <li>字号按 ink 高标定：中文 ink 高 100，英文按 60 号字；字中心间距按字数查表。</li>
- * </ul>
+  * 小牌（两块牌式路名牌）贴图绘制。
+  * <p>
+  * 移植自 gen_lupai.py：
+  * <ul>
+  * <li>模板贴图里牌面是「上下翻转」的，本类先在翻正后的坐标系里擦字、写字，再翻回去；</li>
+  * <li>只改写路名与白条英文，方向字 / 箭头 / 边框 / 立柱全部沿用模板像素；</li>
+  * <li>字号按 ink 高标定：中文 ink 高 100，英文按 60 号字；字中心间距按字数查表。</li>
+  * </ul>
  */
 public final class SmallSignPainter {
 
-    // ---- 标定参数（原包实测）----
+    // 标定参数（原包实测）
     public static final int CN_SIZE = 106;
     public static final int CN_INK_H = 100;
     public static final int EN_SIZE = 60;
@@ -74,7 +74,7 @@ public final class SmallSignPainter {
         this.fallbackFont = loadCjkFallback(CN_SIZE);
     }
 
-    // ------------------------------------------------------------ 字形工具
+    // 字形工具
 
     /** 单字按 ink 高精确缩放的轮廓 */
     private Shape glyphShape(char ch, double inkH) {
@@ -90,7 +90,7 @@ public final class SmallSignPainter {
         Shape outline = gv.getOutline();
         Rectangle2D b = outline.getBounds2D();
         if (b.getHeight() <= 0) return null;
-        // ⚠ 不能按每个字自己的 ink 高度缩放：那样「一」「二」这类扁字会被放大成
+        // 不能按每个字自己的 ink 高度缩放：那样「一」「二」这类扁字会被放大成
         // 一条粗横杠，同一行里字就不一样大了。统一按字体的 em 尺寸算缩放，
         // 0.94 是「路」这种满格的字形相对 em 的 ink 比例（和原来的观感一致）。
         double sc = inkH / (cnFont.getSize2D() * 0.94);
@@ -133,13 +133,13 @@ public final class SmallSignPainter {
         return out;
     }
 
-    // ------------------------------------------------------------ 主流程
+    // 主流程
 
     /**
-     * 在一块「已翻正」的牌面上擦掉旧字、写上新字。
-     *
-     * @param src  翻正后的牌面图像（会被原地修改）
-     * @param base 牌面底色
+      * 在一块「已翻正」的牌面上擦掉旧字、写上新字。
+      *
+      * @param src  翻正后的牌面图像（会被原地修改）
+      * @param base 牌面底色
      */
     public void repaintPanel(BufferedImage src, Color base, String name, String en) {
         int w = src.getWidth(), h = src.getHeight();
@@ -240,7 +240,7 @@ public final class SmallSignPainter {
         g.dispose();
     }
 
-    // ------------------------------------------------------------ 牌面定位
+    // 牌面定位
 
     /** 牌面主色（面积最大的高饱和色） */
     public static Color detectBase(BufferedImage img) {
@@ -268,9 +268,9 @@ public final class SmallSignPainter {
     }
 
     /**
-     * 找牌面 bbox 列表。与 Python 版一致：同色连通块，面积够大且宽度 > 800。
-     *
-     * @return int[]{x0,y0,x1,y1} 列表，按 y 升序
+      * 找牌面 bbox 列表。与 Python 版一致：同色连通块，面积够大且宽度 > 800。
+      *
+      * @return int[]{x0,y0,x1,y1} 列表，按 y 升序
      */
     public static List<int[]> findPanels(BufferedImage img, Color base) {
         int w = img.getWidth(), h = img.getHeight();
@@ -338,22 +338,22 @@ public final class SmallSignPainter {
     }
 
     /**
-     * 完整生成一张小牌贴图。
-     *
-     * @param template 模板贴图（带旧字）
-     * @param name     正面路名（朝 facing 那一面）
-     * @param en       正面英文
-     * @param name2    背面路名（朝向反方向的那块牌）；两块牌内容本来就不同
-     * @param en2      背面英文
+      * 完整生成一张小牌贴图。
+      *
+      * @param template 模板贴图（带旧字）
+      * @param name     正面路名（朝 facing 那一面）
+      * @param en       正面英文
+      * @param name2    背面路名（朝向反方向的那块牌）；两块牌内容本来就不同
+      * @param en2      背面英文
      */
     /**
-     * 模板分析结果缓存（底色 + 面板矩形）。
-     * <p>
-     * ⚠⚠ <b>这是「第一次放牌很慢」的大头之一。</b>
-     *   {@code detectBase} / {@code findPanels} 每次都要把 2048×2048 ≈ <b>419 万像素</b>
-     *   逐像素扫一遍（找底色、找牌面矩形），比写盘还慢。
-     *   而模板是固定的几张图（small_ew / small_ns / big_base），分析结果永不变化 ——
-     *   按<b>图片实例</b>缓存一次即可（IdentityHashMap，同一张模板只算一次）。
+      * 模板分析结果缓存（底色 + 面板矩形）。
+      * <p>
+      * 这是「第一次放牌很慢」的大头之一。
+      * detectBase / findPanels 每次都要把 2048×2048 ≈ 419 万像素
+      * 逐像素扫一遍（找底色、找牌面矩形），比写盘还慢。
+      * 而模板是固定的几张图（small_ew / small_ns / big_base），分析结果永不变化 ——
+      * 按图片实例缓存一次即可（IdentityHashMap，同一张模板只算一次）。
      */
     private static final java.util.Map<BufferedImage, Object[]> TEMPLATE_CACHE =
             java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());

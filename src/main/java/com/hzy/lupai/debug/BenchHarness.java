@@ -17,17 +17,17 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 /**
- * 性能基准场景：一个「标准路口」。
- * <p>
- * 只有加了 JVM 参数 {@code -Dlupai.bench=true} 才会启动（构建时用 {@code gradlew runClient -Pbench}）。
- * 服务端侧在玩家附近一次性搭好：
- * <ul>
- *   <li>4 根灯柱，每根横杆上挂 <b>3 个灯箱</b>（圆形 + 左转箭头 + 直行箭头）</li>
- *   <li>4 块大牌（门架式指路牌）</li>
- *   <li>4 块小牌</li>
- * </ul>
- * 客户端侧由 {@link BenchClient} 采样帧率并自动退出游戏，结果写进 latest.log 的
- * {@code BENCH_RESULT} 一行。
+  * 性能基准场景：一个「标准路口」。
+  * <p>
+  * 只有加了 JVM 参数 -Dlupai.bench=true 才会启动（构建时用 gradlew runClient -Pbench）。
+  * 服务端侧在玩家附近一次性搭好：
+  * <ul>
+  * <li>4 根灯柱，每根横杆上挂 3 个灯箱（圆形 + 左转箭头 + 直行箭头）</li>
+  * <li>4 块大牌（门架式指路牌）</li>
+  * <li>4 块小牌</li>
+  * </ul>
+  * 客户端侧由 {@link BenchClient} 采样帧率并自动退出游戏，结果写进 latest.log 的
+  * BENCH_RESULT 一行。
  */
 public final class BenchHarness {
 
@@ -58,13 +58,13 @@ public final class BenchHarness {
             srv.saveAllChunks(true, true, true);
             Lupai.LOG.info("[lupai] BENCH_CLEAN done");
             built = true;
-            // ⚠ 不要 srv.halt(false)：那会把客户端踢成「连接已丢失 ClosedChannelException」窗口。
-            //   交给 BenchClient 到点自己 mc.stop()，走正常退出流程。
+            // 不要 srv.halt(false)：那会把客户端踢成「连接已丢失 ClosedChannelException」窗口。
+            // 交给 BenchClient 到点自己 mc.stop()，走正常退出流程。
             return;
         }
 
-        // ⚠ 清理必须<b>提前</b>做：空场景基线采样在进服后 8~16 秒，
-        //   如果等 24 秒才清，那一段测的其实是上一次留下的场景（实测 calls 100+）。
+        // 清理必须提前做：空场景基线采样在进服后 8~16 秒，
+        // 如果等 24 秒才清，那一段测的其实是上一次留下的场景（实测 calls 100+）。
         if (++waitTicks == 40) {
             clean(lv, player.blockPosition(), 96);
             return;
@@ -82,9 +82,9 @@ public final class BenchHarness {
                 ModBlocks.SMALL_SIGN.get(), ModBlocks.BIG_SIGN.get(),
                 ModBlocks.POSTER_SIGN.get(), ModBlocks.TRAFFIC_LIGHT.get());
         int n = 0, chunks = 0;
-        // ⚠ 不要用 "遍历每个坐标再 isLoaded" 的写法：区块没加载时全返回空气，
-        //   实测会一个都删不掉（removed 0）。直接遍历<b>已加载区块的方块实体表</b>，
-        //   本模组的每一件都是 BE，覆盖得到、也快得多。
+        // 不要用 "遍历每个坐标再 isLoaded" 的写法：区块没加载时全返回空气，
+        // 实测会一个都删不掉（removed 0）。直接遍历已加载区块的方块实体表，
+        // 本模组的每一件都是 BE，覆盖得到、也快得多。
         int cx = c.getX() >> 4, cz = c.getZ() >> 4;
         int rc = Math.max(1, r >> 4);
         for (int x = cx - rc; x <= cx + rc; x++) {

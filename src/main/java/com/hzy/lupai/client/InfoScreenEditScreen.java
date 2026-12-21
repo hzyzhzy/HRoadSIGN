@@ -15,12 +15,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 高速公路信息屏编辑界面。
- * <p>
- * - 不压暗背景（摄像机在杆正前方实时预览，要能看清背景）
- * - 控件全部放屏幕底部两条窄行，不挡画面
- * - 所有修改**实时**生效：本地方块实体立即改 + 发服务端同步，不靠退出保存
- * - 镜头动画复刻灯杆编辑界面（CameraRig enter/retarget/leave）
+  * 高速公路信息屏编辑界面。
+  * <p>
+  * - 不压暗背景（摄像机在杆正前方实时预览，要能看清背景）
+  * - 控件全部放屏幕底部两条窄行，不挡画面
+  * - 所有修改实时生效：本地方块实体立即改 + 发服务端同步，不靠退出保存
+  * - 镜头动画复刻灯杆编辑界面（CameraRig enter/retarget/leave）
  */
 public class InfoScreenEditScreen extends Screen {
 
@@ -33,7 +33,7 @@ public class InfoScreenEditScreen extends Screen {
     private EditBox pageBox;
     private boolean loaded = false;
 
-    // ---- 镜头
+    // 镜头
     private Vec3 targetEye;
     private float targetYaw;
     private float targetPitch;
@@ -86,7 +86,7 @@ public class InfoScreenEditScreen extends Screen {
 
         int W = this.width, H = this.height;
 
-        // ---- 底部两行：上面一行是页文字输入框，下面一行是全部按钮
+        // 底部两行：上面一行是页文字输入框，下面一行是全部按钮
         int boxW = Math.min(360, W - 24);
         this.pageBox = new EditBox(this.font, (W - boxW) / 2, H - 48, boxW, 18, Component.literal("页文字"));
         this.pageBox.setMaxLength(64);
@@ -219,7 +219,7 @@ public class InfoScreenEditScreen extends Screen {
     }
 
     /**
-     * 按当前长度算出「整根横杆 + 屏幕刚好塞满画面」的机位（与灯杆编辑界面同一套算法）。
+      * 按当前长度算出「整根横杆 + 屏幕刚好塞满画面」的机位（与灯杆编辑界面同一套算法）。
      */
     private void computeTarget() {
         Minecraft mc = Minecraft.getInstance();
@@ -268,7 +268,7 @@ public class InfoScreenEditScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
-        // ⚠ 不调用 renderBackground：不压暗背景（预览就是看后面状态的）
+        // 不调用 renderBackground：不压暗背景（预览就是看后面状态的）
         super.render(g, mouseX, mouseY, partial);
 
         // 左上角状态行（小、不挡中间）

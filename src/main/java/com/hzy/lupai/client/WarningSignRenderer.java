@@ -14,11 +14,11 @@ import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 
 /**
- * 施工警示立牌渲染器。
- * <p>
- * <b>几何全部来自 WarningSignModel.ELEMS —— 那张表是从用户的 bbmodel 原样导出的，
- * 这里不许再手写尺寸。</b>之前反复出问题（字反、穿模、斜杆变水平、背对玩家），
- * 根因都是手算几何/UV 搞错；改成遍历 bbmodel 数据表之后就没有这些推导了。
+  * 施工警示立牌渲染器。
+  * <p>
+  * 几何全部来自 WarningSignModel.ELEMS —— 那张表是从用户的 bbmodel 原样导出的，
+  * 这里不许再手写尺寸。之前反复出问题（字反、穿模、斜杆变水平、背对玩家），
+  * 根因都是手算几何/UV 搞错；改成遍历 bbmodel 数据表之后就没有这些推导了。
  */
 public class WarningSignRenderer implements BlockEntityRenderer<WarningSignBlockEntity> {
 
@@ -42,16 +42,20 @@ public class WarningSignRenderer implements BlockEntityRenderer<WarningSignBlock
         pose.translate(0.5, 0.0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180f - dir.toYRot()));
 
+        for (int layer = 0; layer <= 1; layer++) {
+            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(layer == 0 ? TEX : METAL));
+            renderLayer(layer, vc, pose, packedLight, packedOverlay);
+        }
+        pose.popPose();
+    }
+
+    private static void renderLayer(int layer, VertexConsumer vc, PoseStack pose, int packedLight, int packedOverlay) {
         for (float[] e : WarningSignModel.ELEMS) {
             int mask = (int) e[10];
-            if (mask == 0) continue;
-            int texIdx = (int) e[11];
-            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(
-                    texIdx == 0 ? TEX : METAL));
-
-            pose.pushPose();
+            if (mask == 0 || (int) e[11] != layer) continue;
             float rotX = e[6];
             if (rotX != 0f) {
+                pose.pushPose();
                 float ox = e[7] * U, oy = e[8] * U, oz = e[9] * U;
                 pose.translate(ox, oy, oz);
                 pose.mulPose(Axis.XP.rotationDegrees(rotX));
@@ -71,10 +75,8 @@ public class WarningSignRenderer implements BlockEntityRenderer<WarningSignBlock
             if ((mask & 16) != 0) face(vc, m, x0,y0,z0, x0,y0,z1, x0,y1,z1, x0,y1,z0, u0,u1,v0,v1, packedLight, packedOverlay);
             if ((mask & 32) != 0) face(vc, m, x1,y0,z1, x1,y0,z0, x1,y1,z0, x1,y1,z1, u0,u1,v0,v1, packedLight, packedOverlay);
 
-            pose.popPose();
+            if (rotX != 0f) pose.popPose();
         }
-
-        pose.popPose();
     }
 
     /** 一个四边形；uv 已经归一化，顺序是 [u0,v0]~[u1,v1] */

@@ -7,20 +7,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 列车侧「停止线」几何。这里可以出现 {@code mtr.*} 类型 —— 只有 mixin 会碰它，
- * 而 mixin 只在装了 MTR 时才存在。
- * <p>
- * <b>两种口径</b>（互斥，由 {@code mtr.precise_stop} 选）：
- * <ul>
- *   <li>{@link #stopProgressAhead} —— 精停。注入 {@code mtr.data.Train#simulateTrain}，
- *       沿 path 逐段把灯杆投影到轨道上，得到「停止线在弧长坐标上的位置」，再由调用方限速/夹位。</li>
- *   <li>{@link #blockAhead} —— 老口径（{@code TrainServer#isRailBlocked}）。那个方法拿到的
- *       index 天生是「车头前方一个 spacing」的段，所以只能做到「停在那段之前」，
- *       精度受铺轨节点间距限制。它现在只在 precise_stop=false 时启用。</li>
- * </ul>
- * <b>共同点</b>：都不再用「灯杆为圆心的大圆」。旧版 {@code radius=40} 是「车离道口四十格就停」的元凶；
- * 现在改成「灯到轨道中心线的<b>垂距</b>」+「沿轨道方向的区间」，方向判掉「车过了道口还被拦」，
- * 垂距判掉「隔壁平行线路的灯」。
+  * 列车侧「停止线」几何。这里可以出现 mtr.* 类型 —— 只有 mixin 会碰它，
+  * 而 mixin 只在装了 MTR 时才存在。
+  * <p>
+  * 两种口径（互斥，由 mtr.precise_stop 选）：
+  * <ul>
+  * <li>{@link #stopProgressAhead} —— 精停。注入 mtr.data.Train#simulateTrain，
+  * 沿 path 逐段把灯杆投影到轨道上，得到「停止线在弧长坐标上的位置」，再由调用方限速/夹位。</li>
+  * <li>{@link #blockAhead} —— 老口径（TrainServer#isRailBlocked）。那个方法拿到的
+  * index 天生是「车头前方一个 spacing」的段，所以只能做到「停在那段之前」，
+  * 精度受铺轨节点间距限制。它现在只在 precise_stop=false 时启用。</li>
+  * </ul>
+  * 共同点：都不再用「灯杆为圆心的大圆」。旧版 radius=40 是「车离道口四十格就停」的元凶；
+  * 现在改成「灯到轨道中心线的垂距」+「沿轨道方向的区间」，方向判掉「车过了道口还被拦」，
+  * 垂距判掉「隔壁平行线路的灯」。
  */
 public final class MtrStopLine {
 
@@ -31,16 +31,16 @@ public final class MtrStopLine {
     private MtrStopLine() {
     }
 
-    // ------------------------------------------------------------------ 精停
+    // 精停
 
     /**
-     * 沿 {@code path} 从 {@code railProgress} 往前走，找最近的「红灯停止线」。
-     *
-     * @param perpTol   灯杆到轨道中心线的水平垂距上限（格）
-     * @param lookahead 沿轨道往前看多远（格）
-     * @param trainKey  这列车的身份对象（做「一条停止线同时只停一辆车」和超时兜底的键）
-     * @param timeoutMs 连续被拦多久就放行一次；≤0 关掉兜底
-     * @return 停止线在 {@code distances} 那套弧长坐标上的位置；没有则 {@link Double#NaN}
+      * 沿 path 从 railProgress 往前走，找最近的「红灯停止线」。
+      *
+      * @param perpTol   灯杆到轨道中心线的水平垂距上限（格）
+      * @param lookahead 沿轨道往前看多远（格）
+      * @param trainKey  这列车的身份对象（做「一条停止线同时只停一辆车」和超时兜底的键）
+      * @param timeoutMs 连续被拦多久就放行一次；≤0 关掉兜底
+      * @return 停止线在 distances 那套弧长坐标上的位置；没有则 {@link Double#NaN}
      */
     public static double stopProgressAhead(List<PathData> path, List<Double> distances,
                                            double railProgress, double perpTol, double lookahead,
@@ -137,7 +137,7 @@ public final class MtrStopLine {
                     double ex = lx - px, ez = lz - pz;
                     if (ex * ex + ez * ez > perpTol * perpTol) continue;
                     // ② 高度差兜底（用户判据）：轨道段中点 Y 与灯杆 Y 相差 > maxDy ⇒ 这段不属于这个路口。
-                    //    MTR 的平行高架轨与地面道路在 XZ 上可能完全重合，光靠水平距离分不开。
+                    // MTR 的平行高架轨与地面道路在 XZ 上可能完全重合，光靠水平距离分不开。
                     double segMidY = (a.getY() + (b == null ? a.getY() : b.getY())) * 0.5;
                     if (Math.abs(lp.getY() - segMidY) > maxDy) {
                         MtrSignalRegistry.noteHeightSkip();
@@ -175,13 +175,13 @@ public final class MtrStopLine {
         }
     }
 
-    // ------------------------------------------------------------------ 老口径（isRailBlocked）
+    // 老口径（isRailBlocked）
 
     /**
-     * {@code TrainServer#isRailBlocked(int)} 的口径：给定「车头前方一个 spacing」那一段轨道的
-     * 起终点，判断该不该在这里硬停。
-     * <p>
-     * index 天生早一个 spacing，所以这里<b>做不到精确</b>；它的作用只是 precise_stop=false 时的兜底。
+      * TrainServer#isRailBlocked(int) 的口径：给定「车头前方一个 spacing」那一段轨道的
+      * 起终点，判断该不该在这里硬停。
+      * <p>
+      * index 天生早一个 spacing，所以这里做不到精确；它的作用只是 precise_stop=false 时的兜底。
      */
     public static boolean blockAhead(BlockPos from, BlockPos to, double perpTol, double lead,
                                      double maxDy, Object trainKey, long timeoutMs) {
@@ -265,7 +265,7 @@ public final class MtrStopLine {
         }
     }
 
-    // ------------------------------------------------------------------ 小工具
+    // 小工具
 
     /** 最后一个满足 {@code distances[i] <= railProgress} 的 i；找不到返回 0。 */
     private static int indexAt(List<Double> distances, double railProgress, int n) {

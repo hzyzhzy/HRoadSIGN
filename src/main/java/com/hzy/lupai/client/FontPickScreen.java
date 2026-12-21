@@ -13,13 +13,13 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * 字体选择界面：列出这台电脑上装的所有字体，可搜索、可滚动。
- * <p>
- * 选中后回调 {@code onPick}，由调用方写进方块实体并发包 —— 这样字体名会跟着方块实体
- * 同步给服务端和其他玩家，而不是只在本机生效。
- * <p>
- * 系统字体动辄几百个，所以：搜索框实时过滤、滚轮翻行、并且用
- * {@link FontLibrary#warmUp()} 在打开编辑器时就后台预热，不会等字体列表。
+  * 字体选择界面：列出这台电脑上装的所有字体，可搜索、可滚动。
+  * <p>
+  * 选中后回调 onPick，由调用方写进方块实体并发包 —— 这样字体名会跟着方块实体
+  * 同步给服务端和其他玩家，而不是只在本机生效。
+  * <p>
+  * 系统字体动辄几百个，所以：搜索框实时过滤、滚轮翻行、并且用
+  * {@link FontLibrary#warmUp()} 在打开编辑器时就后台预热，不会等字体列表。
  */
 public class FontPickScreen extends Screen {
 

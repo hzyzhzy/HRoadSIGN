@@ -11,8 +11,8 @@ import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 道路装饰方块实体：朝向读 BlockState，模型 id 读方块字段；
- * 线形诱导标额外存一个旋转角度（绕杆脚竖直轴，单位：度）。
+  * 道路装饰方块实体：朝向读 BlockState，模型 id 读方块字段；
+  * 线形诱导标额外存一个旋转角度（绕杆脚竖直轴，单位：度）。
  */
 public class DecorBlockEntity extends BlockEntity {
 

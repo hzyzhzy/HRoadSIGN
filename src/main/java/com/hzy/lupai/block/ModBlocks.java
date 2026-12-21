@@ -17,7 +17,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
 /**
- * 方块 / 物品 / 方块实体 注册。
+  * 方块 / 物品 / 方块实体 注册。
  */
 public final class ModBlocks {
 
@@ -61,8 +61,8 @@ public final class ModBlocks {
                     SignBlock.Kind.POSTER));
 
     /**
-     * 双面海报牌：主杆两侧各一块牌面（整块牌外移 + 镜像），左右可以分别选图。
-     * 用单独的 poster2.obj（在 big.obj 基础上镜像生成），原海报牌不受影响。
+      * 双面海报牌：主杆两侧各一块牌面（整块牌外移 + 镜像），左右可以分别选图。
+      * 用单独的 poster2.obj（在 big.obj 基础上镜像生成），原海报牌不受影响。
      */
     public static final RegistryObject<Block> POSTER_SIGN2 = BLOCKS.register("sign_poster2",
             () -> new SignBlock(BlockBehaviour.Properties.of()
@@ -74,8 +74,8 @@ public final class ModBlocks {
                     SignBlock.Kind.POSTER2));
 
     /**
-     * 施工警示立牌（2 格高，画面由 WarningSignRenderer 绘制）。
-     * 贴图是抠过背景的透明 PNG，渲染用 cutout，透明区会被丢弃 —— 所以看到的是角色轮廓。
+      * 施工警示立牌（2 格高，画面由 WarningSignRenderer 绘制）。
+      * 贴图是抠过背景的透明 PNG，渲染用 cutout，透明区会被丢弃 —— 所以看到的是角色轮廓。
      */
     public static final RegistryObject<Block> WARNING_SIGN = BLOCKS.register("warning_sign",
             () -> new WarningSignBlock(BlockBehaviour.Properties.of()
@@ -112,16 +112,47 @@ public final class ModBlocks {
     public static final RegistryObject<Item> SIGN_WRENCH = ITEMS.register("sign_wrench",
             () -> new com.hzy.lupai.item.SignWrenchItem(new Item.Properties().stacksTo(1)));
 
+    /**
+      * 道路测绘工具：客户端由 Forge 交互事件分发，物品本身不发包、不挖方块、不触发原版方块交互。
+      * 创造栏与 /give 都通过这个物品注册项取得。
+     */
+    public static final RegistryObject<Item> ROAD_TOOL = ITEMS.register("road_tool",
+            () -> new com.hzy.lupai.road.RoadToolItem(new Item.Properties().stacksTo(1)));
+
+    /**
+      * 道路测绘节点：低矮深色基座 + 琥珀方向标，24 个 15° 档位由 blockstate 原生选模型。
+      * 无方块实体、无 tick；无碰撞，整格轮廓用于稳定点选。
+     */
+    public static final RegistryObject<Block> ROAD_NODE = BLOCKS.register("road_node",
+            () -> new com.hzy.lupai.road.RoadNodeBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(0.4f)
+                    .noOcclusion()
+                    .dynamicShape()
+                    .lightLevel(state -> 0)));
+    public static final RegistryObject<Item> ROAD_NODE_ITEM = ITEMS.register("road_node",
+            () -> new BlockItem(ROAD_NODE.get(), new Item.Properties()));
+
+    /** 裁剪路面承重方块：无方块实体、无 tick，形状由 RoadSurfaces 按路段实时查询。 */
+    public static final RegistryObject<Block> ROAD_SURFACE = BLOCKS.register("road_surface",
+            () -> new com.hzy.lupai.road.RoadSurfaceBlock(BlockBehaviour.Properties.of()
+                    .strength(-1.0f, 3600000.0f)
+                    .noCollission()
+                    .noOcclusion()
+                    .dynamicShape()
+                    .noLootTable()
+                    .lightLevel(state -> 0)));
+
     public static final RegistryObject<BlockEntityType<SignBlockEntity>> SIGN_BE =
             BLOCK_ENTITIES.register("sign",
                     () -> BlockEntityType.Builder.of(SignBlockEntity::new,
                             SMALL_SIGN.get(), BIG_SIGN.get(), POSTER_SIGN.get(), POSTER_SIGN2.get()).build(null));
 
     /**
-     * 交通信号杆（红绿灯）。
-     * <p>
-     * 主杆和横杆都由 {@code com.hzy.lupai.client.TrafficLightRenderer} 自绘，方块只占放下那一格。
-     * 横杆长度可编辑（扳手右击 → 界面），长度存在 BE 里、由服务端下发，所有客户端看到的一致。
+      * 交通信号杆（红绿灯）。
+      * <p>
+      * 主杆和横杆都由 com.hzy.lupai.client.TrafficLightRenderer 自绘，方块只占放下那一格。
+      * 横杆长度可编辑（扳手右击 → 界面），长度存在 BE 里、由服务端下发，所有客户端看到的一致。
      */
     public static final RegistryObject<Block> TRAFFIC_LIGHT = BLOCKS.register("traffic_light",
             () -> new TrafficLightBlock(BlockBehaviour.Properties.of()
@@ -129,19 +160,19 @@ public final class ModBlocks {
                     .strength(2.0f)
                     .noOcclusion()
                     .dynamicShape()
-                    // ⚠ lightLevel 必须压到很低（3）。
-                    //   之前给 13，等于把这根杆当成火把：方块光把<b>杆身自己</b>也照亮，
-                    //   米白的金属贴图直接泛白，和周围差出一大截 —— 就是「灯杆和周围不是一个亮度」。
-                    //   灯面现在靠 emissive 自己发亮，不再需要靠方块光；给 3 只是留一点
-                    //   地面/墙面的照明感，不至于整根杆发光。
+                    // lightLevel 必须压到很低（3）。
+                    // 之前给 13，等于把这根杆当成火把：方块光把杆身自己也照亮，
+                    // 米白的金属贴图直接泛白，和周围差出一大截 —— 就是「灯杆和周围不是一个亮度」。
+                    // 灯面现在靠 emissive 自己发亮，不再需要靠方块光；给 3 只是留一点
+                    // 地面/墙面的照明感，不至于整根杆发光。
                     .lightLevel(state -> 3)));
 
     public static final RegistryObject<Item> TRAFFIC_LIGHT_ITEM = ITEMS.register("traffic_light",
             () -> new BlockItem(TRAFFIC_LIGHT.get(), new Item.Properties()));
 
     /**
-     * 灯杆复制工具：右键灯杆取配置，右键别处摆一根一样的。
-     * 手动填的路名会搬过去，自动算出来的到新位置重新取。
+      * 灯杆复制工具：右键灯杆取配置，右键别处摆一根一样的。
+      * 手动填的路名会搬过去，自动算出来的到新位置重新取。
      */
     public static final RegistryObject<Item> TRAFFIC_LIGHT_COPIER = ITEMS.register("traffic_light_copier",
             () -> new com.hzy.lupai.item.TrafficLightCopierItem(new Item.Properties().stacksTo(1)));
@@ -161,8 +192,8 @@ public final class ModBlocks {
                             TRAFFIC_LIGHT.get()).build(null));
 
     /**
-     * 高速公路信息屏：主杆 + 横杆 + LED 点阵屏（渲染/几何在 HighwayInfoScreenRenderer）。
-     * 横杆长度用扳手右击编辑；屏幕长度随横杆变化；每块屏可编辑每页文字 / 翻页动画 / 颜色。
+      * 高速公路信息屏：主杆 + 横杆 + LED 点阵屏（渲染/几何在 HighwayInfoScreenRenderer）。
+      * 横杆长度用扳手右击编辑；屏幕长度随横杆变化；每块屏可编辑每页文字 / 翻页动画 / 颜色。
      */
     public static final RegistryObject<Block> HIGHWAY_INFO_SCREEN = BLOCKS.register("highway_info_screen",
             () -> new HighwayInfoScreenBlock(BlockBehaviour.Properties.of()
@@ -180,7 +211,7 @@ public final class ModBlocks {
                     () -> BlockEntityType.Builder.of(HighwayInfoScreenBlockEntity::new,
                             HIGHWAY_INFO_SCREEN.get()).build(null));
 
-    // ------------------------------------------------------------------ 道路装饰（NTE 交通与道路资源包）
+    // 道路装饰（NTE 交通与道路资源包）
 
     /** 装饰方块（顺序 = 物品栏顺序） */
     public static final String[] DECOR_IDS = {
@@ -230,6 +261,46 @@ public final class ModBlocks {
                     .noOcclusion().noCollission().dynamicShape()
                     .lightLevel(st -> 15)));
 
+    /** 中国结节庆灯杆：复制灯杆杆体，加装左右塑料灯箱中国结、挂架和顶部灯臂。 */
+    public static final RegistryObject<Block> FESTIVAL_POLE = BLOCKS.register("festival_pole",
+            () -> new FestivalPoleBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.5f)
+                    .noOcclusion()
+                    .dynamicShape()
+                    .lightLevel(state -> 8)));
+    public static final RegistryObject<Item> FESTIVAL_POLE_ITEM = ITEMS.register("festival_pole",
+            () -> new BlockItem(FESTIVAL_POLE.get(), new Item.Properties()));
+    public static final RegistryObject<BlockEntityType<FestivalPoleBlockEntity>> FESTIVAL_POLE_BE =
+            BLOCK_ENTITIES.register("festival_pole",
+                    () -> BlockEntityType.Builder.of(FestivalPoleBlockEntity::new, FESTIVAL_POLE.get()).build(null));
+
+    /** 七款独立路灯：ID 顺序即“道路护栏与标线”栏顺序，全部共用 CITY_LAMP_BE。 */
+    public static final String[] CITY_LAMP_IDS = {
+            "lamp_crescent", "lamp_solar", "lamp_magnolia", "lamp_weather",
+            "lamp_knot", "lamp_ribbon", "lamp_ink",
+    };
+    public static final java.util.List<RegistryObject<Block>> CITY_LAMP_BLOCKS = new java.util.ArrayList<>();
+    public static final java.util.List<RegistryObject<Item>> CITY_LAMP_ITEMS = new java.util.ArrayList<>();
+
+    static {
+        for (String id : CITY_LAMP_IDS) {
+            RegistryObject<Block> b = BLOCKS.register(id, () -> new CityLampBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.5f)
+                    .noOcclusion()
+                    .dynamicShape()
+                    .lightLevel(state -> 0), id));
+            CITY_LAMP_BLOCKS.add(b);
+            CITY_LAMP_ITEMS.add(ITEMS.register(id, () -> new BlockItem(b.get(), new Item.Properties())));
+        }
+    }
+
+    public static final RegistryObject<BlockEntityType<CityLampBlockEntity>> CITY_LAMP_BE =
+            BLOCK_ENTITIES.register("city_lamp",
+                    () -> BlockEntityType.Builder.of(CityLampBlockEntity::new,
+                            CITY_LAMP_BLOCKS.stream().map(RegistryObject::get).toArray(Block[]::new)).build(null));
+
     /** 道路护栏/隔离设施 —— 和路牌分开的独立创造模式物品栏 */
     public static final RegistryObject<CreativeModeTab> DECOR_TAB = TABS.register("decor",
             () -> CreativeModeTab.builder()
@@ -237,6 +308,8 @@ public final class ModBlocks {
                     .icon(() -> new ItemStack(DECOR_ITEMS.get(0).get()))
                     .displayItems((params, output) -> {
                         for (RegistryObject<Item> it : DECOR_ITEMS) output.accept(it.get());
+                        output.accept(FESTIVAL_POLE_ITEM.get());
+                        for (RegistryObject<Item> it : CITY_LAMP_ITEMS) output.accept(it.get());
                     })
                     .build());
 
@@ -266,6 +339,8 @@ public final class ModBlocks {
                         output.accept(WARNING_SIGN_ITEM.get());
                     output.accept(ROAD_SIGN_ITEM.get());
                         output.accept(GANTRY_ITEM.get());
+                        output.accept(ROAD_TOOL.get());
+                        output.accept(ROAD_NODE_ITEM.get());
                         output.accept(SIGN_WRENCH.get());
                     })
                     .build());

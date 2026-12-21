@@ -1,243 +1,69 @@
 package com.hzy.lupai.client;
 
-import com.hzy.lupai.Lupai;
 import com.hzy.lupai.block.TrafficLightBlockEntity;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
-import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.core.BlockPos;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.client.event.RenderLevelStageEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import org.joml.Matrix4f;
+import com.hzy.lupai.client.traffic.TrafficPulseSignals;
+import com.hzy.lupai.data.SignContent;
 
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 
-/**
-  * 红绿灯的远景粗模渲染器 —— 结构和 {@link SignLodRenderer} 完全一样。
-  * <p>
-  * 分工：
-  * <ul>
-  * <li>视距以内（{@link SignRenderer#viewDistanceBlocks()}）：{@link TrafficLightRenderer} 画完整模型</li>
-  * <li>视距以外、voxy 的 LOD 半径以内：这里画几块盒子当粗模，避免「区块一卸载灯就消失」那一刀</li>
-  * <li>再远：交给 voxy 自己的地形 LOD</li>
-  * </ul>
-  * 为什么不能只在 TrafficLightRenderer.render() 里简化：区块卸载后方块实体对象就不存在了，
-  * 渲染器根本不会被调用，所以必须有一份不依赖区块的索引（这里用 MAP + 维度字符串）。
- */
-@Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
-public final class TrafficLightLodRenderer {
-    private static final net.minecraft.resources.ResourceLocation POLE_BASE =
-            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_pole_base.png");
-    private static final net.minecraft.resources.ResourceLocation POLE_EMIT =
-            new net.minecraft.resources.ResourceLocation("lupai", "textures/lod/lod_pole_emit.png");
+import static com.hzy.lupai.block.TrafficLightBlockEntity.*;
 
-    private TrafficLightLodRenderer() {
+final class TrafficLightLodRenderer {
+    private TrafficLightLodRenderer() {}
+
+    private static final Map<SignLodIndex.Entry, Phase> PHASES = new WeakHashMap<>();
+    private static final class Phase {
+        long tick = Long.MIN_VALUE;
+        double[] junction;
+        int external;
     }
 
-    /**
-      * 索引项：位置、朝向、横杆长度、维度、槽位快照。
-      * <p>
-      * slotMask 每格占 8 位（kind 最大 10，8 位绰绰有余），最多记 8 格。
-      * 必须记它：横杆长度只是「有几格」，真正挂了灯的是槽位；
-      * 只按长度画灯箱的话，空横杆在远处看着有灯、凑近却是光杆，就成了幽灵。
-     */
-    public record Entry(int x, int y, int z, int facing, int len, String dim, long slotMask) {
-        public BlockPos pos() {
-            return new BlockPos(x, y, z);
+    static void remember(TrafficLightBlockEntity be) {
+        SignLodIndex.remember(be, SignLodIndex.Kind.SIGNAL, be.getFacing(), be.isHorizontal() ? 1 : 0, be.getArmLength());
+    }
+
+    static void draw(OctaLod lod, SignLodIndex.Entry e, long tick) {
+        int len = e.slots().length;
+        boolean horizontal = e.flags() == 1, ns = (e.facing() & 1) == 0;
+        lod.post(0, POLE_BOTTOM, POLE_TOP, .92f);
+        lod.rail(ARM_ROOT_X - len, .58f, ARM_Y, .36f);
+        Phase phase = null;
+        for (int i = 0; i < len; i++) {
+            int kind = e.slots()[i];
+            if (kind == SLOT_EMPTY) continue;
+            float x = -SLOT_X_BASE - i;
+            float radius = TrafficLightRenderer.armRadiusAt(i, len);
+            float z = radius * 1.35f + .023f;
+            switch (kind) {
+                case SLOT_SIGN -> lod.part(OctaLod.CAMERA, x, ARM_Y, z, GantryRenderer.CAPTURE_W, GantryRenderer.CAPTURE_H, .03f);
+                case SLOT_ROADNAME -> lod.part(OctaLod.ROAD, x, ARM_Y, z, 2.565f, .95f, .03f);
+                case SLOT_ROUND -> lod.part(OctaLod.ROUND, x, ARM_Y, z, 1.125f, 1.125f, .03f);
+                case SLOT_LIGHT_FULL, SLOT_LIGHT_LEFT, SLOT_LIGHT_STRAIGHT, SLOT_LIGHT_RIGHT -> {
+                    if (phase == null) {
+                        phase = PHASES.computeIfAbsent(e, ignored -> new Phase());
+                        if (phase.tick != tick) {
+                            if (phase.tick == Long.MIN_VALUE || phase.tick / 100 != tick / 100) {
+                                phase.junction = SignContent.nearestJunction(e.x()+.5, e.z()+.5, e.facing(), e.y());
+                            }
+                            phase.external = phase.junction == null ? -1 : TrafficPulseSignals.resolve(
+                                    phase.junction[0], phase.junction[1], ns, tick);
+                            phase.tick = tick;
+                        }
+                    }
+                    String color = phase.external < 0 ? cycleColor(tick, ns, kind)
+                            : phase.external == 0 ? "g" : phase.external == 1 ? "y" : "r";
+                    int rgb = switch (color) { case "g" -> 0x6effa0; case "y" -> 0xffe878; default -> 0xff6048; };
+                    float scale = LAMP_SCALE * (horizontal ? .9f : 1f);
+                    float offset = (color.equals("g") ? -.33f : color.equals("r") ? .33f : 0) * scale;
+                    float w = .318f * scale, h = LAMP_HEIGHT * scale;
+                    float center = radius + .025f + .231f * scale;
+                    lod.part(horizontal ? OctaLod.HORIZONTAL : OctaLod.VERTICAL, x, ARM_Y, center,
+                            horizontal ? h : w, horizontal ? w : h, .46f * scale);
+                    lod.emit(OctaLod.LENS, horizontal ? x-offset : x, horizontal ? ARM_Y : ARM_Y+offset,
+                            center + .23f * scale + .01f, .262f * scale, .262f * scale, rgb);
+                }
+            }
         }
-
-        public int slotKind(int i) {
-            if (i < 0 || i > 7) return 0;
-            return (int) ((slotMask >>> (i * 8)) & 0xFFL);
-        }
-    }
-
-    private static final Map<Long, Entry> MAP = new HashMap<>();
-    /** 每帧最多画这么多，兜底防卡 */
-    private static final int MAX_DRAW = 2000;
-
-    private static long key(BlockPos p) {
-        return ((long) (p.getX() & 0x3FFFFFF) << 38)
-                | ((long) (p.getZ() & 0x3FFFFFF) << 12)
-                | (p.getY() & 0xFFF);
-    }
-
-    /** 完整模型渲染时顺手登记，供超视距时使用 */
-    public static void remember(TrafficLightBlockEntity be) {
-        var lv = be.getLevel();
-        if (lv == null) return;
-        BlockPos p = be.getBlockPos();
-        String dim = lv.dimension().location().toString();
-        int len = be.getArmLength();
-        long mask = 0L;
-        for (int i = 0; i < Math.min(len, 8); i++) {
-            mask |= ((long) (be.getSlot(i) & 0xFF)) << (i * 8);
-        }
-        Entry old = MAP.get(key(p));
-        if (old != null && old.facing() == be.getFacing() && old.len() == len
-                && old.slotMask() == mask && old.dim().equals(dim)) {
-            return;
-        }
-        MAP.put(key(p), new Entry(p.getX(), p.getY(), p.getZ(),
-                be.getFacing(), len, dim, mask));
-    }
-
-    public static void forget(BlockPos p) {
-        MAP.remove(key(p));
-    }
-
-    public static Collection<Entry> all() {
-        return MAP.values();
-    }
-
-    public static int size() {
-        return MAP.size();
-    }
-
-    @SubscribeEvent
-    public static void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
-        MAP.clear();
-    }
-
-    @SubscribeEvent
-    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        MAP.clear();
-    }
-
-    @SubscribeEvent
-    public static void onTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
-            if (!MAP.isEmpty()) MAP.clear();
-        }
-    }
-
-    @SubscribeEvent
-    public static void onRenderStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
-        if (MAP.isEmpty()) return;
-
-        Camera cam = event.getCamera();
-        if (cam == null) return;
-        var camPos = cam.getPosition();
-
-        // 口径必须和 TrafficLightRenderer 一致：用玩家设置的 renderDistance，不是 effective
-        double vd = Math.max(2, mc.options.getEffectiveRenderDistance()) * 16.0;
-        double lod = SignRenderer.lodDistanceBlocks();
-        // 起点 = 视距边缘（完整模型到这里为止）
-        double from = vd;
-        // 终点 = 至少视距×6 / 512，装了 voxy 就跟它的 LOD 半径
-        double to = Math.max(Math.max(vd * 6.0, 512.0), lod > 0 ? lod * 0.95 : 0.0);
-        if (to <= from) return;
-
-        MultiBufferSource.BufferSource buf = mc.renderBuffers().bufferSource();
-        PoseStack pose = event.getPoseStack();
-        // 这个 PoseStack 只含相机旋转、不含平移，必须自己减一次相机位置
-        pose.pushPose();
-        pose.translate(-camPos.x, -camPos.y, -camPos.z);
-
-        int drawn = 0;
-        String curDim = mc.level.dimension().location().toString();
-        long gameTime = mc.level.getGameTime();
-        for (Entry e : MAP.values()) {
-            if (!curDim.equals(e.dim())) continue;
-            double dx = (e.x() + 0.5) - camPos.x;
-            double dz = (e.z() + 0.5) - camPos.z;
-            // 只算水平距离，否则站高时粗模会提前顶掉实体、出现重影
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < from || dist > to) continue;
-
-            pose.pushPose();
-            pose.translate(e.x() + 0.5, e.y(), e.z() + 0.5);
-            pose.mulPose(Axis.YP.rotationDegrees(180f - e.facing() * 90f));
-            float xEnd = -(e.len() + 1.31f);
-            float ocx = (0.58f + xEnd) * 0.5f;
-            float ohx = (0.58f - xEnd) * 0.5f;
-            int light = net.minecraft.client.renderer.LightTexture.pack(0,
-                    Math.max(8, mc.level.getRawBrightness(new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()), 0)));
-            int[] rgb = signalRgb(gameTime, e.x() + 0.5, e.z() + 0.5,
-                    e.facing() == 0 || e.facing() == 2);
-            org.joml.Vector3f camLocal = OctaLod.toLocal(camPos.x, camPos.y, camPos.z, e.x(), e.y(), e.z(), e.facing());
-            OctaLod.drawBase(buf, pose, POLE_BASE, ocx, 3.7f, ohx, 5.2f, 0.8f, light, camLocal);
-            OctaLod.drawEmit(buf, pose, POLE_EMIT, ocx, 3.7f, ohx, 5.2f, 0.8f, rgb[0], rgb[1], rgb[2], camLocal);
-            pose.popPose();
-            if (++drawn > MAX_DRAW) break;
-        }
-        pose.popPose();
-        if (drawn > 0) buf.endBatch();
-    }
-
-    /**
-      * 这一方向当前该亮的颜色，和 TrafficLightBlockEntity.activeColorFor 同一套四相位。
-      * <p>
-      * 粗模不区分左转/直行（远景看不出车道），一律按直行相位上色。
-     */
-    private static int[] signalRgb(long gameTime, double x, double z, boolean northSouth) {
-        // 装了黑山车流就跟随它的放行相位，保证远景粗模和实际车流一致
-        int tp = com.hzy.lupai.client.traffic.TrafficPulseSignals.resolve(x, z, northSouth, gameTime);
-        if (tp >= 0) {
-            return tp == 0 ? new int[]{110, 255, 160}
-                    : tp == 1 ? new int[]{255, 232, 120}
-                    : new int[]{255, 96, 72};
-        }
-
-        long sec = Math.floorMod(gameTime / 20L, (long) TrafficLightBlockEntity.CYCLE_SECONDS);
-        long tg = TrafficLightBlockEntity.THROUGH_GREEN;
-        long lg = TrafficLightBlockEntity.LEFT_GREEN;
-        long y = TrafficLightBlockEntity.YELLOW_SECONDS;
-
-        long nsThroughEnd = tg;
-        long nsLeftEnd = nsThroughEnd + y + lg;
-        long ewThroughStart = nsLeftEnd + y;
-        long ewThroughEnd = ewThroughStart + tg;
-
-        long greenStart = northSouth ? 0 : ewThroughStart;
-        long greenEnd = northSouth ? nsThroughEnd : ewThroughEnd;
-
-        if (sec >= greenStart && sec < greenEnd) return new int[]{110, 255, 160};
-        if (sec >= greenEnd && sec < greenEnd + y) return new int[]{255, 232, 120};
-        return new int[]{255, 96, 72};
-    }
-
-    /**
-      * 一个盒子。六个面给不同亮度（顶亮、侧中、底暗），远处才有立体感，
-      * 不然几百格外看就是一坨纯色片。
-     */
-    private static void box(Matrix4f m, VertexConsumer vc,
-                            float x0, float y0, float z0, float x1, float y1, float z1,
-                            int r, int g, int b, int a) {
-        quad(m, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a, 0.78f); // +Z
-        quad(m, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a, 0.78f); // -Z
-        quad(m, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a, 0.70f); // -X
-        quad(m, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a, 0.86f); // +X
-        quad(m, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a, 1.00f); // 顶
-        quad(m, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a, 0.55f); // 底
-    }
-
-    private static void quad(Matrix4f m, VertexConsumer vc,
-                             float ax, float ay, float az, float bx, float by, float bz,
-                             float cx, float cy, float cz, float dx, float dy, float dz,
-                             int r, int g, int b, int a, float shade) {
-        int rr = Math.min(255, Math.round(r * shade));
-        int gg = Math.min(255, Math.round(g * shade));
-        int bb = Math.min(255, Math.round(b * shade));
-        vc.vertex(m, ax, ay, az).color(rr, gg, bb, a).endVertex();
-        vc.vertex(m, bx, by, bz).color(rr, gg, bb, a).endVertex();
-        vc.vertex(m, cx, cy, cz).color(rr, gg, bb, a).endVertex();
-        vc.vertex(m, dx, dy, dz).color(rr, gg, bb, a).endVertex();
     }
 }

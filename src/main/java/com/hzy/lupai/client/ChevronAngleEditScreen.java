@@ -11,10 +11,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
 /**
- * 线形诱导标旋转角度调节界面（手持扳手右击打开）。
- * <p>
- * 用一个 0~360°（每 1° 一档，共 360 个节点）的滑杆无级调节；
- * 绕杆脚固定点的竖直轴旋转，改动实时生效（本地先改 + 发包到服务端同步）。
+  * 线形诱导标旋转角度调节界面（手持扳手右击打开）。
+  * <p>
+  * 用一个 0~360°（每 1° 一档，共 360 个节点）的滑杆无级调节；
+  * 绕杆脚固定点的竖直轴旋转，改动实时生效（本地先改 + 发包到服务端同步）。
  */
 public class ChevronAngleEditScreen extends Screen {
 

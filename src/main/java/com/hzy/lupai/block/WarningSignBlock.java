@@ -16,12 +16,12 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 施工警示立牌：方块只占放下那一格，<b>画面由 {@code WarningSignRenderer} 画成 2 格高</b>。
- * <p>
- * 贴图是抠过背景的透明 PNG（角色 + 橙色警示板），所以渲染必须用 {@code cutout}
- * —— 否则透明区域会变成黑块，看起来就是"一整块矩形板"。
- * <p>
- * 碰撞箱只做到 1 格高、很薄的一片：既足够挡住玩家，又不会让人被"看不见的 2 格空气"卡住。
+  * 施工警示立牌：方块只占放下那一格，画面由 WarningSignRenderer 画成 2 格高。
+  * <p>
+  * 贴图是抠过背景的透明 PNG（角色 + 橙色警示板），所以渲染必须用 cutout
+  * —— 否则透明区域会变成黑块，看起来就是"一整块矩形板"。
+  * <p>
+  * 碰撞箱只做到 1 格高、很薄的一片：既足够挡住玩家，又不会让人被"看不见的 2 格空气"卡住。
  */
 public class WarningSignBlock extends HorizontalDirectionalBlock implements EntityBlock {
 
@@ -43,11 +43,11 @@ public class WarningSignBlock extends HorizontalDirectionalBlock implements Enti
     }
 
     /**
-     * 放置时让<b>牌面正对玩家</b>。
-     * <p>
-     * {@code getHorizontalDirection()} 是玩家朝向，取反才等于「从玩家看向方块」的方向 ——
-     * 也就是牌面该朝的方向。不写这个方法的话方块只会用 defaultState 的 NORTH，
-     * 摆出来永远朝北，和玩家站哪边无关。
+      * 放置时让牌面正对玩家。
+      * <p>
+      * getHorizontalDirection() 是玩家朝向，取反才等于「从玩家看向方块」的方向 ——
+      * 也就是牌面该朝的方向。不写这个方法的话方块只会用 defaultState 的 NORTH，
+      * 摆出来永远朝北，和玩家站哪边无关。
      */
     @Override
     public BlockState getStateForPlacement(net.minecraft.world.item.context.BlockPlaceContext ctx) {

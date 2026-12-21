@@ -1,6 +1,9 @@
 package com.hzy.lupai.client;
 
 import com.hzy.lupai.Lupai;
+import com.hzy.lupai.block.CityLampBlockEntity;
+import com.hzy.lupai.block.CityLampSpec;
+import com.hzy.lupai.net.PosterNet;
 import com.hzy.lupai.poster.PosterLibrary;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,17 +30,17 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 海报牌选图：游戏内的文件浏览器（照着 imamap 的 {@code ImagePickerScreen} 做的）。
- * <p>
- * 和原来那个「只扫 config/lupai/posters/ 的缩略图网格」的区别：
- * <ul>
- *   <li>能<b>逐级浏览</b>任意目录 —— 双击目录进去、「上级」退回、路径框可以直接键入；</li>
- *   <li>选中的图如果不在 posters/ 里，会先<b>复制</b>进来再上传，所以选哪儿的图都行；</li>
- *   <li>缩略图<b>异步</b>读盘 + 缩放，不在渲染线程里 ImageIO，目录里几百张图也不会卡。</li>
- * </ul>
- * 选中之后走的仍是原有链路：复制 → {@link com.hzy.lupai.net.PosterNet.ClientSync#uploadAll}
- * 分块上传 → {@link com.hzy.lupai.net.PosterNet.SetPoster}。
- * 服务端在图片还没落盘时会把它排进待办（见 PosterNet.PENDING_SET），不会白牌。
+  * 海报牌选图：游戏内的文件浏览器（照着 imamap 的 ImagePickerScreen 做的）。
+  * <p>
+  * 和原来那个「只扫 config/lupai/posters/ 的缩略图网格」的区别：
+  * <ul>
+  * <li>能逐级浏览任意目录 —— 双击目录进去、「上级」退回、路径框可以直接键入；</li>
+  * <li>选中的图如果不在 posters/ 里，会先复制进来再上传，所以选哪儿的图都行；</li>
+  * <li>缩略图异步读盘 + 缩放，不在渲染线程里 ImageIO，目录里几百张图也不会卡。</li>
+  * </ul>
+  * 选中之后走的仍是原有链路：复制 → {@link com.hzy.lupai.net.PosterNet.ClientSync#uploadAll}
+  * 分块上传 → {@link com.hzy.lupai.net.PosterNet.SetPoster}。
+  * 服务端在图片还没落盘时会把它排进待办（见 PosterNet.PENDING_SET），不会白牌。
  */
 public class PosterSelectScreen extends Screen {
 
@@ -52,6 +55,21 @@ public class PosterSelectScreen extends Screen {
     private static final Set<String> IMAGE_EXT = Set.of("png", "jpg", "jpeg", "bmp", "gif", "webp");
 
     private final BlockPos pos;
+    private float lampAspect;
+    private String lampPoster;
+    private boolean lampHidden;
+
+    public static void openLamp(BlockPos pos) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || !(mc.level.getBlockEntity(pos) instanceof CityLampBlockEntity lamp)
+                || !CityLampSpec.isAd(lamp.lampId())) return;
+        PosterSelectScreen screen = new PosterSelectScreen(pos, null,
+                name -> PosterNet.CHANNEL.sendToServer(new PosterNet.SetPoster(pos, name)));
+        screen.lampAspect = CityLampSpec.panel(lamp.lampId()).aspect() > .65f ? .75f : 9f / 16;
+        screen.lampPoster = lamp.getPosterName();
+        screen.lampHidden = lamp.isAdHidden();
+        mc.setScreen(screen);
+    }
 
     private Path currentDirectory;
     private final List<Entry> entries = new ArrayList<>();
@@ -150,7 +168,7 @@ public class PosterSelectScreen extends Screen {
         super.onClose();
     }
 
-    // ------------------------------------------------------------------ 布局
+    // 布局
 
     private int panelW() {
         return COLS * CELL + 12;
@@ -170,17 +188,19 @@ public class PosterSelectScreen extends Screen {
 
     @Override
     protected void init() {
-        // ⚠ 界面占屏幕比例：宽约 86%、高约 88%（带上下限，随窗口自适应）。
-        //   原来固定 5×4×46 = 242×280 像素，在大窗上只占中间很小一块。
+        // 界面占屏幕比例：宽约 86%、高约 88%（带上下限，随窗口自适应）。
+        // 原来固定 5×4×46 = 242×280 像素，在大窗上只占中间很小一块。
         int targetW = Math.max(280, Math.min(Math.round(this.width * 0.86f), 1200));
         int targetH = Math.max(240, Math.min(Math.round(this.height * 0.88f), 900));
         this.CELL = Math.max(46, (targetW - 12) / COLS);
+        if (lampAspect > 0) this.CELL = Math.min(this.CELL, Math.max(42, (targetH - 142) / 2));
         this.VISIBLE_ROWS = Math.max(2, (targetH - 142) / this.CELL);
         int l = left();
         int t = top();
 
         int rowAvail = Math.max(120, panelW() - 130);
         int pW = Math.max(70, (int) (rowAvail * 0.40));
+        if (lampAspect > 0) pW = rowAvail;
         int uW = Math.max(80, rowAvail - pW - 6 - 4 - 86);
         this.pathBox = new EditBox(this.font, l + 6, t + 22, pW, 18,
                 Component.literal("路径"));
@@ -200,7 +220,7 @@ public class PosterSelectScreen extends Screen {
 
         // 底部要排三个按钮（取消 / 牌面 / 比例），整体居中，避免最小面板宽度下比例按钮溢出面板
         this.addRenderableWidget(Button.builder(Component.literal("取消"), b -> onClose())
-                .bounds(l + panelW() / 2 - 136, t + panelH() - 26, 80, 20).build());
+                .bounds(lampAspect > 0 ? l + 6 : l + panelW() / 2 - 136, t + panelH() - 26, lampAspect > 0 ? 54 : 80, 20).build());
 
         // 海报牌双面：两张图分别选。点这个按钮在「左牌面 / 右牌面」之间切换
         this.sideButton = Button.builder(sideLabel(), b -> {
@@ -226,7 +246,7 @@ public class PosterSelectScreen extends Screen {
         }).bounds(l + panelW() / 2 + 52, t + panelH() - 26, 84, 20).build();
         this.addRenderableWidget(this.ratioButton);
 
-        // ---- 出口编号小牌：编号输入框 + 位置（右上/左上）按钮，编号空 = 不显示小牌 ----
+        // 出口编号小牌：编号输入框 + 位置（右上/左上）按钮，编号空 = 不显示小牌
         this.exitCode = readBeExitCode(this.side);
         this.exitCorner = readBeExitCorner(this.side);
         this.exitBox = new EditBox(this.font, l + 6, t + panelH() - 60, 130, 18,
@@ -256,7 +276,24 @@ public class PosterSelectScreen extends Screen {
             this.exitCornerButton.visible = false;
         }
 
-        // ---- 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调 ----
+        if (lampAspect > 0) {
+            addRenderableWidget(Button.builder(Component.literal(lampHidden ? "显示广告牌" : "隐藏广告牌"), b -> {
+                if (minecraft.level != null) PosterNet.CHANNEL.sendToServer(new PosterNet.LampVisibility(
+                        pos, minecraft.level.dimension().location(), !lampHidden));
+                onClose();
+            }).bounds(l + panelW() - 90, t, 80, 18).build());
+            addRenderableWidget(Button.builder(Component.literal("恢复默认"), b -> {
+                onPick.accept("");
+                onClose();
+            }).bounds(l + panelW() / 2 - 34, t + panelH() - 26, 68, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("图文编辑"), b -> minecraft.setScreen(
+                    GantrySignEditorScreen.forLamp(pos, lampAspect, lampPoster, onPick)))
+                    .bounds(l + panelW() - 74, t + panelH() - 26, 68, 20).build());
+            refresh();
+            return;
+        }
+
+        // 网络直链图片：输入 URL → 后台下载 → 存进本地海报库 → 走正常选图回调
         // 直链输入框：直接放在路径框同一行右侧（不再压在缩略图/出口编号上）
         int ux = l + 6 + pW + 6;
         this.urlBox = new EditBox(this.font, ux, t + 22, uW, 18,
@@ -372,7 +409,7 @@ public class PosterSelectScreen extends Screen {
                         exitCode == null ? "" : exitCode.trim(), exitCorner));
     }
 
-    // ------------------------------------------------------------------ 目录
+    // 目录
 
     private void goParent() {
         Path parent = currentDirectory.getParent();
@@ -403,6 +440,7 @@ public class PosterSelectScreen extends Screen {
             all.stream()
                     .filter(Files::isRegularFile)
                     .filter(PosterSelectScreen::isImageFile)
+                    .filter(p -> lampAspect == 0 || !PosterNet.sanitize(p.getFileName().toString()).isEmpty())
                     .sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)))
                     .forEach(p -> entries.add(new Entry(p, false)));
         } catch (Exception e) {
@@ -424,13 +462,13 @@ public class PosterSelectScreen extends Screen {
         return IMAGE_EXT.contains(n.substring(dot + 1).toLowerCase(Locale.ROOT));
     }
 
-    // ------------------------------------------------------------------ 选中
+    // 选中
 
     /**
-     * 选中一张图：不在 posters/ 里就先复制进去，再上传、再设置。
-     * <p>
-     * 复制这一步必须做 —— 服务端只认自己 posters/ 目录里的文件名，
-     * 浏览器能翻到任意路径，但最终落到牌子上的永远是「posters/ 里的某个文件名」。
+      * 选中一张图：不在 posters/ 里就先复制进去，再上传、再设置。
+      * <p>
+      * 复制这一步必须做 —— 服务端只认自己 posters/ 目录里的文件名，
+      * 浏览器能翻到任意路径，但最终落到牌子上的永远是「posters/ 里的某个文件名」。
      */
     private void pick(Path file) {
         String name = com.hzy.lupai.net.PosterNet.sanitize(file.getFileName().toString());
@@ -440,15 +478,25 @@ public class PosterSelectScreen extends Screen {
         }
         try {
             Path target = PosterLibrary.dir().resolve(name);
+            if (lampAspect > 0) {
+                if (Files.size(file) > PosterNet.MAX_FILE_BYTES || Files.size(file) == 0) {
+                    status = "请选择非空且不超过 16 MiB 的图片";
+                    return;
+                }
+                if (Files.isRegularFile(target) && !Files.isSameFile(file, target) && Files.mismatch(file, target) != -1) {
+                    name = "lamp_" + java.util.UUID.randomUUID() + name.substring(name.lastIndexOf('.'));
+                    target = PosterLibrary.dir().resolve(name);
+                }
+            }
             if (!Files.isRegularFile(target)) {
                 Files.copy(file, target);
                 Lupai.LOG.info("[lupai] 已把 {} 复制进 posters/ 作为 {}", file, name);
             }
-            // ⚠ 这里刻意不调 PosterLibrary.rescan()：
-            //   它会为了拿宽高把 posters/ 里**每一张图**完整 ImageIO 解码一遍，
-            //   图一多就是几十秒的卡顿（旧界面「文件多了就翻不动」就是这么来的，不是翻不到而是卡死）。
-            //   选图链路只用到文件名：uploadAll 直接按路径读字节，SetPoster 由服务端去查索引，
-            //   所以本地库稍后由 rescanIfChanged 自己追上来就行。
+            // 这里刻意不调 PosterLibrary.rescan()：
+            // 它会为了拿宽高把 posters/ 里每一张图完整 ImageIO 解码一遍，
+            // 图一多就是几十秒的卡顿（旧界面「文件多了就翻不动」就是这么来的，不是翻不到而是卡死）。
+            // 选图链路只用到文件名：uploadAll 直接按路径读字节，SetPoster 由服务端去查索引，
+            // 所以本地库稍后由 rescanIfChanged 自己追上来就行。
             com.hzy.lupai.net.PosterNet.ClientSync.uploadAll(List.of(name));
             if (onPick != null) {
                 // 「只选不设」模式：把文件名交给调用方（灯杆路名牌的方向图）
@@ -467,7 +515,7 @@ public class PosterSelectScreen extends Screen {
         }
     }
 
-    // ------------------------------------------------------------------ 交互
+    // 交互
 
     /** 鼠标落在第几条上（含滚动） */
     private int indexAt(double mx, double my) {
@@ -512,7 +560,9 @@ public class PosterSelectScreen extends Screen {
         // 路径框里按回车 = 跳到这个目录
         if (this.pathBox != null && this.pathBox.isFocused()
                 && (key == 257 || key == 335)) {
-            Path typed = Path.of(this.pathBox.getValue().trim());
+            Path typed;
+            try { typed = Path.of(this.pathBox.getValue().trim()); }
+            catch (java.nio.file.InvalidPathException e) { status = "路径无效，请检查目录名"; return true; }
             if (Files.isDirectory(typed)) {
                 currentDirectory = typed;
                 scrollRow = 0;
@@ -530,12 +580,12 @@ public class PosterSelectScreen extends Screen {
         return false;
     }
 
-    // ------------------------------------------------------------------ 绘制
+    // 绘制
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         renderBackground(g);
-        super.render(g, mouseX, mouseY, partial);
+        if (lampAspect == 0) super.render(g, mouseX, mouseY, partial);
 
         int l = left();
         int t = top();
@@ -547,8 +597,9 @@ public class PosterSelectScreen extends Screen {
         g.fill(l - 6, t - 6, l + pw + 6, t + ph + 6, 0xE0101014);
         g.fill(l - 6, t - 6, l + pw + 6, t - 5, 0x66FFFFFF);
 
-        g.drawString(this.font, "§f选择牌面图片", l + 6, t + 6, 0xFFFFFF);
-        g.drawString(this.font, "§7双击目录进去 · 点图片直接用 · 路径框可键入后回车",
+        if (lampAspect > 0) super.render(g, mouseX, mouseY, partial);
+        g.drawString(this.font, lampAspect > 0 ? "路灯广告   " + (lampAspect == .75f ? "3:4" : "9:16") + "  竖屏" : "§f选择牌面图片", l + 6, t + 6, 0xFFFFFF);
+        g.drawString(this.font, lampHidden ? "广告牌已隐藏，换图不改变显示状态" : lampAspect > 0 ? "点击图片应用 · 居中裁切 · PNG / JPG" : "§7双击目录进去 · 点图片直接用 · 路径框可键入后回车",
                 l + 6, t + ph - 92, 0x909090);
 
         int gx = l + 6;
@@ -588,15 +639,18 @@ public class PosterSelectScreen extends Screen {
                 java.util.List<net.minecraft.util.FormattedCharSequence> lines =
                         this.font.split(Component.literal(e.label()), CELL - 8);
                 int ty = iy + fh + 5;
-                for (int li = 0; li < lines.size() && li < 3; li++) {
+                for (int li = 0; li < lines.size() && li < 3 && (lampAspect == 0 || ty + 9 <= cy + CELL - 4); li++) {
                     g.drawString(this.font, lines.get(li), cx + 4, ty, 0xFFFFFF);
                     ty += 10;
                 }
             } else {
-                ResourceLocation tex = thumb(e.path());
+                ResourceLocation tex = thumb(e.path(), lampAspect);
                 if (tex != null) {
                     int tw = CELL - 8;
-                    g.blit(tex, cx + 4, cy + 4, 0, 0, tw, tw, THUMB_PX, THUMB_PX);
+                    if (lampAspect > 0) {
+                        int dw = Math.round(tw * lampAspect);
+                        g.blit(tex, cx + (CELL - 4 - dw) / 2, cy + 2, dw, tw, 0, 0, THUMB_PX, THUMB_PX, THUMB_PX, THUMB_PX);
+                    } else g.blit(tex, cx + 4, cy + 4, 0, 0, tw, tw, THUMB_PX, THUMB_PX);
                 } else {
                     g.drawString(this.font, "§8…", cx + 12, cy + 14, 0x808080);
                 }
@@ -607,36 +661,42 @@ public class PosterSelectScreen extends Screen {
         int hoverIdx = indexAt(mouseX, mouseY);
         if (hoverIdx >= 0) {
             Entry e = entries.get(hoverIdx);
-            g.drawString(this.font, "§e" + e.label(), l + 6, t + ph - 76, 0xFFFF80);
+            g.drawString(this.font, "§e" + font.plainSubstrByWidth(e.label(), pw - 12), l + 6, t + ph - 76, 0xFFFF80);
         }
         if (!status.isBlank()) {
-            g.drawString(this.font, "§c" + status, l + 6, t + ph - 16, 0xFF6666);
+            g.drawString(this.font, "§c" + font.plainSubstrByWidth(status, pw - 12), l + 6, t + ph - (lampAspect > 0 ? 48 : 16), 0xFF6666);
         }
     }
 
-    // ------------------------------------------------------------------ 缩略图
+    // 缩略图
 
     /** 取缩略图；第一次调用会排一次后台读取，返回 null 时先画占位 */
-    private static ResourceLocation thumb(Path p) {
-        if (FAILED.contains(p)) return null;
-        ResourceLocation cached = THUMBS.get(p);
+    private static ResourceLocation thumb(Path p, float aspect) {
+        Path key = aspect == 0 ? p : p.resolve(aspect == .75f ? "lamp_34" : "lamp_916");
+        if (FAILED.contains(key)) return null;
+        ResourceLocation cached = THUMBS.get(key);
         if (cached != null) return cached;
-        if (PENDING.add(p)) {
+        if (PENDING.add(key)) {
             CompletableFuture
-                    .supplyAsync(() -> readScaled(p))
+                    .supplyAsync(() -> readScaled(p, aspect))
                     .thenAccept(img -> Minecraft.getInstance()
-                            .execute(() -> install(p, img)));
+                            .execute(() -> install(key, img)));
         }
         return null;
     }
 
     /** 后台线程：读盘 + 缩到 THUMB_PX（保持比例、居中，不拉伸） */
-    private static BufferedImage readScaled(Path p) {
+    private static BufferedImage readScaled(Path p, float aspect) {
         try {
             BufferedImage src = ImageIO.read(p.toFile());
             if (src == null) return null;
             int w = src.getWidth(), h = src.getHeight();
             if (w <= 0 || h <= 0) return null;
+            if (aspect > 0) {
+                int cw = Math.max(1, Math.min(w, Math.round(h * aspect)));
+                int ch = Math.max(1, Math.min(h, Math.round(w / aspect)));
+                return scaledCrop(src, w, h, cw, ch);
+            }
             BufferedImage out = new BufferedImage(THUMB_PX, THUMB_PX, BufferedImage.TYPE_INT_ARGB);
             java.awt.Graphics2D g2 = out.createGraphics();
             g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
@@ -650,6 +710,16 @@ public class PosterSelectScreen extends Screen {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static BufferedImage scaledCrop(BufferedImage src, int w, int h, int cw, int ch) {
+        BufferedImage out = new BufferedImage(THUMB_PX, THUMB_PX, BufferedImage.TYPE_INT_ARGB);
+        var g = out.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        int x = (w - cw) / 2, y = (h - ch) / 2;
+        g.drawImage(src, 0, 0, THUMB_PX, THUMB_PX, x, y, x + cw, y + ch, null);
+        g.dispose();
+        return out;
     }
 
     /** 主线程：BufferedImage → NativeImage → 纹理 */

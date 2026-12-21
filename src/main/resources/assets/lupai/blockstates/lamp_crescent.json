@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "lupai:block/lamp_crescent",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "lupai:block/lamp_crescent",
+      "y": 270
+    },
+    "facing=south": {
+      "model": "lupai:block/lamp_crescent"
+    },
+    "facing=west": {
+      "model": "lupai:block/lamp_crescent",
+      "y": 90
+    }
+  }
+}

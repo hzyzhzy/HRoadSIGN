@@ -11,20 +11,20 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import java.util.function.Supplier;
 
 /**
- * C2S：客户端把黑山车流的实时路口相位报给服务端。
- * <p>
- * 一条包 = 一个路口的一条轴（0=绿 1=黄 2=红）+ 上报时的 {@code level.getGameTime()}。
- * 服务端收到后写 {@link TrafficPhaseCache}，供 {@code TrafficLightBlockEntity.activeColorFor}
- * 与 MTR 拦车共用 —— 这就是「列车等的绿」和「灯显示的绿」变成同一套的地方。
- * <p>
- * <b>为什么这里另写一份、而不是用共享源的 {@code api.Net} 版</b>：1.20.1 Forge 活源的
- * {@code PosterNet} / {@code ArmNet} 是直接的 {@code SimpleChannel} 实现（不走 {@code api.Net} 门面），
- * 而活源里根本没有 {@code com.hzy.lupai.api.Net} 那几个类 —— 硬抄共享源会编译不过。
- * 所以这里照 {@code ArmNet} 的写法用 {@code SimpleChannel}，对外暴露的
- * {@link #send} 签名与共享源那份**完全一致**，{@code PhaseReporter} 一行都不用改。
- * <p>
- * 包体里没有任何 {@code heishan.traffic.*} 类型：没装车流 ⇒ 客户端根本不调 {@link #send} ⇒
- * 一个包都不发；专用服务器不装车流也能正常解码。
+  * C2S：客户端把黑山车流的实时路口相位报给服务端。
+  * <p>
+  * 一条包 = 一个路口的一条轴（0=绿 1=黄 2=红）+ 上报时的 level.getGameTime()。
+  * 服务端收到后写 {@link TrafficPhaseCache}，供 TrafficLightBlockEntity.activeColorFor
+  * 与 MTR 拦车共用 —— 这就是「列车等的绿」和「灯显示的绿」变成同一套的地方。
+  * <p>
+  * 为什么这里另写一份、而不是用共享源的 api.Net 版：1.20.1 Forge 活源的
+  * PosterNet / ArmNet 是直接的 SimpleChannel 实现（不走 api.Net 门面），
+  * 而活源里根本没有 com.hzy.lupai.api.Net 那几个类 —— 硬抄共享源会编译不过。
+  * 所以这里照 ArmNet 的写法用 SimpleChannel，对外暴露的
+  * {@link #send} 签名与共享源那份完全一致，PhaseReporter 一行都不用改。
+  * <p>
+  * 包体里没有任何 heishan.traffic.* 类型：没装车流 ⇒ 客户端根本不调 {@link #send} ⇒
+  * 一个包都不发；专用服务器不装车流也能正常解码。
  */
 public final class PhaseReportNet {
 

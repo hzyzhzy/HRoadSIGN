@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 牌面编辑器内置图标库（资源来自 assets/lupai/textures/gantry_icons 及其 index.txt）。
- * 包括：从「高速公路指示牌」PPT 里提取的 54 张素材（ppt_xx）、限速/最低限速圆圈、高速/国道/省道编号牌、
- * 白/黑两套各类箭头。
+  * 牌面编辑器内置图标库（资源来自 assets/lupai/textures/gantry_icons 及其 index.txt）。
+  * 包括：从「高速公路指示牌」PPT 里提取的 54 张素材（ppt_xx）、限速/最低限速圆圈、高速/国道/省道编号牌、
+  * 白/黑两套各类箭头。
  */
 public final class GantryIconLibrary {
 

@@ -15,16 +15,16 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 中文路名 → 英文。
- * <p>
- * 三层来源，先命中先用：
- * <ol>
- *   <li>{@code config/lupai/roads_en.json} —— 服主/玩家自己覆盖，最优先；</li>
- *   <li>{@link SignContent} 里的人工表 —— 老规矩，译得最讲究；</li>
- *   <li>{@code assets/lupai/roads_en.json} —— 内置拼音兜底（由 howtogo 全部路名批量生成），
- *       保证任何路名都有英文行，不会再出现「英文行还是中文」。</li>
- * </ol>
- * 内置表在构建期生成：`_gen_roads_en.py`（pypinyin 逐字拼 + 道路类型后缀英译）。
+  * 中文路名 → 英文。
+  * <p>
+  * 三层来源，先命中先用：
+  * <ol>
+  * <li>config/lupai/roads_en.json —— 服主/玩家自己覆盖，最优先；</li>
+  * <li>{@link SignContent} 里的人工表 —— 老规矩，译得最讲究；</li>
+  * <li>assets/lupai/roads_en.json —— 内置拼音兜底（由 howtogo 全部路名批量生成），
+  * 保证任何路名都有英文行，不会再出现「英文行还是中文」。</li>
+  * </ol>
+  * 内置表在构建期生成：`_gen_roads_en.py`（pypinyin 逐字拼 + 道路类型后缀英译）。
  */
 public final class RoadNames {
 

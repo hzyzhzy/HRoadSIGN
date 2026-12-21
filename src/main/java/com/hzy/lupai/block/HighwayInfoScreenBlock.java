@@ -25,10 +25,10 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * 高速公路信息屏方块。
- * <p>
- * 主杆 + 横杆 + 横杆上方的 LED 点阵屏，全部由 {@code HighwayInfoScreenRenderer} 自绘。
- * 手持扳手右击 → 打开编辑界面（横杆长度 / 每页文字 / 增删页 / 翻页动画 / 颜色）。
+  * 高速公路信息屏方块。
+  * <p>
+  * 主杆 + 横杆 + 横杆上方的 LED 点阵屏，全部由 HighwayInfoScreenRenderer 自绘。
+  * 手持扳手右击 → 打开编辑界面（横杆长度 / 每页文字 / 增删页 / 翻页动画 / 颜色）。
  */
 public class HighwayInfoScreenBlock extends HorizontalDirectionalBlock implements EntityBlock {
 

@@ -17,7 +17,6 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -29,8 +28,6 @@ import java.util.Map;
 /**
   * 高速公路信息屏渲染器。
   * <p>
-  * 主杆为新模型 sign/info_pole.obj（只有地面固定底座复用旧 pole.obj），
-  * 用和横杆完全相同的顶点路径 + metal.png（自带 metal_n / metal_s 的 PBR + 法线）。
   * 另一端的主杆随横杆长度一起移动（双主杆龙门架）。
   * 横杆沿用灯杆的锥形与离地高度 Y=8.5。
  */
@@ -85,7 +82,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     private static final int DOT = 3;   // 点阵间距 4 -> 3（更密、更亮）
 
     private static boolean modelsTried;
-    private static float[] poleVerts;
+    private static float[] bezel;
 
     private static int texSeq = 0;
     private static final Map<String, ResourceLocation> LED_TEX = new HashMap<>();
@@ -98,75 +95,7 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     public static void ensureModels() {
         if (modelsTried) return;
         modelsTried = true;
-        loadPoleModel();
         loadBaked();
-    }
-
-    /** 把 info_pole.obj 解析成顶点数组（每帧直接走 vtx —— 和横杆同一条顶点路径，PBR 一致） */
-    private static void loadPoleModel() {
-        try (InputStream in = HighwayInfoScreenRenderer.class
-                .getResourceAsStream("/assets/lupai/models/sign/info_pole.obj")) {
-            if (in == null) {
-                Lupai.LOG.error("信息屏主杆模型缺失 info_pole.obj");
-                return;
-            }
-            List<float[]> vs = new ArrayList<>();
-            List<float[]> vts = new ArrayList<>();
-            List<float[]> vns = new ArrayList<>();
-            List<float[]> out = new ArrayList<>();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    line = line.trim();
-                    if (line.isEmpty() || line.startsWith("#")) continue;
-                    String[] t = line.split("\\s+");
-                    if (t[0].equals("v")) {
-                        vs.add(new float[]{Float.parseFloat(t[1]), Float.parseFloat(t[2]), Float.parseFloat(t[3])});
-                    } else if (t[0].equals("vt")) {
-                        vts.add(new float[]{Float.parseFloat(t[1]), Float.parseFloat(t[2])});
-                    } else if (t[0].equals("vn")) {
-                        vns.add(new float[]{Float.parseFloat(t[1]), Float.parseFloat(t[2]), Float.parseFloat(t[3])});
-                    } else if (t[0].equals("f")) {
-                        int n = t.length - 1;
-                        int[][] idx = new int[n][];
-                        for (int i = 0; i < n; i++) {
-                            String[] p = t[i + 1].split("/");
-                            idx[i] = new int[]{Integer.parseInt(p[0]) - 1,
-                                    p.length > 1 && !p[1].isEmpty() ? Integer.parseInt(p[1]) - 1 : -1,
-                                    p.length > 2 && !p[2].isEmpty() ? Integer.parseInt(p[2]) - 1 : -1};
-                        }
-                        // 四边形按原样输出；三角形补一个重复顶点，凑成 QUADS 渲染器要的 4 顶点
-                        if (n == 3) {
-                            appendV(out, vs, vts, vns, idx[0]);
-                            appendV(out, vs, vts, vns, idx[1]);
-                            appendV(out, vs, vts, vns, idx[2]);
-                            appendV(out, vs, vts, vns, idx[2]);
-                        } else {
-                            for (int i = 1; i < n - 1; i++) {
-                                appendV(out, vs, vts, vns, idx[0]);
-                                appendV(out, vs, vts, vns, idx[i]);
-                                appendV(out, vs, vts, vns, idx[i + 1]);
-                                appendV(out, vs, vts, vns, idx[i + 1]);
-                            }
-                        }
-                    }
-                }
-            }
-            poleVerts = new float[out.size() * 8];
-            for (int i = 0; i < out.size(); i++) {
-                System.arraycopy(out.get(i), 0, poleVerts, i * 8, 8);
-            }
-            Lupai.LOG.info("[lupai] 信息屏主杆模型顶点: {}", out.size());
-        } catch (Exception e) {
-            Lupai.LOG.error("信息屏主杆模型加载失败", e);
-        }
-    }
-
-    private static void appendV(List<float[]> out, List<float[]> vs, List<float[]> vts, List<float[]> vns, int[] idx) {
-        float[] p = vs.get(idx[0]);
-        float[] t = idx[1] >= 0 ? vts.get(idx[1]) : new float[]{0f, 0f};
-        float[] n = idx[2] >= 0 ? vns.get(idx[2]) : new float[]{0f, 1f, 0f};
-        out.add(new float[]{p[0], p[1], p[2], t[0], t[1], n[0], n[1], n[2]});
     }
 
     @Override
@@ -197,9 +126,16 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
     @Override
     public void render(HighwayInfoScreenBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
-        ensureModels();
         int facing = com.hzy.lupai.block.HighwayInfoScreenBlock.facingOf(be.getBlockState());
         int len = be.getArmLength();
+        int flags = len | be.getColor() << 8;
+        for (String page : be.getPages()) {
+            if (!page.isBlank()) { flags |= 1024; break; }
+        }
+        SignLodIndex.remember(be, SignLodIndex.Kind.SCREEN, facing, flags, 0);
+        if (SignLodRenderer.outside(be.getBlockPos())) return;
+        NearLodTracker.mark(NearLodTracker.Kind.SCREEN, be.getBlockPos());
+        ensureModels();
         // 静态部件（外壳/横杆/主杆等）交给 InfoScreenVbo：接管成功则只画 LED 动态面
         boolean vbo = InfoScreenVbo.trySubmit(be, light, pose.last().pose());
 
@@ -213,10 +149,6 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
         float scrScale = 0.65f * len / 4.95f;
         float scrShift = -(len + 0.9f) * 0.5f - SCR_C0 * scrScale;
         final float SCR_Z = 0.12f;
-        float[] bezel = null;
-        for (BakedElem e : BAKED) {
-            if ("screen_bezel".equals(e.name)) { bezel = boundsOf(e); break; }
-        }
 
         if (!vbo) buildStatic(be, pose, light, tex -> buf.getBuffer(cutout(tex)));
 
@@ -473,27 +405,13 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
                 BakedElem b = new BakedElem();
                 b.name = name;
                 b.verts = flat;
+                if ("screen_bezel".equals(name)) bezel = boundsOf(b);
                 list.add(b);
             }
             BAKED = list.toArray(new BakedElem[0]);
             Lupai.LOG.info("[lupai] 信息屏用户模型元素: {}", BAKED.length);
         } catch (Exception e) {
             Lupai.LOG.error("信息屏用户模型加载失败", e);
-        }
-    }
-
-    /** 用和横杆相同的顶点路径画一根主杆（dx = 沿横杆方向的位移） */
-    private static void drawPole(PoseStack pose, MultiBufferSource buf, int light, float dx) {
-        if (poleVerts == null) return;
-        PoseStack.Pose p = pose.last();
-        VertexConsumer vc = buf.getBuffer(cutout(METAL_POLE_TEX));
-        // 主杆光照采样一直是最低的（在桁架/屏幕阴影里 + 方块自身 lightLevel 低），看起来发黑。
-        // 给一个最低天空光 13 兜底 —— 不会夜间发亮，但不会被压到全黑。
-        int lit = light;   // 绕序已修正（见 gen_info_pole_obj.py），无需再兜底光照
-        for (int i = 0; i + 7 < poleVerts.length; i += 8) {
-            vtx(p, vc, poleVerts[i] + dx, poleVerts[i + 1], poleVerts[i + 2],
-                    poleVerts[i + 3], poleVerts[i + 4], poleVerts[i + 5], poleVerts[i + 6], poleVerts[i + 7],
-                    lit);
         }
     }
 

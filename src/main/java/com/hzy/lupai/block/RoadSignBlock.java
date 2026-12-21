@@ -21,8 +21,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import java.util.List;
 
 /**
- * 道路标牌方块：单立柱、上下两个槽位的单块路牌（模型 ylupai2.obj，单面朝 FACING）。
- * 手持路牌扳手右击 → 打开上下双槽编辑界面。
+  * 道路标牌方块：单立柱、上下两个槽位的单块路牌（模型 ylupai2.obj，单面朝 FACING）。
+  * 手持路牌扳手右击 → 打开上下双槽编辑界面。
  */
 public class RoadSignBlock extends HorizontalDirectionalBlock implements EntityBlock {
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;

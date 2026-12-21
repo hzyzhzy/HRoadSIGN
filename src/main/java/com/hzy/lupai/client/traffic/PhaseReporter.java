@@ -5,16 +5,16 @@ import com.hzy.lupai.net.PhaseReportNet;
 import net.minecraft.world.level.Level;
 
 /**
- * 客户端：每秒把车流相位报给服务端（C2S）。
- * <p>
- * <b>只在客户端存在</b>：调用方是客户端的 tick 钩子（Forge 的 {@code TickEvent.ClientTickEvent}
- * / Fabric 的 {@code ClientTickEvents.END_CLIENT_TICK}）。专用服务器上没有这条路，类也不会被加载。
- * <p>
- * <b>零影响</b>：没装车流 ⇒ {@link TrafficPulseSignals#available} 为 false ⇒ 直接返回，一个包都不发。
- * <p>
- * <b>为什么只报「最近有车流在跑」的路口</b>：车流的相位表本身是「被动写入」的 —— 只有车辆要过路口
- * 才有人写那一格。所以按 {@code maxAgeTicks=40}（2 秒）过滤，天然只报「确实有车在跑的路口」，
- * 不会把整座城市几百个路口每秒都推一遍。
+  * 客户端：每秒把车流相位报给服务端（C2S）。
+  * <p>
+  * 只在客户端存在：调用方是客户端的 tick 钩子（Forge 的 TickEvent.ClientTickEvent
+  * / Fabric 的 ClientTickEvents.END_CLIENT_TICK）。专用服务器上没有这条路，类也不会被加载。
+  * <p>
+  * 零影响：没装车流 ⇒ {@link TrafficPulseSignals#available} 为 false ⇒ 直接返回，一个包都不发。
+  * <p>
+  * 为什么只报「最近有车流在跑」的路口：车流的相位表本身是「被动写入」的 —— 只有车辆要过路口
+  * 才有人写那一格。所以按 maxAgeTicks=40（2 秒）过滤，天然只报「确实有车在跑的路口」，
+  * 不会把整座城市几百个路口每秒都推一遍。
  */
 public final class PhaseReporter {
 

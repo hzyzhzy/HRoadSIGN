@@ -120,27 +120,12 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
       * <p>
       * 关键在于 textures/sign/ 下有配套的 metal_n.png（法线）和
       * metal_s.png（LabPBR），MC 会自动按同名加载，所以和路牌一样有法线细节和金属反射。
-      * 之前用的 metal_aged.png 没有配套 _n/_s，光影里就是一张平贴图。
      */
     private static final ResourceLocation PLATE_METAL_TEX =
             new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal.png");
-    /**
-      * 横杆 / 竖杆 / 扣件专用贴图。
-      * <p>
-      * 和 metal.png 像素完全一样，但故意不带 _s / _n：带了的话光影会按 LabPBR
-      * 把它当金属（metalness 由 _s 的 G 通道决定），纯金属的漫反射被乘 0，
-      * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
-      * 不带 _s 就走默认电介质，漫反射正常。
-     */
-    /**
-      * 交通灯杆件专用贴图：做旧金属（主杆、横杆、扣件、竖杆都用它）。
-      * <p>
-      * 和路牌共用的 metal.png 分开，是因为路牌那边是崭新招牌，交通杆要带点风吹日晒的痕迹。
-      * 故意不带 _s / _n：带了的话光影会按 LabPBR 判成纯金属，漫反射被乘 0，
-      * 而横杆在 8.5 米高、玩家只能看到朝下的面 —— 天空光和太阳光都照不到，直接纯黑。
-     */
+    // 涂层 F0 保持在电介质区间，避免仰视横杆时背光面失去漫反射。
     private static final ResourceLocation AGED_TEX =
-            new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_aged.png");
+            new ResourceLocation(Lupai.MOD_ID, "textures/sign/lamp_aged.png");
 
     public TrafficLightRenderer(BlockEntityRendererProvider.Context ctx) {
     }
@@ -218,29 +203,10 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     @Override
     public void render(TrafficLightBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
-        ensureModels();
-        // 登记到 LOD 索引：区块卸载、方块实体对象没了之后，远处由 TrafficLightLodRenderer 画粗模
         TrafficLightLodRenderer.remember(be);
-
-        // 远景 LOD：视距内画完整模型，视距外交给粗模（和 SignRenderer 同一套口径）
-        double dist;
-        final float camX, camY, camZ;
-        {
-            var mc = Minecraft.getInstance();
-            BlockPos bp = be.getBlockPos();
-            double px = mc.player == null ? bp.getX() : mc.player.getX();
-            double pz = mc.player == null ? bp.getZ() : mc.player.getZ();
-            camX = (float) px;
-            camY = mc.player == null ? bp.getY() + 1.0f : (float) mc.player.getEyeY();
-            camZ = (float) pz;
-            double dx = (bp.getX() + 0.5) - px;
-            double dz = (bp.getZ() + 0.5) - pz;
-            dist = Math.sqrt(dx * dx + dz * dz);
-        }
-        // 完整模型严格限制在玩家设置的游戏视距内；视距外由 TrafficLightLodRenderer 接管。
-        // 即使放大也不能把高模扩进 voxy LOD 区域，否则远处仍会提交完整灯箱模型并拖低帧率。
-        double highDist = SignRenderer.viewDistanceBlocks();
-        if (dist > highDist) return;   // 超游戏视距：只让 LOD 粗模接管
+        if (SignLodRenderer.outside(be.getBlockPos())) return;
+        NearLodTracker.mark(NearLodTracker.Kind.SIGNAL, be.getBlockPos());
+        ensureModels();
 
         int facing = be.getFacing();
         int len = be.getArmLength();
@@ -353,7 +319,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     private static final float JOINT_RIGHT_X = 0.58f;
 
     /** 横杆在第 i 格处的半径（线性过渡，和渲染用的是同一个公式） */
-    private static float armRadiusAt(int i, int len) {
+    static float armRadiusAt(int i, int len) {
         float total = Math.max(1e-4f, JOINT_RIGHT_X - TrafficLightBlockEntity.ARM_ROOT_X + len);
         float t = (JOINT_RIGHT_X + TrafficLightBlockEntity.SLOT_X_BASE + i) / total;
         t = Math.max(0.0f, Math.min(1.0f, t));
@@ -1169,7 +1135,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             RenderType rt = cutout(DARK_TEX);
             rt.setupRenderState();
             // 显式再绑一次 Sampler0。drawWithShader 只补 ModelViewMat / ProjectionMat，
-            // 不补纹理 uniform；而这条管线是在「杆件（AGED_TEX / metal_aged.png，浅灰金属）」
+            // 不补纹理 uniform；而这条管线是在「杆件（AGED_TEX，浅灰金属）」
             // 之后跑的，某些驱动 + 渲染优化 mod 的组合下 ShaderInstance.apply 会读到残留的 sampler，
             // 于是整个灯箱外壳采样到杆件那张浅灰图 —— 表现正是「外壳显示成灯杆的浅灰金属色」。
             // setupRenderState() 本该设好，这里再设一次是幂等的（同一个 ResourceLocation → 同一个 id），

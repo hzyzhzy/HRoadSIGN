@@ -17,14 +17,14 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * 牌面贴图磁盘缓存。
- * <p>
- * 策略（按需求）：
- * <ul>
- *   <li>路牌首次生成时绘制一次；</li>
- *   <li>howtogo 数据（文件大小 + 修改时间）变化时，旧缓存整体失效；</li>
- *   <li>其余情况直接读缓存 PNG，不重复绘制。</li>
- * </ul>
+  * 牌面贴图磁盘缓存。
+  * <p>
+  * 策略（按需求）：
+  * <ul>
+  * <li>路牌首次生成时绘制一次；</li>
+  * <li>howtogo 数据（文件大小 + 修改时间）变化时，旧缓存整体失效；</li>
+  * <li>其余情况直接读缓存 PNG，不重复绘制。</li>
+  * </ul>
  */
 public final class SignCache {
 
@@ -37,9 +37,9 @@ public final class SignCache {
     /** key -> png 路径 */
     private static final Map<String, Path> memo = new HashMap<>();
     /**
-     * key -> 已解码的图。<b>必须有这一层</b>：getOrCreate 每帧都会被渲染器调用，
-     * 只靠磁盘的话就是每帧每块牌 ImageIO.read 一张 2268×1513 的 PNG —— 实测这就是
-     * 视角里有牌子就掉帧的元凶（跟模型面数关系不大）。
+      * key -> 已解码的图。必须有这一层：getOrCreate 每帧都会被渲染器调用，
+      * 只靠磁盘的话就是每帧每块牌 ImageIO.read 一张 2268×1513 的 PNG —— 实测这就是
+      * 视角里有牌子就掉帧的元凶（跟模型面数关系不大）。
      */
     private static final Map<String, BufferedImage> IMG = new HashMap<>();
 
@@ -82,22 +82,22 @@ public final class SignCache {
     }
 
     /**
-     * 数据变化时清空缓存。
-     *
-     * @return true 表示确实清理过（缓存失效）
+      * 数据变化时清空缓存。
+      *
+      * @return true 表示确实清理过（缓存失效）
      */
     public static boolean syncDataVersion(Path dataFile) {
         String fp = fingerprint(dataFile);
         if (fp.equals(dataHash)) return false;
         dataHash = fp;
-        // ⚠ 这里不能整批删缓存。
-        //    每块牌的缓存 key 里已经带了完整的内容签名：
-        //    theme / 当前路名 / 交叉路名 / 朝向 / 路口距离 / 三个方向的路名距离 /
-        //    是否手动编辑 / 手动文字的哈希。
-        //    路网改动之后，没被影响到的牌算出来的 key 一模一样，重新渲染时直接命中旧 PNG；
-        //    只有内容真的变了的牌才会算出新 key、生成新图。
-        //    唯一必须清掉的是内存里解码好的 BufferedImage —— panel 是现算的，
-        //    旧图的 CPU 副本没有意义（视频内存里那张在重启后本来也要重传）。
+        // 这里不能整批删缓存。
+        // 每块牌的缓存 key 里已经带了完整的内容签名：
+        // theme / 当前路名 / 交叉路名 / 朝向 / 路口距离 / 三个方向的路名距离 /
+        // 是否手动编辑 / 手动文字的哈希。
+        // 路网改动之后，没被影响到的牌算出来的 key 一模一样，重新渲染时直接命中旧 PNG；
+        // 只有内容真的变了的牌才会算出新 key、生成新图。
+        // 唯一必须清掉的是内存里解码好的 BufferedImage —— panel 是现算的，
+        // 旧图的 CPU 副本没有意义（视频内存里那张在重启后本来也要重传）。
         IMG.clear();
         LAST_KEY = null;
         Path d = dir();
@@ -169,8 +169,8 @@ public final class SignCache {
     }
 
     /**
-     * 后台落盘用的单线程。路牌贴图写盘是纯 IO，不该占主线程；
-     * 单线程 + 队列也保证不会同时写爆磁盘。
+      * 后台落盘用的单线程。路牌贴图写盘是纯 IO，不该占主线程；
+      * 单线程 + 队列也保证不会同时写爆磁盘。
      */
     private static final java.util.concurrent.ExecutorService WRITER =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -180,11 +180,11 @@ public final class SignCache {
             });
 
     /**
-     * 快速写 PNG：<b>压缩级别调到最低</b>。
-     * <p>
-     * {@code ImageIO.write} 默认用最高压缩，2268×1513 一张要几百毫秒到两秒；
-     * 路牌贴图是「画一次、之后一直从磁盘读」，文件大一点完全无所谓，
-     * 换成最快压缩能把首次生成的时间砍掉一大半。
+      * 快速写 PNG：压缩级别调到最低。
+      * <p>
+      * ImageIO.write 默认用最高压缩，2268×1513 一张要几百毫秒到两秒；
+      * 路牌贴图是「画一次、之后一直从磁盘读」，文件大一点完全无所谓，
+      * 换成最快压缩能把首次生成的时间砍掉一大半。
      */
     private static void writeFastPng(BufferedImage img, Path target) throws IOException {
         try (var out = Files.newOutputStream(target)) {
@@ -227,11 +227,11 @@ public final class SignCache {
     }
 
     /**
-     * 同一块牌只保留最新一张图。
-     * <p>
-     * 文件名是「位置前缀 + 内容哈希」，所以内容一变就会生成新文件；
-     * 不清理的话，反复调路网会把同一块牌的每个历史版本都留下来
-     * （实测一块牌堆过 7 个）。
+      * 同一块牌只保留最新一张图。
+      * <p>
+      * 文件名是「位置前缀 + 内容哈希」，所以内容一变就会生成新文件；
+      * 不清理的话，反复调路网会把同一块牌的每个历史版本都留下来
+      * （实测一块牌堆过 7 个）。
      */
     private static void deleteOtherVersions(String prefix, Path keep) {
         Path d = dir();
@@ -250,22 +250,22 @@ public final class SignCache {
     }
 
     /**
-     * 取贴图：内存命中直接返回；否则读缓存 PNG，没有才调用 painter 画一次并存盘。
-     * <p>
-     * {@code owner} 是这块牌的位置，用来保证「同一块牌只留最新一版」；
-     * 传 null 表示不参与去重（全局图除外）。
+      * 取贴图：内存命中直接返回；否则读缓存 PNG，没有才调用 painter 画一次并存盘。
+      * <p>
+      * owner 是这块牌的位置，用来保证「同一块牌只留最新一版」；
+      * 传 null 表示不参与去重（全局图除外）。
      */
     public static BufferedImage getOrCreate(net.minecraft.core.BlockPos owner, String key,
                                             Supplier<BufferedImage> painter) {
         BufferedImage hit = IMG.get(key);
         if (hit != null) return hit;
 
-        // ⚠⚠ <b>文件名只用「内容哈希」，绝不能再带位置前缀。</b>
-        //   以前是 `位置前缀 + 内容哈希`，于是「内容和上一块完全一样、只是位置差几格」
-        //   也会被当成新图：重新绘制 2268×1513 → ImageIO.write 落盘 → 再扫目录删旧版本。
-        //   这就是「每放一块牌都卡一下」的真正来源（跟沥青探测无关，
-        //   在没有沥青逻辑之前它就一直存在）。
-        //   内容相同 ⇒ key 相同 ⇒ 同一个文件名 ⇒ 直接命中已有 PNG，零绘制零写盘。
+        // 文件名只用「内容哈希」，绝不能再带位置前缀。
+        // 以前是 `位置前缀 + 内容哈希`，于是「内容和上一块完全一样、只是位置差几格」
+        // 也会被当成新图：重新绘制 2268×1513 → ImageIO.write 落盘 → 再扫目录删旧版本。
+        // 这就是「每放一块牌都卡一下」的真正来源（跟沥青探测无关，
+        // 在没有沥青逻辑之前它就一直存在）。
+        // 内容相同 ⇒ key 相同 ⇒ 同一个文件名 ⇒ 直接命中已有 PNG，零绘制零写盘。
         Path p = memo.get(key);
         if (p == null) {
             p = dir().resolve(shortHash(key) + ".png");
@@ -282,10 +282,10 @@ public final class SignCache {
         if (img == null) {
             img = painter.get();
             if (img == null) return null;
-            // ⚠ 落盘<b>不占主线程</b>：2268×1513 的 PNG 用默认（最高）压缩写一次要几百毫秒
-            //   到两秒，全压在主线程上就是「第一次放牌卡死」的主因。
-            //   这里改成：画完立刻返回图片给渲染器，写盘丢到后台单线程，
-            //   并且先写 .tmp 再原子改名 —— 否则后台还在写、这边就可能读到半截文件。
+            // 落盘不占主线程：2268×1513 的 PNG 用默认（最高）压缩写一次要几百毫秒
+            // 到两秒，全压在主线程上就是「第一次放牌卡死」的主因。
+            // 这里改成：画完立刻返回图片给渲染器，写盘丢到后台单线程，
+            // 并且先写 .tmp 再原子改名 —— 否则后台还在写、这边就可能读到半截文件。
             final BufferedImage toWrite = img;
             final Path target = p;
             WRITER.execute(() -> {

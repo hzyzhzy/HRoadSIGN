@@ -18,8 +18,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 发光道钉：可以放在方块顶面、侧面或底面（6 向 FACING = 贴着的那一面的外法线方向）。
- * 尺寸 3/16 × 3/16 格、凸起 1/16 格。几何由 {@code DecorRenderer} 的 road_stud 分支绘制。
+  * 发光道钉：可以放在方块顶面、侧面或底面（6 向 FACING = 贴着的那一面的外法线方向）。
+  * 尺寸 3/16 × 3/16 格、凸起 1/16 格。几何由 DecorRenderer 的 road_stud 分支绘制。
  */
 public class RoadStudBlock extends Block implements EntityBlock {
 
@@ -51,8 +51,8 @@ public class RoadStudBlock extends Block implements EntityBlock {
             r = Math.floorMod(Math.round(yaw / 90f), 4);
         } else {
             // 侧面：只允许灯面朝前后（水平），不允许朝上/下：
-            //   朝北/朝南的墙：只有 rot=1(灯面朝东) / rot=3(灯面朝西) 是水平的
-            //   朝东/朝西的墙：只有 rot=0(灯面朝南) / rot=2(灯面朝北) 是水平的
+            // 朝北/朝南的墙：只有 rot=1(灯面朝东) / rot=3(灯面朝西) 是水平的
+            // 朝东/朝西的墙：只有 rot=0(灯面朝南) / rot=2(灯面朝北) 是水平的
             double bx = ctx.getClickedPos().getX() + 0.5, bz = ctx.getClickedPos().getZ() + 0.5;
             net.minecraft.world.entity.player.Player pl = ctx.getPlayer();
             double px = pl != null ? pl.getX() : bx, pz = pl != null ? pl.getZ() : bz;

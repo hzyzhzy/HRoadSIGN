@@ -44,7 +44,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             Map.entry("guardrail_bridge_2", "langan11"),
             Map.entry("divider_barrier_miku", "langan7"),
             Map.entry("road_stud", "road_stud_body"),
-            Map.entry("street_lamp", "ludeng1"),
+            Map.entry("street_lamp", "lamp_satin"),
             Map.entry("chevron_bent_left", "lupai1"),
             Map.entry("chevron_bent_right", "lupai1"),
             Map.entry("chevron_bent_right_rev", "lupai1"),
@@ -64,7 +64,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             "divider_barrier_miku", 1.1353f); // langan7：半长 1.33 → 1.51
 
     /** 初音式隔离栏的发光贴图（中间的青绿色部分会亮） */
-    static final ResourceLocation MIKU_E = new ResourceLocation(Lupai.MOD_ID, "textures/decor/langan7_e.png");
+    static final ResourceLocation MIKU_E = new ResourceLocation(Lupai.MOD_ID, "textures/decor/langan7_e_mask.png");
     /** 波形护栏的黄色小灯发光贴图（只有金色菱形灯像素亮） */
     static final ResourceLocation LAMP_E = new ResourceLocation(Lupai.MOD_ID, "textures/decor/langan_e.png");
     /** 发光道钉：琥珀反光透镜 + 自发光 */
@@ -93,9 +93,8 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             new ResourceLocation(Lupai.MOD_ID, "textures/decor/film_overlay.png");
 
     private static final Map<String, ObjModel> MODELS = new HashMap<>();
-    /** 细分副本缓存：仅 shadow pass 用（长杆影子防畸变拉弯） */
-    private static final Map<String, ObjModel> MODELS_SUB = new HashMap<>();
     private static final Map<String, ResourceLocation> TEX = new HashMap<>();
+    private static final Map<String, float[]> SHADOW_BOUNDS = new HashMap<>();
 
     private static boolean inShadowPass() {
         try {
@@ -107,20 +106,6 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
 
     private static RenderType cut(ResourceLocation tex) {
         return RenderType.entityCutoutNoCull(tex);
-    }
-
-    /** shadow pass 时取模型的细分副本（长边切成 ≤0.7 格小段）；主画面用原模型 */
-    static ObjModel shadowModel(String id, ObjModel base) {
-        if (!inShadowPass()) return base;
-        // 只有「长杆」类（16 格高的路灯、1.69 格高的轮廓桩）才细分；护栏/隔离栏/诱导标这些
-        // 常被摆上百个的实例不细分 —— shadow pass 是逐顶点提交，细分会让顶点数成倍放大、帧率爆降。
-        if (!"street_lamp".equals(id) && !"delineator_post".equals(id)) return base;
-        ObjModel s = MODELS_SUB.get(id);
-        if (s == null) {
-            s = base.subdivided(0.7f);
-            MODELS_SUB.put(id, s);
-        }
-        return s;
     }
 
     public DecorRenderer(BlockEntityRendererProvider.Context ctx) {
@@ -136,6 +121,17 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         if (base == null) return null;
         ObjModel sub = base.emissiveSubset("/assets/lupai/textures/decor/langan_e.png");
         EMISSIVE_MODELS.put(id, sub);
+        return sub;
+    }
+
+    static ObjModel emissiveSubsetModel(String id, String texPath) {
+        String key = id + "|" + texPath;
+        ObjModel cached = EMISSIVE_MODELS.get(key);
+        if (cached != null) return cached;
+        ObjModel base = model(id);
+        if (base == null) return null;
+        ObjModel sub = base.emissiveSubset(texPath);
+        EMISSIVE_MODELS.put(key, sub);
         return sub;
     }
 
@@ -172,6 +168,8 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
     @Override
     public void render(DecorBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
+        NearLodTracker.mark(NearLodTracker.Kind.DECOR, be.getBlockPos());
+        DecorLodIndex.remember(be);
         // VBO 优化：与红绿灯灯箱同一套（静态 VertexBuffer + 帧末 drawWithShader）。
         // 返回 true = 已登记到 VBO 队列，本帧不再逐顶点提交；失败/不可用时自动走下面原来的逐顶点路径。
         if (DecorVbo.trySubmit(be, light, pose)) return;
@@ -180,7 +178,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             // 发光道钉：按 FACING（贴着的面）摆正——上/下/东南西北 6 向
             ObjModel m0 = model("road_stud");
             if (m0 == null) return;
-            ObjModel m = shadowModel("road_stud", m0);
+            ObjModel m = m0;
             Direction face = st.getValue(com.hzy.lupai.block.RoadStudBlock.FACING);
             pose.pushPose();
             switch (face) {
@@ -194,7 +192,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             // 绕所贴面的法线（模型局部 Y 轴）旋转：按放置时的玩家朝向
             pose.mulPose(Axis.YP.rotationDegrees(st.getValue(com.hzy.lupai.block.RoadStudBlock.ROT) * 90f));
             m.render(pose, buf, 1.0f, light, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS : tex("road_stud"));
-            m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS_E : null);
+            if (!inShadowPass()) m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS_E : null);
             pose.popPose();
             return;
         }
@@ -202,7 +200,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         String id = db.getModelId();
         ObjModel m0 = model(id);
         if (m0 == null) return;
-        ObjModel m = shadowModel(id, m0);
+        ObjModel m = m0;
 
         Direction dir = st.getValue(DecorBlock.FACING);
         pose.pushPose();
@@ -223,7 +221,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         // 上百个实例时 shadow pass 的顶点提交是帧率主瓶颈；盒子沿用同一套朝向/缩放/角度变换，
         // 影子仍是护栏/隔离栏/诱导标的条状轮廓（略粗一点），主画面仍用完整模型。
         if (inShadowPass() && !"road_stud".equals(id)) {
-            drawShadowBox(pose.last(), buf.getBuffer(cut(tex(id))), m0.bounds(), light);
+            drawShadowBox(pose.last(), buf.getBuffer(cut(tex(id))), SHADOW_BOUNDS.computeIfAbsent(id, key -> m0.bounds()), light);
             pose.popPose();
             return;
         }
@@ -244,7 +242,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
                 || "highway_median".equals(id)) {
             // 波形护栏/高速隔离带：本体正常光照 + 只有金色小灯像素的自发光层
             m.render(pose, buf, 1.0f, light, mat -> tex(id));
-            m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> LAMP_E);
+            emissiveLampModel(id).renderEmissiveOverlay(pose, buf, 1.0f, mat -> LAMP_E);
         } else if (db.isChevron()) {
             // 诱导标：原本体（原牌面颜色）+ 正面叠一层透明反光膜（film 材质，带法线/PBR）
             m.renderTranslucentOverlay(pose, buf, 1.0f, light,

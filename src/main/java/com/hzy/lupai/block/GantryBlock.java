@@ -20,8 +20,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 龙门架：双主杆 + 桁架横梁，横梁上每个槽位可单独挂标志牌（渲染在 GantryRenderer）。
- * 手持扳手右击 → 编辑界面（臂长 / 每槽类型 / 尺寸 / 图片）。
+  * 龙门架：双主杆 + 桁架横梁，横梁上每个槽位可单独挂标志牌（渲染在 GantryRenderer）。
+  * 手持扳手右击 → 编辑界面（臂长 / 每槽类型 / 尺寸 / 图片）。
  */
 public class GantryBlock extends HorizontalDirectionalBlock implements EntityBlock {
 

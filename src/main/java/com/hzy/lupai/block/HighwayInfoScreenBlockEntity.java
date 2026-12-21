@@ -14,10 +14,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 高速公路信息屏方块实体。
- * <p>
- * 一根主杆 + 一条横杆（长度 {@link #armLength} 可调，同灯杆），横杆上方挂一块 LED 点阵信息屏，
- * 屏幕长度随横杆长度变化。每块屏各自保存：每页文字、当前页、翻页动画、颜色。
+  * 高速公路信息屏方块实体。
+  * <p>
+  * 一根主杆 + 一条横杆（长度 {@link #armLength} 可调，同灯杆），横杆上方挂一块 LED 点阵信息屏，
+  * 屏幕长度随横杆长度变化。每块屏各自保存：每页文字、当前页、翻页动画、颜色。
  */
 public class HighwayInfoScreenBlockEntity extends BlockEntity {
 
@@ -56,7 +56,7 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
         super(ModBlocks.HIGHWAY_INFO_SCREEN_BE.get(), pos, state);
     }
 
-    // ------------------------------------------------------------------ getters / setters
+    // getters / setters
 
     public int getArmLength() {
         armLength = Math.max(MIN_ARM, Math.min(MAX_ARM, armLength));
@@ -116,8 +116,8 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
     public static final int PAGE_TICKS = 100;
 
     /**
-     * 渲染包围盒：主杆 + 横杆 + 屏幕。默认的 1×1 方块盒会让整个屏幕在视野边缘被整块剔除，
-     * 必须撑开（和灯杆 BE 同口径）。
+      * 渲染包围盒：主杆 + 横杆 + 屏幕。默认的 1×1 方块盒会让整个屏幕在视野边缘被整块剔除，
+      * 必须撑开（和灯杆 BE 同口径）。
      */
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
@@ -128,7 +128,7 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
                 p.getX() + 1.0 + r, p.getY() + 12.0, p.getZ() + 1.0 + r);
     }
 
-    // ------------------------------------------------------------------ NBT / 同步
+    // NBT / 同步
 
     @Override
     protected void saveAdditional(CompoundTag tag) {

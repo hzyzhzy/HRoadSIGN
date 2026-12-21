@@ -1,0 +1,6 @@
+{
+  "parent": "lupai:block/road_node_marker",
+  "textures": {
+    "mark": "lupai:block/road_node_mark_18"
+  }
+}
