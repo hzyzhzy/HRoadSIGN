@@ -33,6 +33,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
   * 手持扳手右击 → 进横杆编辑界面（长度增减 + 世界内实时 3D 预览）。
  */
 public class TrafficLightBlock extends HorizontalDirectionalBlock implements EntityBlock {
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock()) && newState.getBlock() != state.getBlock()) {
+            com.hzy.lupai.client.SignLodIndex.forget(pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
 
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
@@ -141,7 +148,8 @@ public class TrafficLightBlock extends HorizontalDirectionalBlock implements Ent
         // 判定拦不住它；必须在最前面单独识别，返回 PASS 把这一下右键完整交回给物品自己处理。
         // 注意客户端与服务端都要让路：客户端只做预测回放，两边结果一致才不会闪一下又回滚。
         ItemStack held = player.getItemInHand(hand);
-        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem) {
+        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem
+                || held.getItem() instanceof com.hzy.lupai.item.RoadSignItem) {
             com.hzy.lupai.Lupai.LOG.info("[copier] 灯杆 use() 让路 → side={} pos={} player={}",
                     level.isClientSide ? "client" : "server", pos.toShortString(),
                     player.getName().getString());

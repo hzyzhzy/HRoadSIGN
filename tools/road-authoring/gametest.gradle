@@ -1,0 +1,17 @@
+beforeProject { p ->
+    if (p.parent != null) return
+    p.plugins.withId('net.minecraftforge.gradle') {
+        p.afterEvaluate {
+            p.configurations.implementation.dependencies.removeAll { it.group == 'local' }
+            def sandbox = p.file('build/road-game/world-' + System.currentTimeMillis())
+            sandbox.mkdirs()
+            p.minecraft.runs.gameTestServer.workingDirectory sandbox
+            p.sourceSets.main.java.srcDir p.file('tools/road-authoring/gametest')
+            p.sourceSets.main.resources.srcDir p.file('build/road-game/resources')
+            p.tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+                workingDir sandbox
+                doFirst { assert workingDir.canonicalFile == sandbox.canonicalFile }
+            }
+        }
+    }
+}

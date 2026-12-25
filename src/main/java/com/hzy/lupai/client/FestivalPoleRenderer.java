@@ -58,6 +58,17 @@ public class FestivalPoleRenderer implements BlockEntityRenderer<FestivalPoleBlo
         NearLodTracker.mark(NearLodTracker.Kind.FESTIVAL, be.getBlockPos());
         DecorLodIndex.rememberFestival(be);
         Direction d = be.getBlockState().getValue(FestivalPoleBlock.FACING);
+        renderPole(pose, buf, light, d, true);
+    }
+
+    /** 设置界面用静态预览；与近景使用同一模型、图集、满亮层与朝向公式。 */
+    public static void renderPreview(PoseStack pose, MultiBufferSource buf, int light, Direction d) {
+        ensure();
+        if (model == null) return;
+        renderPole(pose, buf, light, d, false);
+    }
+
+    private static void renderPole(PoseStack pose, MultiBufferSource buf, int light, Direction d, boolean world) {
         int f = switch (d) {
             case EAST -> 1;
             case SOUTH -> 2;
@@ -67,6 +78,14 @@ public class FestivalPoleRenderer implements BlockEntityRenderer<FestivalPoleBlo
         pose.pushPose();
         pose.translate(0.5, 0.0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180f - f * 90f));
+        if (!world || !StaticObjMesh.draw(model, pose, light, false, null, null,
+                target -> drawBody(new PoseStack(), target, light))) {
+            drawBody(pose, buf, light);
+        }
+        pose.popPose();
+    }
+
+    private static void drawBody(PoseStack pose, MultiBufferSource buf, int light) {
         model.renderWithEmissiveCutout(pose, buf, 1.0f, light,
                 mat -> switch (mat == null ? "" : mat) {
                     case "knot" -> ATLAS;
@@ -75,6 +94,5 @@ public class FestivalPoleRenderer implements BlockEntityRenderer<FestivalPoleBlo
                 },
                 // 路灯灯头（glow）与中国结塑料灯箱（knot）独立满亮，其余正常受光。
                 mat -> "knot".equals(mat) || (mat != null && mat.startsWith("glow")));
-        pose.popPose();
     }
 }

@@ -236,6 +236,28 @@ def direct_texture(name, emissive=False):
     return [Image.fromarray(a, 'RGBA').resize((S, S), Image.Resampling.LANCZOS) for _ in range(8)]
 
 
+
+
+
+
+def gray_tile(im):
+    """去色（保留 alpha），供 OctaLod 的 rgb tint 上色。"""
+    a = np.asarray(im).copy()
+    lum = (0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2])
+    # 顶点色 tint 是乘法，底色灰度偏暗会把 6 种背景色压成深色 —— gamma 提升后再乘
+    GAMMA = 0.35
+    lum = (255.0 * (np.clip(lum, 0, 255) / 255.0) ** GAMMA).astype(np.uint8)
+    a[..., 0] = lum; a[..., 1] = lum; a[..., 2] = lum
+    return Image.fromarray(a, 'RGBA')
+
+
+def trim_tile(im):
+    """把 tile 的 alpha 包围盒裁紧再放大到 S×S，供 OctaLod 的整格 UV 铺满几何面。"""
+    bb = im.getchannel('A').getbbox()
+    if bb is None:
+        return im
+    return im.crop(bb).resize((S, S), Image.Resampling.LANCZOS)
+
 def build_row(row):
     if row == 0:
         return direct_texture('sign/metal_pole.png')
@@ -262,9 +284,9 @@ def build_row(row):
     if row == 7:
         return baked_tiles(load_json_elems('sign/info_screen_user.json', {'screen_bezel'}, 'sign/traffic_dark.png'))
     if row == 8:
-        return baked_tiles(load_obj('traffic/light_body.obj', 'sign/traffic_dark.png', solid=True))
+        return [trim_tile(t) for t in baked_tiles(load_obj('traffic/light_body.obj', 'sign/traffic_dark.png', solid=True))]
     if row == 9:
-        return baked_tiles(load_obj('traffic/light_body_horizontal.obj', 'sign/traffic_dark.png', solid=True))
+        return [trim_tile(t) for t in baked_tiles(load_obj('traffic/light_body_horizontal.obj', 'sign/traffic_dark.png', solid=True))]
     if row == 10:
         return direct_texture('sign/light_lamp.png', emissive=True)
     if row == 11:
@@ -299,6 +321,7 @@ def bake():
     ma[..., 3] = np.where(lum > 24, 255, 0).astype(np.uint8)
     Image.fromarray(ma, 'RGBA').save(ASSETS / 'textures/decor/langan7_e_mask.png')
     big = [build_row(r) for r in range(8)]
+    big[2] = [gray_tile(t) for t in big[2]]
     pole = [build_row(r) for r in range(8, 24)]
     metal = direct_texture('sign/metal.png')
     dark = direct_texture('sign/traffic_dark.png')

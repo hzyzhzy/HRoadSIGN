@@ -141,6 +141,7 @@ public class CityLampBlock extends HorizontalDirectionalBlock implements EntityB
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock())) com.hzy.lupai.client.DecorLodIndex.forget(pos);
         if (!state.is(newState.getBlock()) && !level.isClientSide) removeLampLights(level, pos, state);
         super.onRemove(state, level, pos, newState, movedByPiston);
     }
@@ -162,7 +163,8 @@ public class CityLampBlock extends HorizontalDirectionalBlock implements EntityB
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext ctx) {
-        return defaultBlockState().setValue(FACING, ctx.getHorizontalDirection().getOpposite());
+        return defaultBlockState().setValue(FACING,
+                CityLampSpec.defaultFacing(lampId, ctx.getHorizontalDirection()));
     }
 
     @Override

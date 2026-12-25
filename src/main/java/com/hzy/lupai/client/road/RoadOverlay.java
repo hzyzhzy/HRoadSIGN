@@ -52,18 +52,35 @@ public final class RoadOverlay {
 
     @SubscribeEvent public static void render(RenderGuiEvent.Post e) {
         Minecraft mc = Minecraft.getInstance();
-        if (!ready || !RoadClient.held(mc) || mc.options.hideGui) return;
+        if (mc.options.hideGui) return;
+        if (!RoadClient.held(mc)) {
+            BlockPos p=RoadClient.target(mc);
+            if(mc.level!=null && mc.screen==null && p!=null && mc.level.getBlockState(p).getBlock() instanceof RoadNodeBlock) {
+                int angle=mc.level.getBlockState(p).getValue(RoadNodeBlock.DIRECTION)*15;
+                var gui=e.getGuiGraphics();
+                gui.drawCenteredString(mc.font,"节点 "+angle+"°  ·  右键 +15°  ·  空手潜行右键 −15°",gui.guiWidth()/2,gui.guiHeight()/2+16,GOLD);
+            }
+            return;
+        }
+        if(!ready) return;
         ready = false;
         RoadEditScreen editor = mc.screen instanceof RoadEditScreen r ? r : null;
         if (mc.screen != null && editor == null) return;
         GuiGraphics g = e.getGuiGraphics();
         if (cached != RoadClient.data) { paths.clear(); cached = RoadClient.data; }
         Pen pen = new Pen(g);
+        var marked = new java.util.HashSet<BlockPos>();
         for (Segment s : cached.segments()) {
             if (editor != null && editor.original().equals(s)) continue;
             if (Vec3.atCenterOf(s.a()).lerp(Vec3.atCenterOf(s.b()), .5).distanceTo(eye)
                     > 112 + Math.sqrt(s.a().distSqr(s.b())) * .75) continue;
             pen.road(paths.computeIfAbsent(s, RoadDraft::curve), s.template(), false);
+            for (var p : java.util.List.of(s.a(), s.b())) {
+                if (!marked.add(p) || p.distToCenterSqr(eye) > 96 * 96 || !mc.level.hasChunkAt(p)) continue;
+                boolean present = mc.level.getBlockState(p).getBlock() instanceof RoadNodeBlock;
+                pen.box(p, p, present ? GOLD : 0xFFFF534A);
+                pen.arrow(center(p), RoadCurve.direction(p.equals(s.a()) ? s.dirA() : s.dirB()));
+            }
         }
         if (editor != null) {
             Segment current = editor.preview();
@@ -71,7 +88,14 @@ public final class RoadOverlay {
             g.flush();
             return;
         }
-        BlockPos hit = RoadClient.target(mc);
+        var beam=RoadBeams.pick(mc);
+        for (var p:RoadBeams.columns()) pen.beam(p,mc.level.getMaxBuildHeight(),AQUA,false);
+        if(draft.start!=null) pen.beam(draft.start,mc.level.getMaxBuildHeight(),0xFF65FF91,true);
+        if(beam!=null) {
+            pen.beam(beam,mc.level.getMaxBuildHeight(),GOLD,true);
+            pen.box(beam,beam,GOLD);
+        }
+        BlockPos hit = beam!=null?beam:RoadClient.target(mc);
         var state = hit == null ? null : mc.level.getBlockState(hit);
         boolean node = state != null && state.getBlock() instanceof RoadNodeBlock;
         String hint;
@@ -84,8 +108,14 @@ public final class RoadOverlay {
             int x = hi.getX() - lo.getX() + 1, z = hi.getZ() - lo.getZ() + 1;
             boolean alongX = draft.forward.getAxis() == Direction.Axis.X;
             String size = (alongX ? z : x) + "×" + (hi.getY() - lo.getY() + 1) + "×" + (alongX ? x : z);
+            Vec3 arrowStart = new Vec3((lo.getX() + hi.getX() + 1) * .5, hi.getY() + 1.15, (lo.getZ() + hi.getZ() + 1) * .5);
+            Vec3 forward = new Vec3(draft.forward.getStepX(), 0, draft.forward.getStepZ());
+            pen.arrow(arrowStart, forward);
+            pen.arrow(arrowStart.add(0, 0, 0), new Vec3(draft.forward.getClockWise().getStepX(), 0, draft.forward.getClockWise().getStepZ()).scale(.45));
             String pick = mc.options.keyPickItem.getTranslatedKeyMessage().getString();
-            hint = "宽高长 " + size + "   " + pick + " 延展   " + (draft.last == null ? "右键定角" : "回车保存") + "   退格取消";
+            hint = "保存朝向 " + RoadClient.directionName(draft.forward)
+                    + "  右→" + RoadClient.directionName(draft.forward.getClockWise()) + "  宽高长 " + size
+                    + "  Ctrl+R 旋转  " + pick + " 延展  " + (draft.last == null ? "右键定角" : "回车保存") + "  退格取消";
         } else if (draft.start != null) {
             Vec3 a = center(draft.start);
             Vec3 b = node ? center(hit) : hit != null ? mc.hitResult.getLocation()
@@ -107,9 +137,11 @@ public final class RoadOverlay {
                     pen.road(paths.computeIfAbsent(s, RoadDraft::curve), s.template(), true);
                 }
             }
-            hint = "节点 " + dir * 15 + "°   右键连线   潜行右键编辑所朝路段";
-        } else hint = "左键框选模板   右键连接节点   Ctrl+Z 撤回铺设" + (RoadClient.selected.isEmpty() ? "" : "   当前：" + RoadClient.selected);
+            hint = "节点 " + hit.toShortString() + " · " + dir * 15 + "°   右键连线   潜行右键编辑所朝路段";
+        } else hint = "左键框选/点路面拆路   右键节点连线/点路面编辑   潜行右键设置   Ctrl+Z 撤回"
+                + (RoadClient.selected.isEmpty() ? "" : "   当前：" + RoadClient.selected);
         if (node) pen.arrow(center(hit), RoadCurve.direction(state.getValue(RoadNodeBlock.DIRECTION)));
+        if(beam!=null && draft.start!=null) hint="节点 "+beam.toShortString()+" · "+hint;
         g.flush();
         hint = mc.font.plainSubstrByWidth(hint, g.guiWidth() - 18);
         int x = (g.guiWidth() - mc.font.width(hint)) / 2;
@@ -135,6 +167,10 @@ public final class RoadOverlay {
             pose = g.pose().last().pose();
             hw = g.guiWidth() * .5f; hh = g.guiHeight() * .5f;
         }
+        void beam(BlockPos p,int top,int tint,boolean active) {
+            Vec3 base=Vec3.atBottomCenterOf(p).add(0,1,0);
+            line(base,new Vec3(base.x,top,base.z),tint,active?4f:2f,true);
+        }
         void arrow(Vec3 p, Vec3 d) {
             Vec3 tip = p.add(d.scale(1.5));
             Vec3 base = tip.subtract(d.scale(.36));
@@ -155,10 +191,10 @@ public final class RoadOverlay {
             double half = t == null ? 1.5 : t.width() * .5;
             int n = Math.max(8, Math.min(active ? 128 : 64, (int)Math.ceil(c.length() / (active ? 1.25 : 3))));
             int edge = active ? AQUA : 0xA27CB9C5;
-            Vec3 l = c.point(0, -half), r = c.point(0, half), m = c.point(0, 0);
+            Vec3 l = c.frame(0, -half, 0).position(), r = c.frame(0, half, 0).position(), m = c.point(0, 0);
             for (int i = 1; i <= n; i++) {
                 double f = (double)i / n;
-                Vec3 nl = c.point(f, -half), nr = c.point(f, half), nm = c.point(f, 0);
+                Vec3 nl = c.frame(f, -half, 0).position(), nr = c.frame(f, half, 0).position(), nm = c.point(f, 0);
                 line(l, nl, edge, active ? 1.45f : .9f);
                 line(r, nr, edge, active ? 1.45f : .9f);
                 if (active && (i & 1) == 1) line(m, nm, GOLD, 1.25f);
@@ -166,7 +202,8 @@ public final class RoadOverlay {
                 l = nl; r = nr; m = nm;
             }
         }
-        void line(Vec3 p, Vec3 q, int color, float width) {
+        void line(Vec3 p, Vec3 q, int color, float width) {line(p,q,color,width,false);}
+        void line(Vec3 p, Vec3 q, int color, float width, boolean beam) {
             clip.transform(a.set((float)(p.x - eye.x), (float)(p.y - eye.y), (float)(p.z - eye.z), 1));
             clip.transform(b.set((float)(q.x - eye.x), (float)(q.y - eye.y), (float)(q.z - eye.z), 1));
             // 齐次空间先裁近面与四条屏幕边；近距离绕过角点时不会翻到身后或爆出长线。
@@ -178,6 +215,14 @@ public final class RoadOverlay {
             float length = (float)Math.hypot(v - y, u - x);
             if (!(length > .05f)) return;
             float nx = (y - v) / length, ny = (u - x) / length;
+            if (beam) {
+                int rgb=color & 0xffffff;
+                stroke(x,y,u,v,nx,ny,width*4,0x22000000 | rgb);
+                stroke(x,y,u,v,nx,ny,width*2,0x55000000 | rgb);
+                stroke(x,y,u,v,nx,ny,width,color);
+                stroke(x,y,u,v,nx,ny,width*.36f,0xDEFFFFFF);
+                return;
+            }
             if (width > 1) stroke(x, y, u, v, nx, ny, width + 1.5f, 0xB009171C);
             stroke(x, y, u, v, nx, ny, width, color);
         }

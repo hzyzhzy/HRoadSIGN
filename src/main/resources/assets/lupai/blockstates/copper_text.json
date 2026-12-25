@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "facing=down,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=down,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=down,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=down,rot=3": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=up,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=up,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=up,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=up,rot=3": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=north,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=north,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=north,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=north,rot=3": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=south,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=south,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=south,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=south,rot=3": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=west,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=west,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=west,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=west,rot=3": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=east,rot=0": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=east,rot=1": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=east,rot=2": {
+      "model": "lupai:block/copper_text"
+    },
+    "facing=east,rot=3": {
+      "model": "lupai:block/copper_text"
+    }
+  }
+}

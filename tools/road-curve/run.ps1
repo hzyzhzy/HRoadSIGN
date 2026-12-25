@@ -27,7 +27,7 @@ try {
         (Join-Path $root 'src\main\java\com\hzy\lupai\road\RoadCurve.java') `
         (Join-Path $PSScriptRoot 'RoadCurveTest.java')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $java -Dfile.encoding=UTF-8 -Djava.awt.headless=true -Xmx512m -ea `
+    & $java '-Dfile.encoding=UTF-8' '-Djava.awt.headless=true' -Xmx512m -ea `
         com.hzy.lupai.road.RoadCurveTest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

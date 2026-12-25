@@ -54,16 +54,22 @@ public final class ArmNet {
         final String cn, en;
         /** 自定义方向图（海报库文件名），空 = 自动箭头/彩蛋 */
         final String dirImage;
+        final int slot;
 
         public SetRoadName(BlockPos pos, String cn, String en) {
             this(pos, cn, en, "");
         }
 
         public SetRoadName(BlockPos pos, String cn, String en, String dirImage) {
+            this(pos, cn, en, dirImage, -1);
+        }
+
+        public SetRoadName(BlockPos pos, String cn, String en, String dirImage, int slot) {
             this.pos = pos;
             this.cn = cn == null ? "" : cn;
             this.en = en == null ? "" : en;
             this.dirImage = dirImage == null ? "" : dirImage;
+            this.slot = slot;
         }
 
         static void encode(SetRoadName m, FriendlyByteBuf buf) {
@@ -71,6 +77,7 @@ public final class ArmNet {
             buf.writeUtf(m.cn, 128);
             buf.writeUtf(m.en, 128);
             buf.writeUtf(m.dirImage, 200);
+            buf.writeVarInt(m.slot);
         }
 
         SetRoadName(FriendlyByteBuf buf) {
@@ -78,6 +85,7 @@ public final class ArmNet {
             this.cn = buf.readUtf(128);
             this.en = buf.readUtf(128);
             this.dirImage = buf.readUtf(200);
+            this.slot = buf.readVarInt();
         }
 
         static void handle(SetRoadName m, Supplier<NetworkEvent.Context> ctx) {
@@ -90,6 +98,10 @@ public final class ArmNet {
                 tbe.setRoadCn(m.cn);
                 tbe.setRoadEn(m.en);
                 tbe.setDirImage(m.dirImage);
+                if (m.slot >= 0) {
+                    if (tbe.getArmLength() <= m.slot) tbe.setArmLength(m.slot + 1);
+                    tbe.setSlot(m.slot, TrafficLightBlockEntity.SLOT_ROADNAME);
+                }
                 // 有内容 = 玩家手动填的（复制工具会跟着搬）；两个都空 = 交回自动（到新位置重算）
                 tbe.setRoadManual(!(m.cn.isEmpty() && m.en.isEmpty()));
                 tbe.sync();

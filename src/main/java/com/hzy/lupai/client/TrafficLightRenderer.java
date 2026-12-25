@@ -224,6 +224,31 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // 所以竖杆/扣件/白框/灯面这些细节件在 shadow map 里画了也没有本体 ——
         // 实测 shadow pass 每秒要多跑一遍 slot 段（65~120 ms/秒 里的近一半），跳过是纯赚。
         if (inShadowPass()) {
+            ObjModel sub = poleModel;
+            if (sub != null && poleModelSub == null) poleModelSub = sub.subdivided(0.6f);
+            if (sub != null) sub = poleModelSub;
+            ObjModel bakedPole = sub;
+            float sx0s = JOINT_RIGHT_X;
+            float sx1s = -len + TrafficLightBlockEntity.ARM_ROOT_X;
+            if (StaticObjMesh.drawParts(new PoleShadowKey(bakedPole, len, light), pose, target -> {
+                PoseStack unit = new PoseStack();
+                if (bakedPole != null) bakedPole.render(unit, target, 1.0f, light, m -> AGED_TEX);
+                VertexConsumer shadow = target.getBuffer(cutout(AGED_TEX));
+                capYn(unit.last(), shadow, 8.90f, 0.22f, 1f, 8, light);
+                coneX(unit.last(), shadow, sx0s, sx1s, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_ROOT, TrafficLightBlockEntity.ARM_RADIUS_TIP, light);
+                capXn(unit.last(), shadow, sx0s, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_ROOT, 1f, 8, light);
+                capXn(unit.last(), shadow, sx1s, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_TIP, -1f, 8, light);
+            })) {
+                pose.popPose();
+                if (benchT0 != 0L) {
+                    com.hzy.lupai.debug.BenchStats.renderNs += System.nanoTime() - benchT0;
+                    com.hzy.lupai.debug.BenchStats.renderCalls++;
+                }
+                return;
+            }
             if (poleModel != null) {
                 if (poleModelSub == null) poleModelSub = poleModel.subdivided(0.6f);
                 poleModelSub.render(pose, buf, 1.0f, light, m -> AGED_TEX);
@@ -246,7 +271,6 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
             }
             return;
         }
-
         if (POOL_ENABLED) {
             // 静态件（主杆/横杆/竖杆/扣件/白框/灯罩内壁/灰盘/灯箱模型）
             // 只登记本杆，顶点在世界空间池里，帧末 AFTER_BLOCK_ENTITIES 统一 draw。
@@ -262,23 +286,26 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         } else {
             // 回退路径：完全逐顶点（含灯箱模型）。只在 pool 出问题时用，
             // 性能大约回到「灯箱 VBO 之前」的水平。
-            if (poleModel != null) {
-                // 不能用 renderCulled（按法线剔除）：这套 OBJ 绕序不统一，
-                // 主杆上可见的面也会被当成背面剔掉，杆子直接破洞。
-                poleModel.render(pose, buf, 1.0f, light, m -> AGED_TEX);
-            }
-            VertexConsumer vcPole = buf.getBuffer(cutout(AGED_TEX));
-            capYn(p, vcPole, 8.90f, 0.22f, 1f, 8, light);
-            VertexConsumer vc = buf.getBuffer(cutout(AGED_TEX));
             float x0 = JOINT_RIGHT_X;
             float x1 = -len + TrafficLightBlockEntity.ARM_ROOT_X;
-            coneX(p, vc, x0, x1, TrafficLightBlockEntity.ARM_Y,
-                    TrafficLightBlockEntity.ARM_RADIUS_ROOT,
-                    TrafficLightBlockEntity.ARM_RADIUS_TIP, light);
-            capXn(p, vc, x0, TrafficLightBlockEntity.ARM_Y,
-                    TrafficLightBlockEntity.ARM_RADIUS_ROOT, 1f, 8, light);
-            capXn(p, vc, x1, TrafficLightBlockEntity.ARM_Y,
-                    TrafficLightBlockEntity.ARM_RADIUS_TIP, -1f, 8, light);
+            if (!StaticObjMesh.drawParts(new PoleMainKey(poleModel, len, light), pose,
+                    target -> drawPoleStatic(new PoseStack(), target, x0, x1, light))) {
+                if (poleModel != null) {
+                    // 不能用 renderCulled（按法线剔除）：这套 OBJ 绕序不统一，
+                    // 主杆上可见的面也会被当成背面剔掉，杆子直接破洞。
+                    poleModel.render(pose, buf, 1.0f, light, m -> AGED_TEX);
+                }
+                VertexConsumer vcPole = buf.getBuffer(cutout(AGED_TEX));
+                capYn(p, vcPole, 8.90f, 0.22f, 1f, 8, light);
+                VertexConsumer vc = buf.getBuffer(cutout(AGED_TEX));
+                coneX(p, vc, x0, x1, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_ROOT,
+                        TrafficLightBlockEntity.ARM_RADIUS_TIP, light);
+                capXn(p, vc, x0, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_ROOT, 1f, 8, light);
+                capXn(p, vc, x1, TrafficLightBlockEntity.ARM_Y,
+                        TrafficLightBlockEntity.ARM_RADIUS_TIP, -1f, 8, light);
+            }
             java.util.function.Function<ResourceLocation, VertexConsumer> vcOf =
                     tex -> buf.getBuffer(cutout(tex));
             for (int i = 0; i < len; i++) {
@@ -1099,6 +1126,23 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
       * modelview（含 view 变换），如果拿去配 shadow pass 的正交投影，就会画到天上 ——
       * 也就是「天上出现灯箱虚影并跟着视角转」。所以 shadow pass 只清队列、不画。
      */
+    private record PoleShadowKey(ObjModel model, int len, int light) {}
+    private record PoleMainKey(ObjModel model, int len, int light) {}
+
+    private static void drawPoleStatic(PoseStack unit, MultiBufferSource target, float x0, float x1, int light) {
+        if (poleModel != null) poleModel.render(unit, target, 1.0f, light, m -> AGED_TEX);
+        VertexConsumer v = target.getBuffer(cutout(AGED_TEX));
+        PoseStack.Pose up = unit.last();
+        capYn(up, v, 8.90f, 0.22f, 1f, 8, light);
+        coneX(up, v, x0, x1, TrafficLightBlockEntity.ARM_Y,
+                TrafficLightBlockEntity.ARM_RADIUS_ROOT,
+                TrafficLightBlockEntity.ARM_RADIUS_TIP, light);
+        capXn(up, v, x0, TrafficLightBlockEntity.ARM_Y,
+                TrafficLightBlockEntity.ARM_RADIUS_ROOT, 1f, 8, light);
+        capXn(up, v, x1, TrafficLightBlockEntity.ARM_Y,
+                TrafficLightBlockEntity.ARM_RADIUS_TIP, -1f, 8, light);
+    }
+
     private static boolean inShadowPass() {
         // 判据：投影矩阵的水平缩放。
         // 主画面透视：m00 ≈ 0.5~2（由 FOV/aspect 决定）
@@ -1588,7 +1632,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
     /** 灯杆上的「标志牌」（圆/正三角/倒三角/八角）：同路牌挂法，竖杆 + 扣件 + 按图标形状生成的牌体 */
     private static void drawRoundSign(PoseStack pose, MultiBufferSource buf,
                                       TrafficLightBlockEntity be, int i, int len, int light) {
-        float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
+        float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i) + roundSignOffsetX(be, i, len);
         float centerY = TrafficLightBlockEntity.ARM_Y;
         float radius = armRadiusAt(i, len);
         // 先确定本槽图标（决定轮廓形状与高度）
@@ -1629,6 +1673,17 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         pose.translate(cx, 0f, 0f);
         RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zBack, halfW);
         pose.popPose();
+    }
+
+    /** 连续圆形标牌按整段中心向左右均匀错开，保持吊架在原槽位，避免直径 1.125 大于槽距 1 造成重叠。 */
+    private static float roundSignOffsetX(TrafficLightBlockEntity be, int i, int len) {
+        int start = i, end = i;
+        while (start > 0 && be.getSlot(start - 1) == TrafficLightBlockEntity.SLOT_ROUND) start--;
+        while (end + 1 < len && be.getSlot(end + 1) == TrafficLightBlockEntity.SLOT_ROUND) end++;
+        int n = end - start + 1;
+        if (n <= 1) return 0f;
+        float extra = RoadSignRenderer.PLATE_HALF_W * 2f - 1f + 0.08f;
+        return -((i - start) - (n - 1) * .5f) * extra;
     }
 
     private static void drawSignPlate(PoseStack pose, MultiBufferSource buf,

@@ -631,14 +631,18 @@ public final class PosterNet {
         final net.minecraft.core.BlockPos pos;
         final int sh0, sh1, ic0, ic1, co0, co1;
         final boolean on0, on1;
+        final float w0, w1, h0, h1;
+        final String p0, p1;
 
         public RoadSignSet(net.minecraft.core.BlockPos pos, int sh0, int sh1, int ic0, int ic1, int co0, int co1,
-                           boolean on0, boolean on1) {
+                           boolean on0, boolean on1, float w0, float w1, float h0, float h1, String p0, String p1) {
             this.pos = pos;
             this.sh0 = sh0; this.sh1 = sh1;
             this.ic0 = ic0; this.ic1 = ic1;
             this.co0 = co0; this.co1 = co1;
             this.on0 = on0; this.on1 = on1;
+            this.w0 = w0; this.w1 = w1; this.h0 = h0; this.h1 = h1;
+            this.p0 = p0 == null ? "" : p0; this.p1 = p1 == null ? "" : p1;
         }
 
         static void encode(RoadSignSet m, FriendlyByteBuf buf) {
@@ -647,6 +651,8 @@ public final class PosterNet {
             buf.writeInt(m.ic0); buf.writeInt(m.ic1);
             buf.writeByte(m.co0); buf.writeByte(m.co1);
             buf.writeByte(m.on0 ? 1 : 0); buf.writeByte(m.on1 ? 1 : 0);
+            buf.writeFloat(m.w0); buf.writeFloat(m.w1); buf.writeFloat(m.h0); buf.writeFloat(m.h1);
+            buf.writeUtf(m.p0, MAX_NAME); buf.writeUtf(m.p1, MAX_NAME);
         }
 
         RoadSignSet(FriendlyByteBuf buf) {
@@ -655,6 +661,8 @@ public final class PosterNet {
             this.ic0 = buf.readInt(); this.ic1 = buf.readInt();
             this.co0 = buf.readByte(); this.co1 = buf.readByte();
             this.on0 = buf.readByte() != 0; this.on1 = buf.readByte() != 0;
+            this.w0 = buf.readFloat(); this.w1 = buf.readFloat(); this.h0 = buf.readFloat(); this.h1 = buf.readFloat();
+            this.p0 = buf.readUtf(MAX_NAME); this.p1 = buf.readUtf(MAX_NAME);
         }
 
         static void handle(RoadSignSet m, Supplier<NetworkEvent.Context> ctx) {
@@ -663,7 +671,9 @@ public final class PosterNet {
             c.enqueueWork(() -> {
                 if (sp == null) return;
                 if (sp.level().getBlockEntity(m.pos) instanceof com.hzy.lupai.block.RoadSignBlockEntity be) {
-                    be.applyAll(m.sh0, m.sh1, m.ic0, m.ic1, m.co0, m.co1, m.on0, m.on1);
+                    be.applyAll(m.sh0, m.sh1, m.ic0, m.ic1, m.co0, m.co1, m.on0, m.on1,
+                            m.w0, m.w1, m.h0, m.h1, m.p0, m.p1);
+                    com.hzy.lupai.data.LastRoadSign.record(sp.serverLevel(), sp.getUUID(), be);
                 }
             });
             c.setPacketHandled(true);

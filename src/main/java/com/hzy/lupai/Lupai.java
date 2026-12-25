@@ -163,6 +163,8 @@ public class Lupai {
         com.hzy.lupai.net.GantryNet.register();
         // 车流相位上报（C2S）：客户端每秒报一次，服务端存起来给灯和列车共用
         com.hzy.lupai.net.PhaseReportNet.register();
+        com.hzy.lupai.net.LampPlacerNet.register();
+        com.hzy.lupai.net.CopperTextNet.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
                 com.hzy.lupai.command.PosterCommand::register);
         // 性能基准场景（只有 -Dlupai.bench=true 时才会启动，见 BenchHarness）

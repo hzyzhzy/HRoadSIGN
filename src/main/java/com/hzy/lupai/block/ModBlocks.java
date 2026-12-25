@@ -106,7 +106,15 @@ public final class ModBlocks {
                     .strength(1.5f)
                     .noOcclusion()));
     public static final RegistryObject<Item> ROAD_SIGN_ITEM = ITEMS.register("road_sign",
-            () -> new BlockItem(ROAD_SIGN.get(), new Item.Properties()));
+            () -> new com.hzy.lupai.item.RoadSignItem(ROAD_SIGN.get(), new Item.Properties()));
+
+    /** 铜字方块：双面铜质文字，动态 PBR/法线贴图与逐方块远景低清图。 */
+    public static final RegistryObject<Block> COPPER_TEXT = BLOCKS.register("copper_text",
+            () -> new CopperTextBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_ORANGE).strength(1.5f).noOcclusion().dynamicShape()
+                    .lightLevel(state -> 0)));
+    public static final RegistryObject<Item> COPPER_TEXT_ITEM = ITEMS.register("copper_text",
+            () -> new BlockItem(COPPER_TEXT.get(), new Item.Properties()));
 
     /** 路牌扳手：右击路牌切换主题，潜行右击重置并清缓存 */
     public static final RegistryObject<Item> SIGN_WRENCH = ITEMS.register("sign_wrench",
@@ -120,8 +128,7 @@ public final class ModBlocks {
             () -> new com.hzy.lupai.road.RoadToolItem(new Item.Properties().stacksTo(1)));
 
     /**
-      * 道路测绘节点：低矮深色基座 + 琥珀方向标，24 个 15° 档位由 blockstate 原生选模型。
-      * 无方块实体、无 tick；无碰撞，整格轮廓用于稳定点选。
+      * 整格桥梁支座；24 个方向共用支座模型，只切换顶面标记。
      */
     public static final RegistryObject<Block> ROAD_NODE = BLOCKS.register("road_node",
             () -> new com.hzy.lupai.road.RoadNodeBlock(BlockBehaviour.Properties.of()
@@ -136,7 +143,7 @@ public final class ModBlocks {
     /** 裁剪路面承重方块：无方块实体、无 tick，形状由 RoadSurfaces 按路段实时查询。 */
     public static final RegistryObject<Block> ROAD_SURFACE = BLOCKS.register("road_surface",
             () -> new com.hzy.lupai.road.RoadSurfaceBlock(BlockBehaviour.Properties.of()
-                    .strength(-1.0f, 3600000.0f)
+                    .strength(0.5f)
                     .noCollission()
                     .noOcclusion()
                     .dynamicShape()
@@ -176,6 +183,9 @@ public final class ModBlocks {
      */
     public static final RegistryObject<Item> TRAFFIC_LIGHT_COPIER = ITEMS.register("traffic_light_copier",
             () -> new com.hzy.lupai.item.TrafficLightCopierItem(new Item.Properties().stacksTo(1)));
+    /** 路灯批量摆放工具：右键目标位置打开设置界面，按配置成排施工。 */
+    public static final RegistryObject<Item> LAMP_PLACER = ITEMS.register("lamp_placer",
+            () -> new com.hzy.lupai.item.LampPlacerItem(new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<BlockEntityType<WarningSignBlockEntity>> WARNING_SIGN_BE =
             BLOCK_ENTITIES.register("warning_sign",
@@ -185,6 +195,10 @@ public final class ModBlocks {
             BLOCK_ENTITIES.register("road_sign",
                     () -> BlockEntityType.Builder.of(RoadSignBlockEntity::new,
                             ROAD_SIGN.get()).build(null));
+    public static final RegistryObject<BlockEntityType<CopperTextBlockEntity>> COPPER_TEXT_BE =
+            BLOCK_ENTITIES.register("copper_text",
+                    () -> BlockEntityType.Builder.of(CopperTextBlockEntity::new,
+                            COPPER_TEXT.get()).build(null));
 
     public static final RegistryObject<BlockEntityType<TrafficLightBlockEntity>> TRAFFIC_LIGHT_BE =
             BLOCK_ENTITIES.register("traffic_light",
@@ -310,6 +324,7 @@ public final class ModBlocks {
                         for (RegistryObject<Item> it : DECOR_ITEMS) output.accept(it.get());
                         output.accept(FESTIVAL_POLE_ITEM.get());
                         for (RegistryObject<Item> it : CITY_LAMP_ITEMS) output.accept(it.get());
+                        output.accept(LAMP_PLACER.get());
                     })
                     .build());
 
@@ -337,7 +352,8 @@ public final class ModBlocks {
                         output.accept(HIGHWAY_INFO_SCREEN_ITEM.get());
                         output.accept(TRAFFIC_LIGHT_COPIER.get());
                         output.accept(WARNING_SIGN_ITEM.get());
-                    output.accept(ROAD_SIGN_ITEM.get());
+                        output.accept(ROAD_SIGN_ITEM.get());
+                        output.accept(COPPER_TEXT_ITEM.get());
                         output.accept(GANTRY_ITEM.get());
                         output.accept(ROAD_TOOL.get());
                         output.accept(ROAD_NODE_ITEM.get());

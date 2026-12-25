@@ -31,6 +31,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
   * 手持扳手右击 → 打开编辑界面（横杆长度 / 每页文字 / 增删页 / 翻页动画 / 颜色）。
  */
 public class HighwayInfoScreenBlock extends HorizontalDirectionalBlock implements EntityBlock {
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock()) && newState.getBlock() != state.getBlock()) {
+            com.hzy.lupai.client.SignLodIndex.forget(pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
 
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
@@ -128,6 +135,8 @@ public class HighwayInfoScreenBlock extends HorizontalDirectionalBlock implement
         ItemStack held = player.getItemInHand(hand);
         BlockEntity be = level.getBlockEntity(pos);
         if (!(be instanceof HighwayInfoScreenBlockEntity sbe)) return InteractionResult.PASS;
+        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem
+                || held.getItem() instanceof com.hzy.lupai.item.RoadSignItem) return InteractionResult.PASS;
 
         boolean holdsTool = held.getItem() instanceof ISignTool || SignBlock.isMtrTool(held);
 

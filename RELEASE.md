@@ -9,31 +9,45 @@
 
 | 项 | 值 |
 |---|---|
-| **版本** | `0.1.4`（`gradle.properties` 的 `mod_version`） |
-| **产物名** | `HRoadSIGN-0.1.4-1.20.1forge.jar` |
-| **构建时间** | 2026-12-21 06:50:26 |
-| **体积 / md5** | 13,361,680 B / `98c6711a3235a93416a1a51ed57e4b34` |
-| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.4-1.20.1forge.jar` |
-| **BUILD_VER** | 69（牌面缓存版本；0.1.2 从 68 bump 到 69，0.1.3 / 0.1.4 未动） |
-| **发布包** | `C:\Users\hzy\mcstudio\release\` 已刷新为 **0.1.4 六格**（2026-12-21 t21；`SHA256SUMS.txt` 6/6 自校验通过，六格 `\|v69`） |
+| **版本** | `0.1.5`（`gradle.properties` 的 `mod_version`） |
+| **产物名** | `HRoadSIGN-0.1.5-1.20.1forge.jar` |
+| **构建时间** | 2026-12-25 21:55:43（t28 之前重编的最新版；16:26 的旧构建 15,564,844 B 已作废） |
+| **体积 / md5** | 15,567,236 B / `655beba1723731dd70bee9f57dee6350` |
+| **产物路径** | `HZY Road Signs/build/libs/HRoadSIGN-0.1.5-1.20.1forge.jar` |
+| **BUILD_VER** | 69（牌面缓存版本；0.1.2 从 68 bump 到 69，0.1.3–0.1.5 未动） |
+| **发布包** | `C:\Users\hzy\mcstudio\release\` 已刷新为 **0.1.5 六格**（2026-12-25 t29；`SHA256SUMS.txt` 6/6 自校验通过，六格 `\|v69`） |
 | 平台 | Forge 47.4.15 / MC 1.20.1 / JDK 21 编译（release 17） |
 
-> ⚠ **`mods/` 里只允许有一个 `modId=lupai` 的 jar**。`build/libs` 里可能同时留着旧版构建产物（如 0.1.3 / 0.1.2）—— 拷进 mods 前认准 0.1.4 的名字与 md5（见上表 / `release/RELEASE.md` §2）。
+> ⚠ **`mods/` 里只允许有一个 `modId=lupai` 的 jar**。`build/libs` 里可能同时留着旧版构建产物（如 0.1.4 / 0.1.3）—— 拷进 mods 前认准 0.1.5 的名字与 md5（见上表 / `release/RELEASE.md` §2）。
 
 ### 同族产物（共享源 `hrsign-common`）
 
 | 目标 | 产物 | 备注 |
 |---|---|---|
-| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.4-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物（取代 1.21.1-Forge）**：13,343,660 B，mtime 2026-12-21 08:43:40，MD5 `9b3df462136a42f006cf4b6934b733bf`；NeoForge 21.1.268 / ModDevGradle 2.0.151；**无任何 mixin 配置**；从未实机；t22 重出（含 WeatherDisplay / WeatherPainter） |
+| **1.21.1 NeoForge** | `hrsign-1211-neoforge/build/libs/HRoadSIGN-0.1.5-mc1.21.1-neoforge.jar` | **当前 1.21.1 发布产物（取代 1.21.1-Forge）**：15,505,767 B，mtime 2026-12-25 22:58:21，MD5 `165b8e699f01eaba8cbe9b8ea87f7bd4`；NeoForge 21.1.268 / ModDevGradle 2.0.151；**无任何 mixin 配置**；从未实机；t29 重编（含 21:34 的 core RoadSignBlock） |
 | ~~1.21.1 Forge~~ | `hrsign-1211-forge/build/libs/*.jar`（0.1.1 止） | **已弃用，由 NeoForge 取代**（保留工程做参考，不再作为发布产物；`release/1.21.1-forge/` 目录已移除） |
-| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.4+mc1.21.1-fabric.jar` | 13,353,833 B @ 2026-12-21 08:43:18，MD5 `a24a161c5b922f2e31b705254dd6c804`；仅静态核验；车流 mixin 仍在；t22 重出（含 WeatherDisplay / WeatherPainter） |
-| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.4+mc1.20.1-fabric.jar` | 13,349,828 B @ 2026-12-21 08:11:28，MD5 `fad28e7fe0df0df542503252ab621f91`；仅静态核验 |
-| 1.19.2 Forge | `hrsign-1192-forge/build/libs/HRoadSIGN-0.1.4+mc1.19.2-forge.jar` | 13,343,478 B @ 2026-12-21 08:07:51，MD5 `cdecb3637f7171c6d15213a2d76bc2c0`；仅静态核验；无 `decor` 创造标签页 |
-| 1.19.2 Fabric | `hrsign-1192-fabric/build/libs/HRoadSIGN-0.1.4+mc1.19.2-fabric.jar` | 13,549,649 B @ 2026-12-21 08:10:56，MD5 `1f3dca25aedaf514e11169ea7761b93a`；仅静态核验；无创造标签页、无 `decor` 标签页 |
+| 1.21.1 Fabric | `hrsign-1211-fabric/build/libs/HRoadSIGN-0.1.5+mc1.21.1-fabric.jar` | 15,521,178 B @ 2026-12-25 22:57:34，MD5 `7860a5c59236400069bd0da7d708502e`；仅静态核验；车流 mixin 仍在；t29 重编 |
+| 1.20.1 Fabric | `hrsign-1201-fabric/build/libs/HRoadSIGN-0.1.5+mc1.20.1-fabric.jar` | 15,518,798 B @ 2026-12-25 22:56:37，MD5 `2036e3825324052c0f1750fd9127cc57`；仅静态核验；t29 重编 |
+| 1.19.2 Forge | `hrsign-1192-forge/build/libs/HRoadSIGN-0.1.5+mc1.19.2-forge.jar` | 15,518,885 B @ 2026-12-25 22:18:43，MD5 `759e5496874b55f93569b7656c926c04`；仅静态 + dev 到主菜单（加载成功 ERROR=0 FATAL=0，未进世界）；t27 新；无 `decor` 创造标签页 |
+| 1.19.2 Fabric | `hrsign-1192-fabric/build/libs/HRoadSIGN-0.1.5+mc1.19.2-fabric.jar` | 15,722,634 B @ 2026-12-25 22:07:10，MD5 `2d630fbe418b0dcb9689a55f600960d2`；仅静态核验；无创造标签页、无 `decor` 标签页 |
 
 ---
 
 ## 2. 变更记录
+
+### 0.1.5 — 2026-12-25 21:26–22:58（BUILD_VER 69：CopperText 铜字 / LampPlacer 路灯批量摆放 / RoadSign 系列更新 / 道路工具改进 / 1.19.2-Forge 平台层补齐（t27）/ **发布包已刷新**）
+
+- **发布包刷新（t29）**：`C:\Users\hzy\mcstudio\release\` 已换成 **0.1.5 六格**（旧 0.1.4 已清）；`SHA256SUMS.txt` 重算并自校验 6/6；`rebuild-and-pack.ps1 -SkipBuild -VerifyOnly` **五层判据全过**、六格 `|v69`。脚本 `$projects` / `check-buildver.ps1` 示例已改 0.1.5。
+- **⚠ t29 重编三格**：`-VerifyOnly` 首次发现共享源 `core/.../RoadSignBlock.java` 在 21:34:41 的最后改动晚于 1.20.1-Fabric（21:32:57 编）、1.21.1-Fabric（21:26:01）、1.21.1-NeoForge（21:26:34）的 jar → mtime 判据 STALE。t29 在 22:56–22:58 对这三格 `gradlew build --offline` 重编（均 BUILD SUCCESSFUL 33s/33s/17s），字节码确有变化（1201-Fabric 15,519,014→15,518,798 B；1211-Fabric 15,521,393→15,521,178 B；1211-NeoForge 15,505,995→15,505,767 B）。**发布指纹以本表为准**；t28 报告里这三格旧指纹（`5837a88b…` / `3e58c755…` / `cd8b8735…`）仅代表当时产物。1.19.2 双端与 1.20.1-Forge 指纹未变。
+- **六格产物**（version 均 0.1.5；19/19 新类、blockstates 44、heishan/** = 0）：1.19.2-Forge 15,518,885 B @22:18:43 `759e5496…`；1.19.2-Fabric 15,722,634 B @22:07:10 `2d630fbe…`；1.20.1-Forge **15,567,236 B @21:55:43 `655beba1…`**（最新版；t28 任务书里的 15,564,844 @16:26 已作废）；1.20.1-Fabric 15,518,798 B @22:56:37 `2036e382…`；1.21.1-Fabric 15,521,178 B @22:57:34 `7860a5c5…`；1.21.1-NeoForge 15,505,767 B @22:58:21 `165b8e69…`。
+- **0.1.5 内容**：CopperText 铜字方块（CopperTextBlock/BE/Config/CopperTextRenderer/CopperTextEditScreen/CopperTextTextures/CopperTextNet；物品 `lupai:copper_text`）；LampPlacer 路灯批量摆放（LampPlacerItem/LampPlacerScreen/LampPreviewRenderer/LampPreviewCamera/LampPlacerNet；物品 `lupai:lamp_placer`）；RoadSign 系列更新（RoadSignItem/RoadSignCopyHelper/RoadSignLayout/LastRoadSign）；道路工具 0.1.5（road/* RoadAttachments/RoadBeam/RoadCellEvents/RoadCommands/RoadDeckCover/RoadGeometry/RoadPreservation/RoadRail/RoadReplaceMode/RoadTemplateView/RoadWire + client/road HowToGoWriter/RoadAttachmentView/RoadBeams/RoadLod/RoadModelCapture/RoadSettingsScreen/RoadTemplateBrowserScreen/RoadTemplateLibrary）；ClientWarmup/StaticObjMesh/预览相机等；资源 assets/lupai 740→1026、blockstates 43→44（+copper_text）、data 1→8（7 个 lamp_* loot table + road_sign.json）。
+- **同步**：t25（1201 链三格：core 0.1.5 到位 + 1201 桶 + 三格构建；1201-fabric 21:32:57）；t26（1211 两格：1211 桶 80→110 java、资源 729→1041、两格 21:26 构建）；**t27**（1192-Forge 平台层补齐：`ModBlocks` 新注册、4 BER、`RoadNet`/`LampPlacerNet`/`CopperTextNet`、`RoadCommands`、`ClientSetup` HUD/渲染钩子 → 1192-Forge 22:18:43 重出）。
+- **实机（t28，`docs/0.1.5-test-report.md`）**：**1.20.1-Forge dev 进世界 PASS**（进世界 fps 63–75、give 5 件、`copper_text` setblock ×3 截图确认「铜字」铜色立体字、0 崩溃；⚠ LampPlacer 编辑器未验证：选中 lamp_placer 后右键两次 screen 仍空）；**1.19.2-Forge 部分**：dev 启动到主菜单、`[lupai] HZY Road Signs loaded (Forge / mc1.19.2)`、ERROR=0 FATAL=0，**未进世界**（探针 1.20.1 版不兼容；清掉探针后 gradle runClient）；其余 4 格仅静态核验。
+- **已知降级（详见 release/RELEASE.md §1.3）**：0.1.4 降级沿用（Fabric 1.20.1/1.19.2 road_tool 鼠标键盘交互未接 / DecorBakedModelGuard 未启用 / onItemUseFirst·onLeftClickEntity 不生效；1.21.1 Fabric/NeoForge RoadClient 输入未接 / RoadOverlay·RoadSurfaceRenderer 未接不显示 / OctaLod·DecorLod 视锥剔除关闭；RoadPreservation blockPlaced·blockBroken（Fabric）未接；DecorBakedModelGuard·RoadJadePlugin 未转；1192 双端无 decor 标签页）；**0.1.5 新增（1.21.1 两格）**：RoadRail MTR 轨道读取 stub（railpreview/alignpreview 不可用）；CopperTextTextures 动态资源包注入未接（铜字动态贴图可能降级）；RoadPreservation chunkLoad/Unload/blockChanged 与 RoadBeams ChunkEvent.Unload 未接平台事件（tick/start/stop 已接）。
+- **0.1.5 修复**：1.19.2-Forge 平台层 0.1.4 停在 0.1.2 的缺陷由 t27 补齐（该格 0.1.5 可加载到主菜单；运行时未验证）。
+- **观察项**：`road_sign.json` blockstate 含 `facing=up/down` 但方块只有 4 向水平 → 1201-Forge 与 1192-Forge 日志各 2 条 `Exception loading blockstate definition … Unknown value: 'up'/'down'` WARN（六格共用 447 B，0.1.4 已有，不影响加载）；既有模型 ERROR（info_screen_user/gantry）；HANTE dev jar 会崩 dev 客户端（非 lupai，t28 已移到 run/mods/_disabled/，不属于发布物）。
+- **⚠「1.21.1 NeoForge 没法加载」未定位/未验证** —— 不声称已修；该格从未实机。
+- **未部署**到用户 HZYMTR（t28/t29 均未动用户实例）。
 
 ### 0.1.4 — 2026-12-21 06:50–08:43（BUILD_VER 69：道路标牌 road_sign / 道路测绘 road_tool·road_node·road_surface / 城市灯 7 款 + 中国结灯杆 festival_pole / OctaLod 八面体 impostor LOD / 牌面编辑器旋转手柄 / WeatherDisplay / t22 补 1.21.1 两格 / **发布包已刷新**）
 

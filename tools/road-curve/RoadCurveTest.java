@@ -16,6 +16,7 @@ public final class RoadCurveTest {
         testStraightAndGradeDirection();
         System.out.println("PASS 直线、正反切向、纵坡转号与输入夹限");
         testBank();
+        testFrames();
         System.out.println("PASS 超高：右转左外高、左转右外高、S 弯换外缘、端点平顺归零");
         testVerticalCurve();
         System.out.println("PASS 纵曲线：端点高程/坡度、半径倒数曲率、自动/饱和/夹限、相容坡度不越界");
@@ -24,6 +25,23 @@ public final class RoadCurveTest {
         testCombinatorialDirectionsAndRobustness();
         System.out.println("PASS 24×24 方向组合单调不回头、退化与极端输入无 NaN");
         System.out.printf("ALL PASS  %d assertions  %.1f ms%n", assertions, (System.nanoTime() - started) / 1.0e6);
+    }
+
+    private static void testFrames() {
+        for (int i = 0; i < 24; i++) {
+            Vec3 dir = RoadCurve.direction(i);
+            RoadCurve c = RoadCurve.between(Vec3.ZERO, dir.scale(24), i, i, 0, 0, 0, 0);
+            near(c.frame(1, 0, 0).forward().dot(dir), 1, 1e-10, "终点不能反向");
+        }
+        RoadCurve c = RoadCurve.between(Vec3.ZERO, new Vec3(-20, 3, 20), 0, 6, 12, 0, 7, 4);
+        for (int i = 0; i <= 100; i++) {
+            double t = i / 100.;
+            var f = c.frame(t, 0, 0);
+            near(f.right().cross(f.forward()).dot(f.up()), 1, 1e-10, "横断面正交");
+            near(f.right().dot(f.forward()), 0, 1e-10, "横轴与切线垂直");
+            near(c.frame(t, 2, 1).position().distanceTo(f.position().add(f.right().scale(2)).add(f.up())), 0, 1e-10, "构件偏移");
+        }
+        truth(c.frame(.5, 0, 0).right().y < -.05, "右转外侧抬高");
     }
 
     private static void testAngles() {

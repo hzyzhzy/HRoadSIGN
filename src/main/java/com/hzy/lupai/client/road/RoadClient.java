@@ -10,11 +10,13 @@ import com.hzy.lupai.road.RoadNodeBlock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
@@ -32,6 +34,8 @@ public final class RoadClient {
     private static final Snapshot EMPTY = new Snapshot(0, List.of(), List.of());
     static Snapshot data = EMPTY;
     static String selected = "";
+    static double toolBank, toolRadius, toolGradeA, toolGradeB;
+    static com.hzy.lupai.road.RoadReplaceMode toolReplace = com.hzy.lupai.road.RoadReplaceMode.ALL;
     private static ClientLevel level;
     private static boolean wasHeld, attacking, using;
     private static int waiting;
@@ -48,6 +52,9 @@ public final class RoadClient {
         return null;
     }
     private static void reset(ClientLevel next) {
+        RoadBeams.reset(next);
+        RoadAttachmentView.clear();
+        RoadSurfaceRenderer.clear();
         if (level != null) com.hzy.lupai.road.RoadSurfaces.clear(level);
         level = next;
         data = EMPTY;
@@ -58,6 +65,29 @@ public final class RoadClient {
     }
     static ClientLevel levelOf() { return level; }
     static Snapshot dataOf() { return data; }
+    static void saveToolSettings(String template, double bank, double radius, double gradeA, double gradeB) {
+        saveToolSettings(template, bank, radius, gradeA, gradeB, com.hzy.lupai.road.RoadReplaceMode.ALL);
+    }
+    static void saveToolSettings(String template, double bank, double radius, double gradeA, double gradeB,
+                                 com.hzy.lupai.road.RoadReplaceMode replace) {
+        selected = template == null ? "" : template;
+        toolBank = bank;
+        toolRadius = radius;
+        toolGradeA = gradeA;
+        toolGradeB = gradeB;
+        toolReplace = replace == null ? com.hzy.lupai.road.RoadReplaceMode.ALL : replace;
+    }
+    static void beginWaiting() {
+        waiting = 160;
+    }
+    static String directionName(Direction direction) {
+        return switch (direction) {
+            case NORTH -> "北 (-Z)";
+            case EAST -> "东 (+X)";
+            case SOUTH -> "南 (+Z)";
+            default -> "西 (-X)";
+        };
+    }
     @SubscribeEvent public static void disconnect(ClientPlayerNetworkEvent.LoggingOut e) { reset(null); }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
@@ -68,7 +98,11 @@ public final class RoadClient {
         }
         boolean active = held(mc);
         if (active && !wasHeld) RoadNet.request();
-        if (!active && wasHeld) draft.clear();
+        if(active && draft.start!=null && mc.level.hasChunkAt(draft.start)) {
+            var node=mc.level.getBlockState(draft.start);
+            if(node.getBlock() instanceof RoadNodeBlock) draft.dir=node.getValue(RoadNodeBlock.DIRECTION);
+            else {draft.clear();message("起点节点已移除，已取消连线");}
+        }
         wasHeld = active;
         if (!mc.options.keyAttack.isDown()) attacking = false;
         if (!mc.options.keyUse.isDown()) using = false;
@@ -82,13 +116,29 @@ public final class RoadClient {
         if (p != null) p.displayClientMessage(Component.literal(text), true);
     }
 
+    public static void invalidateSurface(ResourceLocation dimension) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && mc.level.dimension().location().equals(dimension)) RoadSurfaceRenderer.invalidate();
+    }
+
     public static void receive(ResourceLocation dimension, Snapshot snapshot, String action, String value) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !mc.level.dimension().location().equals(dimension)) return;
         if (mc.level != level) reset(mc.level);
-        if (snapshot.version() >= data.version()) {
+        if (data == EMPTY || snapshot.version() > data.version()) {
+            HowToGoWriter.accept(data, snapshot, action);
+            var previous = com.hzy.lupai.road.RoadSurfaces.originalPositions(mc.level);
             data = snapshot;
             com.hzy.lupai.road.RoadSurfaces.rebuild(mc.level, data);
+            RoadAttachmentView.rebuild();
+            java.util.Set<Long> sections = new java.util.HashSet<>();
+            for (BlockPos p : previous) sections.add(net.minecraft.core.SectionPos.asLong(p));
+            for (BlockPos p : com.hzy.lupai.road.RoadSurfaces.originalPositions(mc.level))
+                sections.add(net.minecraft.core.SectionPos.asLong(p));
+            for (long k : sections) {
+                var section = net.minecraft.core.SectionPos.of(k);
+                mc.level.setSectionDirtyWithNeighbors(section.x(), section.y(), section.z());
+            }
         }
         if (template(selected) == null && !data.templates().isEmpty())
             selected = data.templates().get(data.templates().size() - 1).name();
@@ -98,19 +148,55 @@ public final class RoadClient {
             case "capture" -> {
                 selected = value;
                 draft.clear();
-                message("已保存并选用：" + value);
+                Template saved = template(value);
+                RoadTemplateLibrary.rememberCaptured(saved);
+                message("已保存并选用：" + value + (saved == null ? "" : "  保存朝向：" + directionName(saved.forward())));
+            }
+            case "template" -> {
+                selected = value;
+                message("已载入并选用模板：" + value);
+                RoadTemplateBrowserScreen.acceptInstalled(value);
             }
             case "connect" -> { draft.clear(); message("已连接道路节点，潜行右击节点可编辑"); }
+            case "remove" -> { draft.clear(); message(value.isEmpty() ? "已拆除两节点之间的路段" : value); }
             case "edit" -> {
                 if (mc.screen instanceof RoadEditScreen editor) editor.saved();
                 message("已保存道路参数");
             }
             case "undo" -> message("已撤回最近一次道路铺设，并恢复原方块");
             case "error" -> {
-                if (mc.screen instanceof RoadEditScreen editor) editor.failed(value);
+                if (RoadTemplateBrowserScreen.hasPending()) {
+                    RoadTemplateBrowserScreen.rejectInstall(value);
+                } else if (mc.screen instanceof RoadEditScreen editor) editor.failed(value);
                 else message(value);
             }
         }
+    }
+
+    private record RoadHit(BlockPos pos, Vec3 loc, Segment segment) { }
+
+    private static RoadHit roadHit(Minecraft mc) {
+        BlockPos p = target(mc);
+        Vec3 eye = mc.player.getEyePosition();
+        double limit = mc.player.isCreative() ? 5.5 : 4.5;
+        if (p != null && mc.hitResult instanceof BlockHitResult bhr) {
+            limit = Math.min(limit, bhr.getLocation().distanceTo(eye) + 0.01);
+            if (mc.level.getBlockState(p).getBlock() instanceof RoadNodeBlock)
+                return new RoadHit(p, bhr.getLocation(), null);
+            Segment s = com.hzy.lupai.road.RoadSurfaces.clientSegment(p);
+            if (s == null) s = RoadDraft.segmentAt(data, RoadClient::template, bhr.getLocation(), p);
+            if (s != null) return new RoadHit(p, bhr.getLocation(), s);
+        }
+        Vec3 dir = mc.player.getLookAngle();
+        for (double t = 0.05; t <= limit; t += 0.05) {
+            Vec3 pt = eye.add(dir.scale(t));
+            BlockPos pp = BlockPos.containing(pt);
+            var st = mc.level.getBlockState(pp);
+            if (st.getBlock() instanceof RoadNodeBlock) return new RoadHit(pp, pt, null);
+            Segment s = RoadDraft.segmentAt(data, RoadClient::template, pt, pp);
+            if (s != null) return new RoadHit(pp, pt, s);
+        }
+        return p == null ? null : new RoadHit(p, ((BlockHitResult) mc.hitResult).getLocation(), null);
     }
 
     @SubscribeEvent public static void click(InputEvent.InteractionKeyMappingTriggered e) {
@@ -121,13 +207,45 @@ public final class RoadClient {
         if (e.getHand() != InteractionHand.MAIN_HAND || waiting > 0) return;
         if (e.isAttack()) { if (attacking) return; attacking = true; }
         if (e.isUseItem()) { if (using) return; using = true; }
-        BlockPos p = target(mc);
+        BlockPos beam=e.isUseItem()?RoadBeams.pick(mc):null;
+        RoadHit hit = beam==null ? roadHit(mc) : new RoadHit(beam,Vec3.atCenterOf(beam),null);
+        BlockPos p = hit == null ? null : hit.pos;
+        Vec3 hitLoc = hit == null ? null : hit.loc;
+        Segment hitSeg = hit == null ? null : hit.segment;
+        if (e.isUseItem() && mc.player.isShiftKeyDown()) {
+            if (p != null) {
+                var state = mc.level.getBlockState(p);
+                if (state.getBlock() instanceof RoadNodeBlock) {
+                    List<Segment> options = RoadDraft.facing(data.segments(), p, mc.player.getLookAngle(), mc.player.getDirection());
+                    if (!options.isEmpty()) {
+                        draft.clear();
+                        mc.setScreen(new RoadEditScreen(p, options, data, p));
+                        return;
+                    }
+                } else if (hitSeg != null) {
+                    openSegment(mc, hitSeg, hitLoc, p);
+                    return;
+                }
+            }
+            mc.setScreen(new RoadSettingsScreen(data));
+            return;
+        }
         if (p == null) {
             if (e.isUseItem()) { draft.clear(); message("已取消当前操作"); }
             return;
         }
         if (e.isAttack()) {
+            if (draft.first == null && draft.start == null) {
+                if (hitSeg != null) {
+                    draft.clear();
+                    waiting = 160;
+                    RoadNet.remove(hitSeg.a(), hitSeg.b(), p);
+                    message("正在拆除两节点之间的路段…");
+                    return;
+                }
+            }
             draft.begin(p, mc.player.getDirection());
+            message("保存朝向：" + directionName(draft.forward) + "   Ctrl+R 旋转");
             return;
         }
         if (e.isPickBlock()) {
@@ -137,22 +255,36 @@ public final class RoadClient {
         }
         if (!e.isUseItem()) return;
         var state = mc.level.getBlockState(p);
-        if (state.getBlock() instanceof RoadNodeBlock && mc.player.isShiftKeyDown()) {
-            List<Segment> options = RoadDraft.facing(data.segments(), p, mc.player.getLookAngle(), mc.player.getDirection());
-            if (options.isEmpty()) { RoadNet.request(); message("此节点暂无可编辑路段"); return; }
-            draft.clear();
-            mc.setScreen(new RoadEditScreen(p, options, data));
-        } else if (draft.first != null) {
+        if (draft.first != null) {
             draft.last = p.immutable();
-        } else if (state.getBlock() instanceof RoadNodeBlock) {
-            if (draft.start == null) draft.link(p, state.getValue(RoadNodeBlock.DIRECTION));
-            else if (p.equals(draft.start)) { draft.clear(); message("已取消连线"); }
-            else {
-                waiting = 160;
-                RoadNet.connect(draft.start, p, selected);
-            }
-        } else if (draft.start != null) message("请右击另一处道路节点");
-        else message("左键开始选模板，或右击道路节点开始连线");
+            return;
+        }
+        if (draft.start != null) {
+            if (state.getBlock() instanceof RoadNodeBlock) {
+                if (p.equals(draft.start)) { draft.clear(); message("已取消连线"); }
+                else {
+                    waiting = 160;
+                    RoadNet.connect(draft.start, p, selected, toolBank, toolRadius, toolGradeA, toolGradeB, toolReplace);
+                }
+            } else message("请右击另一处道路节点");
+            return;
+        }
+        if (state.getBlock() instanceof RoadNodeBlock) {
+            draft.link(p, state.getValue(RoadNodeBlock.DIRECTION));
+            message("已选择节点，右键另一节点连接；切换物品后仍保留");
+            return;
+        }
+        if (hitSeg != null) {
+            openSegment(mc, hitSeg, hitLoc, p);
+            return;
+        }
+        message("左键框选模板，或右键道路节点开始连线");
+    }
+
+    private static void openSegment(Minecraft mc, Segment segment, Vec3 hit, BlockPos pos) {
+        BlockPos node = RoadDraft.nearestEnd(segment, hit);
+        draft.clear();
+        mc.setScreen(new RoadEditScreen(node, List.of(segment), data, pos));
     }
 
     @SubscribeEvent public static void key(InputEvent.Key e) {
@@ -165,6 +297,11 @@ public final class RoadClient {
         }
         if (waiting > 0) return;
         if (e.getKey() == GLFW.GLFW_KEY_BACKSPACE) { draft.clear(); return; }
+        if (e.getKey() == GLFW.GLFW_KEY_R && (e.getModifiers() & GLFW.GLFW_MOD_CONTROL) != 0 && draft.first != null) {
+            draft.rotateForward();
+            message("保存后道路朝向：" + directionName(draft.forward));
+            return;
+        }
         if (e.getKey() != GLFW.GLFW_KEY_ENTER && e.getKey() != GLFW.GLFW_KEY_KP_ENTER) return;
         if (draft.first == null) return;
         if (draft.last == null) { message("请先右击第二个角点"); return; }

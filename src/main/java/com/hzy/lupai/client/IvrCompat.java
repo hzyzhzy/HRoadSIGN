@@ -5,6 +5,8 @@ import com.hzy.lupai.block.CityLampBlockEntity;
 import com.hzy.lupai.block.SignBlock;
 import com.hzy.lupai.block.SignBlockEntity;
 import com.hzy.lupai.block.FestivalPoleBlockEntity;
+import com.hzy.lupai.block.RoadSignBlockEntity;
+import com.hzy.lupai.block.CopperTextBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 
@@ -40,11 +42,15 @@ public final class IvrCompat {
             Method m = cls.getMethod("registerBoundsProvider", Class.class, Function.class);
             Function<SignBlockEntity, AABB> fn = IvrCompat::bounds;
             m.invoke(null, SignBlockEntity.class, fn);
-            Function<FestivalPoleBlockEntity, AABB> fn2 = IvrCompat::festivalBounds;
+            Function<FestivalPoleBlockEntity, AABB> fn2 = FestivalPoleBlockEntity::getRenderBoundingBox;
             m.invoke(null, FestivalPoleBlockEntity.class, fn2);
-            Function<CityLampBlockEntity, AABB> fn3 = IvrCompat::cityLampBounds;
+            Function<CityLampBlockEntity, AABB> fn3 = CityLampBlockEntity::getRenderBoundingBox;
             m.invoke(null, CityLampBlockEntity.class, fn3);
-            Lupai.LOG.info("[lupai] 已向 IVR 注册路牌与灯具真实包围盒（避开它 8 格估算的误剔除）");
+            Function<RoadSignBlockEntity, AABB> fn4 = RoadSignBlockEntity::getRenderBoundingBox;
+            m.invoke(null, RoadSignBlockEntity.class, fn4);
+            Function<CopperTextBlockEntity, AABB> fn5 = CopperTextBlockEntity::getRenderBoundingBox;
+            m.invoke(null, CopperTextBlockEntity.class, fn5);
+            Lupai.LOG.info("[lupai] 已向 IVR 注册路牌、道路标牌、铜字与灯具真实包围盒（避开它 8 格估算的误剔除）");
         } catch (ClassNotFoundException e) {
             // 没装 IVR，本来就不需要这个兼容层
         } catch (Throwable t) {
@@ -62,19 +68,9 @@ public final class IvrCompat {
         boolean big = be.getBlockState().getBlock() instanceof SignBlock sb
                 && sb.kind() != SignBlock.Kind.SMALL;
         if (big) {
-            return new AABB(p.getX() - 7.0, p.getY() - 1.0, p.getZ() - 7.0,
-                    p.getX() + 8.0, p.getY() + 12.0, p.getZ() + 8.0);
+            return be.getRenderBoundingBox();
         }
         return new AABB(p.getX() - 2.0, p.getY() - 1.0, p.getZ() - 2.0,
                 p.getX() + 3.0, p.getY() + 4.0, p.getZ() + 3.0);
-    }
-
-    private static AABB festivalBounds(FestivalPoleBlockEntity be) {
-        return new AABB(be.getBlockPos()).inflate(4.5, 17.0, 4.5);
-    }
-
-    private static AABB cityLampBounds(CityLampBlockEntity be) {
-        // 玉兰加大款高 20、横宽 10；按最大款覆盖，避免 IVR 按 8 格估算误剔除。
-        return new AABB(be.getBlockPos()).inflate(5.1, 20.5, 5.1);
     }
 }

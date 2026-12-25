@@ -344,7 +344,7 @@ public class ArmEditScreen extends Screen {
             // 自动路名在渲染时按位置实时取，不需要玩家操心。
             if (wantManual) {
                 net.minecraft.client.Minecraft.getInstance()
-                        .setScreen(new RoadNameEditScreen(this, pos));
+                        .setScreen(new RoadNameEditScreen(this, pos, i));
             } else {
                 // ★★★ 选「自动」必须无条件把内容清空 + 标记回自动。
                 // 以前这里写的是「只有 roadCn/roadEn 本来就空时才注入自动值」，

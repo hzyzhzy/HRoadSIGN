@@ -17,15 +17,14 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
-  * 道路测绘节点：一块低矮的深色测绘基座，顶面的琥珀方向标精确指向 24 个 15° 方位之一。
+  * 道路节点：整格桥梁支座，顶面的琥珀标记指向 24 个 15° 方位之一。
   *
   * <p>无方块实体、无 ticker、无动态渲染。24 个方向由 blockstate 的 direction 变体
-  * 分别选取原生烘焙模型（同一低矮几何 + 对应角度的顶面贴图），服务端与客户端只同步一个属性。
+  * 分别选取原生烘焙模型，服务端与客户端只同步一个属性。
   * 朝向约定同 {@link RoadCurve#snap(float)}：0 朝南(+Z)，6 朝西(-X)，12 朝北(-Z)，18 朝东(+X)，
   * 即放置时指向玩家当时的水平视线方向。</p>
   *
-  * <p>选取轮廓给整格、碰撞为空：用鼠标指向节点时容易命中（不会被相邻方块抢走），
-  * 玩家和车辆都能直接穿过，不产生实体碰撞或寻路障碍。基座外观只有 2/16 格高。</p>
+  * <p>顶板位于节点 Y+1，与道路模板底面同高。</p>
  */
 public class RoadNodeBlock extends Block {
 
@@ -34,7 +33,6 @@ public class RoadNodeBlock extends Block {
     /** 公开方向属性：0..23，值即 {@link RoadCurve#snap(float)} 的档位。 */
     public static final IntegerProperty DIRECTION = IntegerProperty.create("direction", 0, DIRECTION_COUNT - 1);
 
-    /** 稳定点选用整格外廓；外观模型远低于这一范围。 */
     private static final VoxelShape OUTLINE = Shapes.block();
     private static final VoxelShape NO_CLIP = Shapes.empty();
 
@@ -88,6 +86,24 @@ public class RoadNodeBlock extends Block {
         return state.setValue(DIRECTION, Math.floorMod(mapped, DIRECTION_COUNT));
     }
 
+    @Override
+    public net.minecraft.world.InteractionResult use(BlockState state, Level level, BlockPos pos,
+            net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand,
+            net.minecraft.world.phys.BlockHitResult hit) {
+        if (hand!=net.minecraft.world.InteractionHand.MAIN_HAND || player.isSpectator() || !player.mayBuild()
+                || player.getMainHandItem().getItem() instanceof RoadToolItem) return net.minecraft.world.InteractionResult.PASS;
+        if (level instanceof ServerLevel server && player instanceof net.minecraft.server.level.ServerPlayer actor) {
+            int dir=Math.floorMod(state.getValue(DIRECTION)+(player.isShiftKeyDown()?-1:1),DIRECTION_COUNT);
+            try {
+                RoadStore.get(server).terrain.turn(server,actor,pos,state,dir);
+                actor.displayClientMessage(net.minecraft.network.chat.Component.literal("节点方向："+dir*15+"°"),true);
+            } catch(IllegalArgumentException ex) {
+                actor.displayClientMessage(net.minecraft.network.chat.Component.literal(ex.getMessage()),true);
+            }
+        }
+        return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
     /**
       * 只有方块类型真的变了才算移除（例如被挖掉、被别的方块替换、/setblock 换成空气或其他方块）；
       * 仅改方向属性时新旧是同一种方块，不通知路网。客户端 / 属性同步不碰服务端数据。
@@ -100,19 +116,17 @@ public class RoadNodeBlock extends Block {
         super.onRemove(state, level, pos, newState, isMoving);
     }
 
-    /** 鼠标拾取 / 准星选取用完整方块轮廓，保证低矮模型也稳定可点。 */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return OUTLINE;
     }
 
-    /** 不影响车辆、玩家或实体移动。 */
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return NO_CLIP;
+        return OUTLINE;
     }
 
-    /** 不参与环境光遮蔽 / 相邻面剔除，避免低矮贴地模型把路面压暗。 */
+    /** 夹层收进钢板边缘，不能剔除相邻方块的整张侧面。 */
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
         return NO_CLIP;

@@ -24,6 +24,7 @@ public class RoadNameEditScreen extends Screen {
 
     private final Screen parent;
     private final BlockPos pos;
+    private final int slot;
 
     private EditBox cnBox;
     private EditBox enBox;
@@ -32,9 +33,14 @@ public class RoadNameEditScreen extends Screen {
     private String dirImage = "";
 
     public RoadNameEditScreen(Screen parent, BlockPos pos) {
+        this(parent, pos, -1);
+    }
+
+    public RoadNameEditScreen(Screen parent, BlockPos pos, int slot) {
         super(Component.literal("路名牌文字"));
         this.parent = parent;
         this.pos = pos;
+        this.slot = slot;
     }
 
     private TrafficLightBlockEntity be() {
@@ -126,7 +132,7 @@ public class RoadNameEditScreen extends Screen {
                 tbe.setRoadManual(!(cn.isEmpty() && en.isEmpty()));
             }
             ArmNet.CHANNEL.sendToServer(
-                    new ArmNet.SetRoadName(pos, cn, en, this.dirImage));
+                    new ArmNet.SetRoadName(pos, cn, en, this.dirImage, slot));
             com.hzy.lupai.Lupai.LOG.info("[lupai] 路名保存 cn='{}' en='{}' dir='{}'", cn, en, this.dirImage);
         } catch (Throwable t) {
             // 不能抛异常后就不关界面：之前一发错，玩家只看到「点确定没反应，只能取消」。

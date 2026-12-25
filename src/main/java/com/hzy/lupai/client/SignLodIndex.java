@@ -49,7 +49,7 @@ public final class SignLodIndex {
 
     enum Kind { SMALL, BIG, POSTER, POSTER2, SIGNAL, GANTRY, SCREEN }
 
-    record Entry(int x, int y, int z, int facing, Kind kind, String dim, int flags, byte[] slots) {
+    record Entry(int x, int y, int z, int facing, Kind kind, String dim, int flags, byte[] slots, byte[] bgs) {
         public BlockPos pos() {
             return new BlockPos(x, y, z);
         }
@@ -160,6 +160,36 @@ public final class SignLodIndex {
         return (byte) (kind | g.getSize(i) << 2 | g.getExitCorner(i) << 5);
     }
 
+
+    private static final Map<String, Integer> BG_CACHE = new HashMap<>();
+
+    /** 背景色：优先 NBT 的 Bgs；老存档/未保存过 Bgs 的牌从牌面布局文件 L 行补读（按 poster 名缓存）。 */
+    private static int bgOf(GantryBlockEntity g, int i) {
+        int bg = g.getBg(i);
+        if (bg != 0) return bg;
+        String name = g.getPosterName(i);
+        if (name == null || name.isEmpty()) return 0;
+        Integer hit = BG_CACHE.get(name);
+        if (hit != null) return hit;
+        int v = 0;
+        try {
+            String base = name.endsWith(".png") ? name.substring(0, name.length() - 4) : name;
+            java.nio.file.Path f = com.hzy.lupai.poster.PosterLibrary.dir().resolve(base + ".lupai.txt");
+            if (java.nio.file.Files.isRegularFile(f)) {
+                for (String line : java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8)) {
+                    if (line.startsWith("L\t")) {
+                        String[] a = line.split("\t");
+                        if (a.length >= 2) v = Math.floorMod(Integer.parseInt(a[1].trim()), 6);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        BG_CACHE.put(name, v);
+        return v;
+    }
+
     static void remember(BlockEntity be, Kind kind, int facing, int flags, int count) {
         if (be.getLevel() == null || be.getLevel() != Minecraft.getInstance().level) return;
         ensureBound();
@@ -168,12 +198,22 @@ public final class SignLodIndex {
         if (old != null && old.facing == facing && old.kind == kind && old.flags == flags && old.slots.length == count) {
             int i = 0;
             while (i < count && old.slots[i] == slot(be, i)) i++;
-            if (i == count) return;
+            boolean sameBg = true;
+            if (be instanceof GantryBlockEntity g) {
+                for (int k = 0; k < count; k++) {
+                    if (old.bgs == null || k >= old.bgs.length || old.bgs[k] != (byte) bgOf(g, k)) { sameBg = false; break; }
+                }
+            }
+            if (i == count && sameBg) return;
         }
         byte[] slots = count == 0 ? EMPTY : new byte[count];
         for (int i = 0; i < count; i++) slots[i] = slot(be, i);
+        byte[] bgs = count == 0 ? EMPTY : new byte[count];
+        if (be instanceof GantryBlockEntity g) {
+            for (int i = 0; i < count; i++) bgs[i] = (byte) bgOf(g, i);
+        }
         String dim = currentLevel.dimension().location().toString();
-        current.put(key(p), new Entry(p.getX(), p.getY(), p.getZ(), facing, kind, dim, flags, slots));
+        current.put(key(p), new Entry(p.getX(), p.getY(), p.getZ(), facing, kind, dim, flags, slots, bgs));
         dirty = true;
     }
 
@@ -272,10 +312,11 @@ public final class SignLodIndex {
                     Kind kind = a.length >= 7 ? Kind.valueOf(a[6]) : big ? Kind.BIG : Kind.SMALL;
                     int flags = a.length >= 8 ? Integer.parseInt(a[7]) : 0;
                     byte[] slots = a.length >= 9 ? HexFormat.of().parseHex(a[8]) : EMPTY;
+                byte[] bgs = a.length >= 10 ? HexFormat.of().parseHex(a[9]) : EMPTY;
                     if (slots.length > 24 || ((kind == Kind.GANTRY || kind == Kind.SIGNAL) && slots.length == 0)) continue;
                     if (kind == Kind.SCREEN && ((flags & 255) < 1 || (flags & 255) > 24)) continue;
                     MAP.computeIfAbsent(dim, ignored -> new HashMap<>()).put(BlockPos.asLong(x, y, z),
-                            new Entry(x, y, z, facing & 3, kind, dim, flags, slots));
+                            new Entry(x, y, z, facing & 3, kind, dim, flags, slots, bgs));
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -294,7 +335,8 @@ public final class SignLodIndex {
             for (var dimension : MAP.values()) for (Entry e : dimension.values()) {
                 boolean big = e.kind == Kind.BIG || e.kind == Kind.POSTER || e.kind == Kind.POSTER2;
                 out.add(e.x() + "," + e.y() + "," + e.z() + ","
-                        + e.facing() + "," + big + "," + e.dim() + "," + e.kind + "," + e.flags + "," + HexFormat.of().formatHex(e.slots));
+                        + e.facing() + "," + big + "," + e.dim() + "," + e.kind + "," + e.flags + "," + HexFormat.of().formatHex(e.slots)
+                + "," + HexFormat.of().formatHex(e.bgs == null ? EMPTY : e.bgs));
             }
             Files.write(f, out, StandardCharsets.UTF_8);
             dirty = false;

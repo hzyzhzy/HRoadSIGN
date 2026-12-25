@@ -3,12 +3,33 @@
   "minVersion": "0.8.5",
   "package": "com.hzy.lupai.mixin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": [],
+  "mixins": [
+    "RoadWireMixin",
+    "RoadPlaceMixin",
+    "RoadShapeMixin",
+    "RoadPickMixin",
+    "RoadChunkChangeMixin",
+    "RoadAxiomBlockMixin",
+    "RoadAxiomChunkMixin",
+    "RoadDiodeMixin",
+    "RoadSwitchMixin",
+    "RoadLampSignalMixin",
+    "RoadFacingMixin"
+  ],
   "client": [
     "JunctionSignalMixin",
-    "LampRendererGuardMixin"
+    "LampRendererGuardMixin",
+    "EmbeddiumRoadRenderMixin",
+    "VanillaRoadRenderMixin",
+    "RoadBlockEntityRenderMixin",
+    "RoadLineMixin",
+    "RoadChunkPacketMixin",
+    "RoadClientLevelMixin",
+    "RoadBuilderStartMixin",
+    "RoadShadowMixin"
   ],
   "injectors": {
     "defaultRequire": 1
-  }
+  },
+  "refmap": "lupai.refmap.json"
 }

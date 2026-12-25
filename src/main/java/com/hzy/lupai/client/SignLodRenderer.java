@@ -80,6 +80,8 @@ public final class SignLodRenderer {
                 default -> NearLodTracker.Kind.SIGN;
             };
             if (NearLodTracker.active(nearKind, ep)) continue;
+            // 近景里方块实体还在就不叠粗模：NearLodTracker 的 80ms 超时在移动/掉帧时会闪出粗模
+            if (d2 < from * from && mc.level.getBlockEntity(ep) != null) continue;
             int span = switch (e.kind()) {
                 case SIGNAL, GANTRY -> e.slots().length + 5;
                 case SCREEN -> (e.flags() & 255) + 2;
@@ -121,7 +123,7 @@ public final class SignLodRenderer {
             float w = (float) SignBlockEntity.ratioWH(ratio) * 4;
             float x = i == 1 ? 1.25f + w/2 : -(dual ? 1.25f : .75f) - w/2;
             lod.rail(0, x, 8.5f, .32f);
-            lod.part(OctaLod.PANEL, x, 8.5f, .16f, w, 4, .08f);
+            lod.part(OctaLod.PANEL, x, 8.5f, .16f, w, 4, .08f, BG_RGB[0]);
             int badge = e.flags() >> (4+2*i);
             if (e.kind() != SignLodIndex.Kind.BIG && (badge & 1) != 0) badge(x, w, 4, badge >> 1 & 1, .20f);
         }
@@ -130,6 +132,14 @@ public final class SignLodRenderer {
     private static void badge(float x, float w, float h, int corner, float frontZ) {
         float bw = Math.max(w, 1.5f*h)*.378f;
         lod.part(OctaLod.BADGE, x + (corner == 1 ? -1 : 1)*(w-bw)/2, 8.5f+h/2+bw/4, frontZ-.036f, bw, bw/2, .08f);
+    }
+
+    /** 牌面背景色（蓝/绿/黄/橙/白/棕），对应 GantrySignEditorScreen.BG */
+    private static final int[] BG_RGB = {0x1B4EA9, 0x007A33, 0xFFC20E, 0xF36F21, 0xFFFFFF, 0xA36927};
+
+    private static int slotBg(SignLodIndex.Entry e, int i) {
+        if (e.bgs() == null || i < 0 || i >= e.bgs().length) return 0;
+        return Math.floorMod(e.bgs()[i] & 255, BG_RGB.length);
     }
 
     private static void gantry(SignLodIndex.Entry e) {
@@ -159,7 +169,7 @@ public final class SignLodRenderer {
             } else {
                 int size = Math.min(value >> 2 & 7, GantryRenderer.PLATE_W.length - 1);
                 float w = GantryRenderer.PLATE_W[size], h = GantryRenderer.PLATE_H[size];
-                lod.part(OctaLod.PANEL, x, 8.5f, .237f, w, h, .08f);
+                lod.part(OctaLod.PANEL, x, 8.5f, .237f, w, h, .08f, BG_RGB[slotBg(e, i)]);
                 if (kind == GantryBlockEntity.KIND_POSTER_EXIT) badge(x, w, h, value >> 5 & 1, .20f + GantryRenderer.POSTER_Z_SHIFT);
             }
         }

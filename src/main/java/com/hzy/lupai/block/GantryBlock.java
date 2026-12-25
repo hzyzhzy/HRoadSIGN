@@ -24,6 +24,13 @@ import org.jetbrains.annotations.Nullable;
   * 手持扳手右击 → 编辑界面（臂长 / 每槽类型 / 尺寸 / 图片）。
  */
 public class GantryBlock extends HorizontalDirectionalBlock implements EntityBlock {
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock()) && newState.getBlock() != state.getBlock()) {
+            com.hzy.lupai.client.SignLodIndex.forget(pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
 
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
@@ -64,7 +71,8 @@ public class GantryBlock extends HorizontalDirectionalBlock implements EntityBlo
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         ItemStack held = player.getItemInHand(hand);
         // 复制工具必须在最前面让路（返回 PASS），否则它右键龙门架会被这里消费掉、走不到 useOn
-        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem) {
+        if (held.getItem() instanceof com.hzy.lupai.item.TrafficLightCopierItem
+                || held.getItem() instanceof com.hzy.lupai.item.RoadSignItem) {
             return InteractionResult.PASS;
         }
         boolean holdsTool = held.getItem() instanceof ISignTool || SignBlock.isMtrTool(held);

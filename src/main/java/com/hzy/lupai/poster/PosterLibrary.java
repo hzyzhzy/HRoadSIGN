@@ -36,6 +36,7 @@ public final class PosterLibrary {
         public final Path path;
         public final int width, height;
         public BufferedImage thumbnail;  // 懒加载
+        volatile boolean pending;        // 保存写盘期间的占位：full() 不读未完成文件
 
         Entry(int index, String fileName, Path path, int w, int h) {
             this.index = index;
@@ -52,6 +53,7 @@ public final class PosterLibrary {
     }
 
     private static List<Entry> entries = new ArrayList<>();
+    private static final Map<String, Long> FILE_STAMPS = new HashMap<>();
     private static long scannedStamp = -1L;
     /**
       * 本地图库版本号：每次 {@link #rescan()} 都会自增。
@@ -63,6 +65,7 @@ public final class PosterLibrary {
      */
     private static volatile long revision = 0L;
     private static final Map<String, BufferedImage> FULL_CACHE = new HashMap<>();
+    private static final Map<String, Entry> PENDING = new java.util.concurrent.ConcurrentHashMap<>();
 
     private PosterLibrary() {
     }
@@ -79,6 +82,7 @@ public final class PosterLibrary {
 
     /** 目录 mtime 变了才重扫（避免每帧 stat 一堆文件） */
     public static void rescanIfChanged() {
+        if (!PENDING.isEmpty()) return;
         Path d = dir();
         long stamp;
         try {
@@ -93,7 +97,10 @@ public final class PosterLibrary {
 
     public static void rescan() {
         List<Entry> list = new ArrayList<>();
+        Map<String, Long> newStamps = new HashMap<>();
         Path d = dir();
+        boolean changed = false;
+        int oldCount = entries.size();
         try (Stream<Path> s = Files.list(d)) {
             List<Path> files = s.filter(Files::isRegularFile)
                     .filter(p -> {
@@ -104,26 +111,144 @@ public final class PosterLibrary {
                     .toList();
             int i = 0;
             for (Path p : files) {
+                String fileName = p.getFileName().toString();
                 int w = 0, h = 0;
-                try (var in = Files.newInputStream(p)) {
-                    BufferedImage probe = ImageIO.read(in);
-                    if (probe != null) {
-                        w = probe.getWidth();
-                        h = probe.getHeight();
+                long stamp;
+                try {
+                    stamp = Files.getLastModifiedTime(p).toMillis() * 31L + Files.size(p);
+                } catch (IOException e) {
+                    continue;
+                }
+                Entry old = null;
+                for (Entry e : entries) {
+                    if (e.fileName.equalsIgnoreCase(fileName)) { old = e; break; }
+                }
+                if (old != null && old.width > 0 && old.height > 0 && Long.valueOf(stamp).equals(FILE_STAMPS.get(fileName))) {
+                    w = old.width; h = old.height;
+                } else {
+                    try (var in = Files.newInputStream(p)) {
+                        BufferedImage probe = ImageIO.read(in);
+                        if (probe != null) {
+                            w = probe.getWidth();
+                            h = probe.getHeight();
+                        }
+                    } catch (IOException ignored) {
                     }
-                } catch (IOException ignored) {
                 }
                 if (w <= 0 || h <= 0) continue;
-                list.add(new Entry(i++, p.getFileName().toString(), p, w, h));
+                if (old == null || old.width != w || old.height != h) changed = true;
+                newStamps.put(fileName, stamp);
+                list.add(new Entry(i++, fileName, p, w, h));
             }
         } catch (IOException e) {
             Lupai.LOG.error("扫描图片牌面目录失败", e);
         }
+        for (Entry pe : PENDING.values()) {
+            boolean present = false;
+            for (Entry e : list) {
+                if (e.fileName.equalsIgnoreCase(pe.fileName)) { present = true; break; }
+            }
+            if (!present) {
+                Entry pending = new Entry(list.size(), pe.fileName, pe.path, pe.width, pe.height);
+                pending.pending = true;
+                list.add(pending);
+            }
+        }
+        if (oldCount != list.size()) changed = true;
+        if (!newStamps.keySet().equals(FILE_STAMPS.keySet())) changed = true;
+        FILE_STAMPS.clear();
+        FILE_STAMPS.putAll(newStamps);
         entries = list;
-        FULL_CACHE.clear();
-        // 每次重扫都算一次「图库变了」：帖图签名靠它感知新图已落盘
-        revision++;
+        if (changed) {
+            FULL_CACHE.clear();
+            // 只有图库确实变化才改版本，避免每次同步都强制重载贴图/VBO。
+            revision++;
+        }
         Lupai.LOG.info("图片牌面库: {} 张（{}）", entries.size(), d);
+    }
+
+    /** 保存牌面时先登记占位条目：新图在后台编码写盘期间按名字可查，不触发全库重扫。 */
+    public static void registerPending(String fileName, Path path, int width, int height) {
+        if (fileName == null || fileName.isEmpty() || path == null || width <= 0 || height <= 0) return;
+        Entry pe = new Entry(0, fileName, path, width, height);
+        pe.pending = true;
+        PENDING.put(fileName, pe);
+        List<Entry> list = new ArrayList<>(entries);
+        boolean replaced = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).fileName.equalsIgnoreCase(fileName)) {
+                Entry e = new Entry(i, fileName, path, width, height);
+                e.pending = true;
+                e.thumbnail = list.get(i).thumbnail;
+                list.set(i, e);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            Entry e = new Entry(list.size(), fileName, path, width, height);
+            e.pending = true;
+            list.add(e);
+        }
+        entries = list;
+        FULL_CACHE.remove(fileName);
+    }
+
+    /** 后台写完牌面后回主线程放行，revision 自增让所有贴图签名重新解析到新图。 */
+    public static void finishPending(String fileName) {
+        if (fileName == null || fileName.isEmpty()) return;
+        Entry info = PENDING.remove(fileName);
+        boolean present = false;
+        for (Entry e : entries) {
+            if (e.fileName.equalsIgnoreCase(fileName)) {
+                e.pending = false;
+                present = true;
+                break;
+            }
+        }
+        if (!present && info != null) {
+            List<Entry> list = new ArrayList<>(entries);
+            list.add(new Entry(list.size(), info.fileName, info.path, info.width, info.height));
+            entries = list;
+        }
+        FULL_CACHE.remove(fileName);
+        revision++;
+        touchDirStamp();
+    }
+
+    /** 写盘失败时撤回占位条目，避免它一直停在不可读状态。 */
+    public static void dropPending(String fileName) {
+        if (fileName == null || fileName.isEmpty()) return;
+        PENDING.remove(fileName);
+        List<Entry> list = new ArrayList<>(entries);
+        boolean removed = false;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).fileName.equalsIgnoreCase(fileName)) {
+                list.remove(i);
+                removed = true;
+            }
+        }
+        if (removed) {
+            List<Entry> rebuilt = new ArrayList<>(list.size());
+            for (int i = 0; i < list.size(); i++) {
+                Entry o = list.get(i);
+                Entry e = new Entry(i, o.fileName, o.path, o.width, o.height);
+                e.pending = o.pending;
+                e.thumbnail = o.thumbnail;
+                rebuilt.add(e);
+            }
+            entries = rebuilt;
+            FULL_CACHE.remove(fileName);
+            revision++;
+        }
+        touchDirStamp();
+    }
+
+    private static void touchDirStamp() {
+        try {
+            scannedStamp = Files.getLastModifiedTime(dir()).toMillis();
+        } catch (IOException ignored) {
+        }
     }
 
     /** 本地图库版本号（每次 rescan 自增），供渲染器做贴图签名失效用 */
@@ -171,7 +296,7 @@ public final class PosterLibrary {
     /** 取整张图（带缓存）；失败返回 null */
     public static BufferedImage full(int index) {
         Entry e = at(index);
-        if (e == null) return null;
+        if (e == null || e.pending || PENDING.containsKey(e.fileName)) return null;
         BufferedImage hit = FULL_CACHE.get(e.fileName);
         if (hit != null) return hit;
         try (var in = Files.newInputStream(e.path)) {

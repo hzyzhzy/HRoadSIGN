@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
@@ -24,8 +25,8 @@ import net.minecraft.world.level.block.state.BlockState;
   * 道路模板与路段的纯数据定义，以及自包含的 NBT 编解码。
   *
   * <p>方向是 Minecraft yaw 的 15° 档位：0..23，角度 = 步 * 15°（0 为南）。
-  * 超高为 0..15°（0 不倾斜，非 0 由几何层自动判外侧），纵曲线半径为 0..10000 格（0 自动）。
-  * 节点坡度是沿该节点自身 dir 正方向升高的百分比 -30..30；这里只原样保存，
+ * 超高为 -360..360°（0 不倾斜，正值按外侧倾斜、负值反向倾斜），纵曲线半径为 0..10000 格（0 自动）。
+ * 节点坡度是沿该节点自身 dir 正方向升高的百分比 -360..360；这里只原样保存，
   * 反向路段由几何层处理。模板保存完整选框（含显式空气状态），只用于外观数据，
   * 不携带方块实体 NBT；放置时是否显式放空气或忽略碰撞由几何/放置层决定。</p>
  */
@@ -33,16 +34,17 @@ public final class RoadData {
 
     public static final int FORMAT_VERSION = 1;
     public static final int DIR_COUNT = 24;
-    public static final double BANK_MIN = 0.0;
-    public static final double BANK_MAX = 15.0;
+    public static final double BANK_MIN = -360.0;
+    public static final double BANK_MAX = 360.0;
     public static final double RADIUS_MIN = 0.0;
     public static final double RADIUS_MAX = 10000.0;
-    public static final double GRADE_MIN = -30.0;
-    public static final double GRADE_MAX = 30.0;
+    public static final double GRADE_MIN = -360.0;
+    public static final double GRADE_MAX = 360.0;
 
     public static final int MAX_NAME_BYTES = 64;
-    public static final int MAX_TEMPLATES = 64;
+    public static final int MAX_TEMPLATES = 1024;
     public static final int MAX_SEGMENTS = 2048;
+    /** 旧版 31 位打包与旧采样限制的历史常量；新编解码不再据此拒绝大模板。 */
     public static final int MAX_TEMPLATE_WIDTH = 64;
     public static final int MAX_TEMPLATE_HEIGHT = 64;
     public static final int MAX_TEMPLATE_LENGTH = 128;
@@ -58,6 +60,8 @@ public final class RoadData {
     private static final int PALETTE_BITS = 12;
     private static final int Z_SHIFT = POS_BITS + DEPTH_BITS;
     private static final int PALETTE_SHIFT = Z_SHIFT + LENGTH_BITS;
+    /** 单格至少占 4 字节（旧 IntArray）；网络快照容积本身即格数上限。 */
+    private static final int MAX_CODEC_CELLS = MAX_ENCODED_BYTES / Integer.BYTES;
 
     private RoadData() {
         throw new AssertionError();
@@ -66,12 +70,42 @@ public final class RoadData {
     public record Cell(int x, int y, int z, BlockState state) {
     }
 
-    public record Template(String name, int width, int height, int length, List<Cell> cells) {
+    public record Template(String name, int width, int height, int length, List<Cell> cells, Direction forward) {
+        public Template(String name, int width, int height, int length, List<Cell> cells) {
+            this(name, width, height, length, cells, Direction.SOUTH);
+        }
+
+        public Template {
+            if (forward == null || forward.getAxis().isVertical()) throw new IllegalArgumentException("模板朝向必须水平");
+        }
     }
 
     /** a 的朝向/坡度为 dirA/gradeA，b 的朝向/坡度为 dirB/gradeB；template 空串表示无模板。 */
     public record Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
-                          double bank, double radius, double gradeA, double gradeB) {
+                          double bank, double radius, double gradeA, double gradeB, boolean singleCells,
+                          java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace, boolean projectedDeck) {
+        public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
+                       double bank, double radius, double gradeA, double gradeB, boolean singleCells,
+                       java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace) {
+            this(a,b,dirA,dirB,template,bank,radius,gradeA,gradeB,singleCells,reserved,rail,replace,true);
+        }
+        public Segment {
+            reserved = java.util.Set.copyOf(reserved);
+            if (replace == null) replace = RoadReplaceMode.ALL;
+        }
+        public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
+                       double bank, double radius, double gradeA, double gradeB, boolean singleCells,
+                       java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail) {
+            this(a, b, dirA, dirB, template, bank, radius, gradeA, gradeB, singleCells, reserved, rail, RoadReplaceMode.ALL);
+        }
+        public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
+                       double bank, double radius, double gradeA, double gradeB) {
+            this(a, b, dirA, dirB, template, bank, radius, gradeA, gradeB, true, java.util.Set.of(), null, RoadReplaceMode.ALL);
+        }
+        public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
+                       double bank, double radius, double gradeA, double gradeB, RoadReplaceMode replace) {
+            this(a, b, dirA, dirB, template, bank, radius, gradeA, gradeB, true, java.util.Set.of(), null, replace);
+        }
     }
 
     public record Snapshot(long version, List<Template> templates, List<Segment> segments) {
@@ -79,6 +113,9 @@ public final class RoadData {
 
     /** 内部共用的节点端点属性，不进入快照。 */
     static record Endpoint(int dir, double grade) {
+    }
+
+    private record CellKey(int x, int y, int z) {
     }
 
     /** 无向边键：用于拒绝自环和重复路段，不改变 Segment 中保存的 a→b 顺序。 */
@@ -152,8 +189,8 @@ public final class RoadData {
     }
 
     /**
-      * 编码模板、路段、版本全量。全局方块状态调色板 + 每格 31 位打包：
-      * x[6] | y[6] | z[7] | paletteIndex[12]。超过任一限额时拒绝，不截断数据。
+      * 编码模板、路段、版本全量。符合旧尺寸与格数的小模板仍写 cells（31 位打包），
+      * 大模板写 cellsV2（x/y/z/p 四组并行 IntArray）；受网络快照总字节数约束。
      */
     public static CompoundTag encode(Snapshot snapshot) {
         if (snapshot == null) {
@@ -178,7 +215,7 @@ public final class RoadData {
         List<BlockState> palette = new ArrayList<>();
         Map<BlockState, Integer> paletteIndex = new HashMap<>();
         ListTag templatesOut = new ListTag();
-        int totalCells = 0;
+        long totalCells = 0L;
 
         for (Template template : templates) {
             if (template == null) {
@@ -192,27 +229,25 @@ public final class RoadData {
             int width = template.width();
             int height = template.height();
             int length = template.length();
-            if (width < 1 || width > MAX_TEMPLATE_WIDTH
-                    || height < 1 || height > MAX_TEMPLATE_HEIGHT
-                    || length < 1 || length > MAX_TEMPLATE_LENGTH) {
-                throw new IllegalArgumentException("模板尺寸超出范围：宽 1..64、高 1..64、长 1..128");
-            }
-            long volume = (long) width * height * length;
-            if (volume > MAX_TEMPLATE_CELLS) {
-                throw new IllegalArgumentException("模板体积超过上限 " + MAX_TEMPLATE_CELLS + " 格");
+            if (width < 1 || height < 1 || length < 1) {
+                throw new IllegalArgumentException("模板尺寸必须为正整数：宽、高、长均需 ≥1");
             }
             List<Cell> cells = template.cells();
-            if (cells == null || cells.isEmpty() || cells.size() > MAX_TEMPLATE_CELLS
-                    || cells.size() > volume) {
-                throw new IllegalArgumentException("模板格数非法或超过上限 " + MAX_TEMPLATE_CELLS);
+            if (cells == null || cells.isEmpty()) {
+                throw new IllegalArgumentException("模板格列表不能为空");
             }
             totalCells += cells.size();
-            if (totalCells > MAX_TOTAL_TEMPLATE_CELLS) {
-                throw new IllegalArgumentException("全部模板总格数超过上限 " + MAX_TOTAL_TEMPLATE_CELLS);
+            if (totalCells > MAX_CODEC_CELLS) {
+                throw new IllegalArgumentException("模板格总数超过网络快照可容纳上限");
             }
 
-            boolean[] seen = new boolean[(int) volume];
-            int[] packed = new int[cells.size()];
+            boolean legacy = width <= MAX_TEMPLATE_WIDTH && height <= MAX_TEMPLATE_HEIGHT
+                    && length <= MAX_TEMPLATE_LENGTH
+                    && (long) width * height * length <= MAX_TEMPLATE_CELLS
+                    && cells.size() <= MAX_TEMPLATE_CELLS;
+            int[] packed = legacy ? new int[cells.size()] : null;
+            int[][] columns = legacy ? null : new int[4][cells.size()];
+            Set<CellKey> seen = new HashSet<>();
             for (int i = 0; i < cells.size(); i++) {
                 Cell cell = cells.get(i);
                 if (cell == null || cell.state() == null) {
@@ -224,11 +259,9 @@ public final class RoadData {
                 if (x < 0 || x >= width || y < 0 || y >= height || z < 0 || z >= length) {
                     throw new IllegalArgumentException("模板格坐标越界");
                 }
-                int cellIndex = x + width * (z + length * y);
-                if (seen[cellIndex]) {
+                if (!seen.add(new CellKey(x, y, z))) {
                     throw new IllegalArgumentException("模板包含重复的格坐标");
                 }
-                seen[cellIndex] = true;
                 BlockState state = cell.state();
                 Integer p = paletteIndex.get(state);
                 if (p == null) {
@@ -239,7 +272,14 @@ public final class RoadData {
                     palette.add(state);
                     paletteIndex.put(state, p);
                 }
-                packed[i] = x | (y << POS_BITS) | (z << Z_SHIFT) | (p << PALETTE_SHIFT);
+                if (legacy) {
+                    packed[i] = x | (y << POS_BITS) | (z << Z_SHIFT) | (p << PALETTE_SHIFT);
+                } else {
+                    columns[0][i] = x;
+                    columns[1][i] = y;
+                    columns[2][i] = z;
+                    columns[3][i] = p;
+                }
             }
 
             CompoundTag templateTag = new CompoundTag();
@@ -247,7 +287,17 @@ public final class RoadData {
             templateTag.putInt("width", width);
             templateTag.putInt("height", height);
             templateTag.putInt("length", length);
-            templateTag.put("cells", new IntArrayTag(packed));
+            templateTag.putString("forward", template.forward().getName());
+            if (legacy) {
+                templateTag.put("cells", new IntArrayTag(packed));
+            } else {
+                CompoundTag cellsV2 = new CompoundTag();
+                cellsV2.put("x", new IntArrayTag(columns[0]));
+                cellsV2.put("y", new IntArrayTag(columns[1]));
+                cellsV2.put("z", new IntArrayTag(columns[2]));
+                cellsV2.put("p", new IntArrayTag(columns[3]));
+                templateTag.put("cellsV2", cellsV2);
+            }
             templatesOut.add(templateTag);
         }
 
@@ -304,6 +354,18 @@ public final class RoadData {
             segmentTag.putDouble("radius", radius);
             segmentTag.putDouble("gradeA", gradeA);
             segmentTag.putDouble("gradeB", gradeB);
+            if (segment.replace() != RoadReplaceMode.ALL) segmentTag.putString("replace", segment.replace().name());
+            if (segment.singleCells()) segmentTag.putBoolean("singleCells", true);
+            if (segment.projectedDeck()) segmentTag.putBoolean("projectedDeck",true);
+            if (!segment.reserved().isEmpty()) segmentTag.putLongArray("reserved", segment.reserved().stream().mapToLong(BlockPos::asLong).sorted().toArray());
+            if(segment.rail()!=null) {
+                var rail=segment.rail();long[] values=new long[rail.samples().size()*4];int k=0;
+                for(var sample:rail.samples()) {
+                    values[k++]=Double.doubleToLongBits(sample.pos().x);values[k++]=Double.doubleToLongBits(sample.pos().y);
+                    values[k++]=Double.doubleToLongBits(sample.pos().z);values[k++]=Double.doubleToLongBits(sample.roll());
+                }
+                segmentTag.putDouble("railDistance",rail.distance());segmentTag.putLongArray("railSamples",values);
+            }
             segmentsOut.add(segmentTag);
         }
 
@@ -377,44 +439,25 @@ public final class RoadData {
             int width = readInt(templateTag, "width");
             int height = readInt(templateTag, "height");
             int length = readInt(templateTag, "length");
-            if (width < 1 || width > MAX_TEMPLATE_WIDTH
-                    || height < 1 || height > MAX_TEMPLATE_HEIGHT
-                    || length < 1 || length > MAX_TEMPLATE_LENGTH) {
-                throw new IllegalArgumentException("道路模板尺寸超出范围");
+            if (width < 1 || height < 1 || length < 1) {
+                throw new IllegalArgumentException("道路模板尺寸必须为正整数：宽、高、长均需 ≥1");
             }
-            long volume = (long) width * height * length;
-            if (volume > MAX_TEMPLATE_CELLS) {
-                throw new IllegalArgumentException("道路模板体积超过上限 " + MAX_TEMPLATE_CELLS + " 格");
+            boolean legacy = templateTag.contains("cells");
+            boolean modern = templateTag.contains("cellsV2");
+            if (legacy == modern) {
+                throw new IllegalArgumentException(legacy ? "道路模板不能同时包含 cells 和 cellsV2"
+                        : "道路模板缺少 cells 或 cellsV2");
             }
-            int[] packed = readIntArray(templateTag, "cells");
-            if (packed.length == 0 || packed.length > MAX_TEMPLATE_CELLS || packed.length > volume) {
-                throw new IllegalArgumentException("道路模板格数非法或超过上限");
+            List<Cell> cells = modern
+                    ? decodeCellsV2(templateTag, width, height, length, palette)
+                    : decodeLegacyCells(templateTag, width, height, length, palette);
+            totalCells += cells.size();
+            if (totalCells > MAX_CODEC_CELLS) {
+                throw new IllegalArgumentException("道路模板格总数超过网络快照可容纳上限");
             }
-            totalCells += packed.length;
-            if (totalCells > MAX_TOTAL_TEMPLATE_CELLS) {
-                throw new IllegalArgumentException("道路模板总格数超过上限 " + MAX_TOTAL_TEMPLATE_CELLS);
-            }
-            boolean[] seen = new boolean[(int) volume];
-            List<Cell> cells = new ArrayList<>(packed.length);
-            for (int value : packed) {
-                if (value < 0) {
-                    throw new IllegalArgumentException("道路模板格索引损坏");
-                }
-                int x = value & 0x3F;
-                int y = (value >>> POS_BITS) & 0x3F;
-                int z = (value >>> Z_SHIFT) & 0x7F;
-                int paletteId = value >>> PALETTE_SHIFT;
-                if (x >= width || y >= height || z >= length || paletteId >= palette.size()) {
-                    throw new IllegalArgumentException("道路模板格索引越界");
-                }
-                int cellIndex = x + width * (z + length * y);
-                if (seen[cellIndex]) {
-                    throw new IllegalArgumentException("道路模板包含重复的格坐标");
-                }
-                seen[cellIndex] = true;
-                cells.add(new Cell(x, y, z, palette.get(paletteId)));
-            }
-            templates.add(new Template(name, width, height, length, List.copyOf(cells)));
+            Direction forward = templateTag.contains("forward")
+                    ? Direction.byName(readString(templateTag, "forward")) : Direction.SOUTH;
+            templates.add(new Template(name, width, height, length, List.copyOf(cells), forward));
         }
 
         ListTag segmentsTag = readList(root, "segments", MAX_SEGMENTS);
@@ -455,9 +498,103 @@ public final class RoadData {
             }
             trackEndpoint(nodes, a, dirA, gradeA);
             trackEndpoint(nodes, b, dirB, gradeB);
-            segments.add(new Segment(a, b, dirA, dirB, ref, bank, radius, gradeA, gradeB));
+            RoadCurve.RailPath rail=null;
+            if(segmentTag.contains("railSamples")) {
+                long[] values=segmentTag.getLongArray("railSamples");
+                if(values.length%4!=0 || values.length>65540)throw new IllegalArgumentException("轨道采样格式错误");
+                var points=new java.util.ArrayList<RoadCurve.RailSample>();
+                for(int k=0;k<values.length;k+=4)points.add(new RoadCurve.RailSample(new net.minecraft.world.phys.Vec3(
+                        Double.longBitsToDouble(values[k]),Double.longBitsToDouble(values[k+1]),Double.longBitsToDouble(values[k+2])),Double.longBitsToDouble(values[k+3])));
+                rail=new RoadCurve.RailPath(segmentTag.getDouble("railDistance"),points);
+            }
+            segments.add(new Segment(a, b, dirA, dirB, ref, bank, radius, gradeA, gradeB, segmentTag.getBoolean("singleCells"),
+                    java.util.Arrays.stream(segmentTag.getLongArray("reserved")).mapToObj(BlockPos::of).collect(java.util.stream.Collectors.toSet()),
+                    rail, RoadReplaceMode.parse(segmentTag.contains("replace") ? segmentTag.getString("replace") : null),segmentTag.getBoolean("projectedDeck")));
         }
         return new Snapshot(version, List.copyOf(templates), List.copyOf(segments));
+    }
+
+    private static List<Cell> decodeLegacyCells(CompoundTag templateTag, int width, int height, int length,
+                                                List<BlockState> palette) {
+        int[] packed = readIntArray(templateTag, "cells");
+        if (packed.length == 0 || packed.length > MAX_CODEC_CELLS) {
+            throw new IllegalArgumentException("道路模板格数非法或超过网络快照可容纳上限");
+        }
+        Set<CellKey> seen = new HashSet<>();
+        List<Cell> cells = new ArrayList<>(packed.length);
+        for (int value : packed) {
+            if (value < 0) {
+                throw new IllegalArgumentException("道路模板格索引损坏");
+            }
+            int x = value & 0x3F;
+            int y = (value >>> POS_BITS) & 0x3F;
+            int z = (value >>> Z_SHIFT) & 0x7F;
+            int paletteId = value >>> PALETTE_SHIFT;
+            if (x >= width || y >= height || z >= length) {
+                throw new IllegalArgumentException("道路模板格坐标越界");
+            }
+            if (paletteId >= palette.size()) {
+                throw new IllegalArgumentException("道路模板格调色板索引越界");
+            }
+            if (!seen.add(new CellKey(x, y, z))) {
+                throw new IllegalArgumentException("道路模板包含重复的格坐标");
+            }
+            cells.add(new Cell(x, y, z, palette.get(paletteId)));
+        }
+        return cells;
+    }
+
+    private static List<Cell> decodeCellsV2(CompoundTag templateTag, int width, int height, int length,
+                                            List<BlockState> palette) {
+        if (templateTag.contains("cellsV2", Tag.TAG_COMPOUND)) {
+            CompoundTag columns = templateTag.getCompound("cellsV2");
+            int[] xs = readIntArray(columns, "x");
+            int[] ys = readIntArray(columns, "y");
+            int[] zs = readIntArray(columns, "z");
+            int[] ps = readIntArray(columns, "p");
+            int count = xs.length;
+            if (count == 0 || count > MAX_CODEC_CELLS) {
+                throw new IllegalArgumentException("道路模板格数非法或超过网络快照可容纳上限");
+            }
+            if (ys.length != count || zs.length != count || ps.length != count) {
+                throw new IllegalArgumentException("道路模板 cellsV2 列长度不一致");
+            }
+            Set<CellKey> seen = new HashSet<>();
+            List<Cell> cells = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                addDecodedCell(cells, seen, xs[i], ys[i], zs[i], ps[i], width, height, length, palette);
+            }
+            return cells;
+        }
+        ListTag list = readList(templateTag, "cellsV2", MAX_CODEC_CELLS);
+        if (list.isEmpty()) {
+            throw new IllegalArgumentException("道路模板格列表不能为空");
+        }
+        Set<CellKey> seen = new HashSet<>();
+        List<Cell> cells = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag cellTag = list.getCompound(i);
+            int x = readInt(cellTag, "x");
+            int y = readInt(cellTag, "y");
+            int z = readInt(cellTag, "z");
+            int paletteId = readInt(cellTag, "p");
+            addDecodedCell(cells, seen, x, y, z, paletteId, width, height, length, palette);
+        }
+        return cells;
+    }
+
+    private static void addDecodedCell(List<Cell> cells, Set<CellKey> seen, int x, int y, int z, int paletteId,
+                                       int width, int height, int length, List<BlockState> palette) {
+        if (x < 0 || x >= width || y < 0 || y >= height || z < 0 || z >= length) {
+            throw new IllegalArgumentException("道路模板格坐标越界");
+        }
+        if (paletteId < 0 || paletteId >= palette.size()) {
+            throw new IllegalArgumentException("道路模板格调色板索引越界");
+        }
+        if (!seen.add(new CellKey(x, y, z))) {
+            throw new IllegalArgumentException("道路模板包含重复的格坐标");
+        }
+        cells.add(new Cell(x, y, z, palette.get(paletteId)));
     }
 
     private static Tag requireType(CompoundTag tag, String key, int type) {

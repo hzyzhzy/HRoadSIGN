@@ -1,0 +1,20 @@
+beforeProject { p ->
+    if (p.parent != null) return
+    p.plugins.withId('net.minecraftforge.gradle') {
+        p.repositories.flatDir { dirs p.file('build/road-game/input'), p.file('libs') }
+        p.dependencies.add('implementation', p.fg.deobf('local:architectury-forge:9.2.14'))
+        p.dependencies.add('implementation', p.fg.deobf('local:yuushya-forge:2.2.3'))
+        p.afterEvaluate {
+            def sandbox = p.file(p.property('roadSandbox'))
+            assert sandbox.canonicalFile.parentFile == p.file('build/road-game').canonicalFile
+            assert new File(sandbox, 'saves/新的世界/level.dat').isFile()
+            p.minecraft.runs.client.workingDirectory sandbox
+            p.sourceSets.main.java.srcDir p.file('tools/road-authoring/visual')
+            p.tasks.matching { it.name == 'runClient' }.configureEach {
+                javaLauncher = p.javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+                workingDir sandbox
+                doFirst { assert workingDir.canonicalFile == sandbox.canonicalFile }
+            }
+        }
+    }
+}

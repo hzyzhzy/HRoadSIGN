@@ -44,6 +44,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
   * 自定义 TER 渲染，碰撞箱按需放大。
  */
 public class SignBlock extends HorizontalDirectionalBlock implements EntityBlock {
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock()) && newState.getBlock() != state.getBlock()) {
+            com.hzy.lupai.client.SignLodIndex.forget(pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
 
     public enum Kind {SMALL, BIG, POSTER, /** 双面海报牌：整块牌外移，另一侧镜像一份，左右可分别选图 */ POSTER2}
 

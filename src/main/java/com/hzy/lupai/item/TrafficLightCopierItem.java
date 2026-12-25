@@ -7,6 +7,14 @@ import com.hzy.lupai.block.CityLampSpec;
 import com.hzy.lupai.net.PosterNet;
 import com.hzy.lupai.block.GantryBlock;
 import com.hzy.lupai.block.GantryBlockEntity;
+import com.hzy.lupai.block.HighwayInfoScreenBlock;
+import com.hzy.lupai.block.HighwayInfoScreenBlockEntity;
+import com.hzy.lupai.block.FestivalPoleBlock;
+import com.hzy.lupai.block.FestivalPoleBlockEntity;
+import com.hzy.lupai.block.DecorBlock;
+import com.hzy.lupai.block.DecorBlockEntity;
+import com.hzy.lupai.block.RoadSignBlock;
+import com.hzy.lupai.block.RoadSignBlockEntity;
 import com.hzy.lupai.block.TrafficLightBlock;
 import com.hzy.lupai.block.TrafficLightBlockEntity;
 import net.minecraft.ChatFormatting;
@@ -25,7 +33,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 
@@ -52,6 +62,9 @@ public class TrafficLightCopierItem extends Item {
     public static final String KIND_LIGHT = "light";
     public static final String KIND_GANTRY = "gantry";
     private static final String KIND_LAMP = "ad_lamp";
+    private static final String KIND_ROAD_SIGN = "road_sign";
+    private static final String KIND_INFO_SCREEN = "info_screen";
+    private static final String KIND_DECOR_LAMP = "decor_lamp";
 
     public TrafficLightCopierItem(Properties props) {
         super(props);
@@ -132,11 +145,14 @@ public class TrafficLightCopierItem extends Item {
             data.putString("LampId", lamp.lampId());
             data.putString("PosterName", lamp.getPosterName());
             data.putBoolean("AdHidden", lamp.isAdHidden());
+            int attached = RoadSignCopyHelper.captureHost(level, pos, lamp.getBlockState(),
+                    lamp.getBlockState().getValue(CityLampBlock.FACING), data);
             stack.getOrCreateTag().put(TAG_COPIED, data);
             stack.getOrCreateTag().putString(TAG_KIND, KIND_LAMP);
             sp.inventoryMenu.broadcastChanges();
             sp.containerMenu.broadcastChanges();
-            sp.displayClientMessage(Component.literal("§b已复制路灯 · 右击地面放同款，右击广告灯贴配置，潜行右击清空"), true);
+            sp.displayClientMessage(Component.literal("§b已复制路灯" + (attached > 0 ? "及其包围盒内 " + attached + " 块道路标牌" : "")
+                    + " · 右击地面放同款，右击广告灯贴配置"), true);
         }
         return InteractionResult.CONSUME;
     }
@@ -145,8 +161,9 @@ public class TrafficLightCopierItem extends Item {
     private static void applyLamp(ServerPlayer sp, ItemStack stack, BlockPos pos, Direction facing) {
         CompoundTag data = stack.getTag().getCompound(TAG_COPIED);
         String id = data.getString("LampId"), photo = data.getString("PosterName");
-        if (!CityLampSpec.isAd(id) || !data.contains("PosterName", Tag.TAG_STRING) || !data.contains("AdHidden", Tag.TAG_BYTE)
-                || !PosterNet.validCopiedPoster(photo)) {
+        boolean ad = CityLampSpec.isAd(id);
+        if (!CityLampSpec.isLamp(id) || !data.contains("PosterName", Tag.TAG_STRING) || !data.contains("AdHidden", Tag.TAG_BYTE)
+                || (ad && !PosterNet.validCopiedPoster(photo))) {
             sp.displayClientMessage(Component.literal("§e复制数据无效或原图已缺失，请重新取样"), true);
             return;
         }
@@ -163,13 +180,32 @@ public class TrafficLightCopierItem extends Item {
             }
             state.getBlock().setPlacedBy(level, pos, state, sp, stack);
         }
-        if (level.getBlockEntity(pos) instanceof CityLampBlockEntity lamp && CityLampSpec.isAd(lamp.lampId())) {
-            PosterNet.applyCopiedPoster(sp, lamp, photo, data.getBoolean("AdHidden"));
-            sp.displayClientMessage(Component.literal(facing == null ? "§b广告配置已粘贴 · 灯款和朝向不变" : "§b已放置同款广告路灯"), true);
+        if (level.getBlockEntity(pos) instanceof CityLampBlockEntity lamp && CityLampSpec.isLamp(lamp.lampId())) {
+            if (facing == null) {
+                if (CityLampSpec.isAd(lamp.lampId())) PosterNet.applyCopiedPoster(sp, lamp, photo, data.getBoolean("AdHidden"));
+                sp.displayClientMessage(Component.literal("§b广告配置已粘贴 · 灯款和朝向不变"), true);
+            } else {
+                if (ad) PosterNet.applyCopiedPoster(sp, lamp, photo, data.getBoolean("AdHidden"));
+                int attached = 0;
+                if (data.contains(RoadSignCopyHelper.TAG_SIGNS, Tag.TAG_LIST)) {
+                    Direction src = Direction.from2DDataValue(data.contains(RoadSignCopyHelper.TAG_SRC_FACING)
+                            ? data.getInt(RoadSignCopyHelper.TAG_SRC_FACING) : facing.get2DDataValue());
+                    attached = RoadSignCopyHelper.paste(level, pos, src, facing, data, sp);
+                }
+                sp.displayClientMessage(Component.literal("§b已放置同款路灯" + (attached > 0 ? "，并附带 " + attached + " 块道路标牌" : "")), true);
+            }
         }
     }
 
     @Override public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext ctx) {
+        var clickedBlock = ctx.getLevel().getBlockState(ctx.getClickedPos()).getBlock();
+        // 直接可复制宿主不能被附近广告灯/挂屏的射线扫描抢走；CityLamp 仍交给 lampAction 区分广告款。
+        if (clickedBlock == ModBlocks.ROAD_SIGN.get() || clickedBlock == ModBlocks.TRAFFIC_LIGHT.get()
+                || clickedBlock == ModBlocks.GANTRY.get() || clickedBlock instanceof HighwayInfoScreenBlock
+                || clickedBlock instanceof FestivalPoleBlock
+                || clickedBlock instanceof DecorBlock db && "street_lamp".equals(db.getModelId())) {
+            return InteractionResult.PASS;
+        }
         return lampAction(ctx.getLevel(), ctx.getPlayer(), stack, ctx.getClickedPos());
     }
 
@@ -218,11 +254,73 @@ public class TrafficLightCopierItem extends Item {
         // 客户端那边的 BE 不一定同步到位，用 BE 判断会出现「点了没反应」。
         BlockState clicked = level.getBlockState(pos);
         if (clicked.getBlock() instanceof CityLampBlock) {
-            if (player != null) player.displayClientMessage(Component.literal("§7只有带可编辑广告牌的路灯可以复制"), true);
-            return InteractionResult.CONSUME;
+            if (!(level.getBlockEntity(pos) instanceof CityLampBlockEntity lamp)) return InteractionResult.PASS;
+            if (hasCopied(stack)) {
+                if (player != null) player.displayClientMessage(Component.literal("§e工具已有复制数据；潜行右击清空后可复制这盏路灯"), true);
+                return InteractionResult.CONSUME;
+            }
+            CompoundTag data = new CompoundTag();
+            data.putString("LampId", lamp.lampId());
+            data.putString("PosterName", lamp.getPosterName());
+            data.putBoolean("AdHidden", lamp.isAdHidden());
+            int attached = RoadSignCopyHelper.captureHost(level, pos, clicked, clicked.getValue(CityLampBlock.FACING), data);
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, data);
+            root.putString(TAG_KIND, KIND_LAMP);
+            if (player instanceof ServerPlayer sp) {
+                sp.inventoryMenu.broadcastChanges();
+                sp.containerMenu.broadcastChanges();
+            }
+            if (player != null) player.displayClientMessage(Component.literal("§b已复制路灯" + (attached > 0 ? "及其包围盒内 " + attached + " 块道路标牌" : "")), true);
+            return InteractionResult.SUCCESS;
         }
         boolean isLight = clicked.getBlock() == ModBlocks.TRAFFIC_LIGHT.get();
         boolean isGantry = clicked.getBlock() == ModBlocks.GANTRY.get();
+        if (clicked.getBlock() == ModBlocks.ROAD_SIGN.get()) {
+            if (!(level.getBlockEntity(pos) instanceof RoadSignBlockEntity be)) return InteractionResult.PASS;
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, be.saveWithoutMetadata().copy());
+            root.putString(TAG_KIND, KIND_ROAD_SIGN);
+            root.remove("HostBlockId");
+            if (player instanceof ServerPlayer sp) {
+                sp.inventoryMenu.broadcastChanges();
+                sp.containerMenu.broadcastChanges();
+            }
+            if (player != null) player.displayClientMessage(Component.literal("§b已复制道路标牌 §7（含上下槽牌面与自定义图片设置）"), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (clicked.getBlock() instanceof HighwayInfoScreenBlock
+                && level.getBlockEntity(pos) instanceof HighwayInfoScreenBlockEntity be) {
+            CompoundTag copied = be.saveWithoutMetadata().copy();
+            Direction src = clicked.getValue(HighwayInfoScreenBlock.FACING);
+            int attached = RoadSignCopyHelper.captureHost(level, pos, clicked, src, copied);
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, copied);
+            root.putString(TAG_KIND, KIND_INFO_SCREEN);
+            root.remove("HostBlockId");
+            if (player instanceof ServerPlayer sp) {
+                sp.inventoryMenu.broadcastChanges(); sp.containerMenu.broadcastChanges();
+            }
+            if (player != null) player.displayClientMessage(Component.literal("§b已复制高速信息屏" + (attached > 0 ? "，并带上 " + attached + " 块道路标牌" : "")), true);
+            return InteractionResult.SUCCESS;
+        }
+        boolean decorLamp = clicked.getBlock() instanceof FestivalPoleBlock
+                || clicked.getBlock() instanceof DecorBlock db && "street_lamp".equals(db.getModelId());
+        if (decorLamp && level.getBlockEntity(pos) != null) {
+            CompoundTag copied = level.getBlockEntity(pos).saveWithoutMetadata().copy();
+            Direction src = RoadSignCopyHelper.facingOf(clicked);
+            int attached = RoadSignCopyHelper.captureHost(level, pos, clicked, src, copied);
+            CompoundTag root = stack.getOrCreateTag();
+            root.put(TAG_COPIED, copied);
+            root.putString(TAG_KIND, KIND_DECOR_LAMP);
+            root.putString("HostBlockId", com.hzy.lupai.Lupai.MOD_ID + ":"
+                    + net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(clicked.getBlock()).getPath());
+            if (player instanceof ServerPlayer sp) {
+                sp.inventoryMenu.broadcastChanges(); sp.containerMenu.broadcastChanges();
+            }
+            if (player != null) player.displayClientMessage(Component.literal("§b已复制路灯灯杆" + (attached > 0 ? "，并带上 " + attached + " 块道路标牌" : "")), true);
+            return InteractionResult.SUCCESS;
+        }
         com.hzy.lupai.Lupai.LOG.info("[copier] useOn pos={} 服务端 shift={} 点中灯杆={} BE={} stackHasCopied={}",
                 pos, player != null && player.isShiftKeyDown(), isLight,
                 level.getBlockEntity(pos) == null ? "null" : level.getBlockEntity(pos).getClass().getSimpleName(),
@@ -233,15 +331,18 @@ public class TrafficLightCopierItem extends Item {
                 return InteractionResult.PASS;
             }
             CompoundTag copied = gbe.saveWithoutMetadata();
+            int attached = RoadSignCopyHelper.captureHost(level, pos, clicked, clicked.getValue(GantryBlock.FACING), copied);
             CompoundTag root = stack.getOrCreateTag();
             root.put(TAG_COPIED, copied);
             root.putString(TAG_KIND, KIND_GANTRY);
+            root.remove("HostBlockId");
             int gslots = 0;
             int gn = Math.min(GantryBlockEntity.MAX_SLOTS, gbe.getArmLength());
             for (int i = 0; i < gn; i++) if (gbe.getKind(i) != GantryBlockEntity.KIND_EMPTY) gslots++;
             if (player != null) {
                 player.displayClientMessage(Component.literal(
-                                "§b已复制龙门架 §7横杆 " + gbe.getArmLength() + " 格、挂件 " + gslots + " 个")
+                                "§b已复制龙门架 §7横杆 " + gbe.getArmLength() + " 格、挂件 " + gslots + " 个"
+                                        + (attached > 0 ? "、道路标牌 " + attached + " 块" : ""))
                         .withStyle(ChatFormatting.WHITE), true);
             }
             if (player instanceof ServerPlayer sp) {
@@ -255,9 +356,11 @@ public class TrafficLightCopierItem extends Item {
                 return InteractionResult.PASS;
             }
             CompoundTag copied = snapshot(tbe);
+            int attached = RoadSignCopyHelper.captureHost(level, pos, clicked, clicked.getValue(TrafficLightBlock.FACING), copied);
             CompoundTag root = stack.getOrCreateTag();
             root.put(TAG_COPIED, copied);
             root.putString(TAG_KIND, KIND_LIGHT);
+            root.remove("HostBlockId");
             int slots = 0;
             for (int i = 0; i < tbe.getArmLength(); i++) {
                 if (tbe.getSlot(i) != TrafficLightBlockEntity.SLOT_EMPTY) slots++;
@@ -265,7 +368,8 @@ public class TrafficLightCopierItem extends Item {
             if (player != null) {
                 player.displayClientMessage(Component.literal(
                                 "§b已复制灯杆 §7横杆 " + tbe.getArmLength() + " 格、挂件 " + slots + " 个"
-                                        + (tbe.isRoadManual() ? "、路名（手动）" : "、路名将自动重取"))
+                                        + (tbe.isRoadManual() ? "、路名（手动）" : "、路名将自动重取")
+                                        + (attached > 0 ? "、道路标牌 " + attached + " 块" : ""))
                         .withStyle(ChatFormatting.WHITE), true);
             }
             // 服务端改完立刻把物品同步回客户端：图标变「已装填」，再点地面就不会被拦
@@ -297,9 +401,55 @@ public class TrafficLightCopierItem extends Item {
         // （TrafficLightBlock.getStateForPlacement: FACING = 玩家水平朝向的反方向），
         // 不再沿用复制源那根杆的朝向 —— 从别的路口复制过来时朝向本来就该按当前位置定。
         Direction dir = ctx.getHorizontalDirection().getOpposite();
+        String copiedKind = tag.getString(TAG_KIND);
+        if (KIND_ROAD_SIGN.equals(copiedKind)) {
+            BlockState state = ModBlocks.ROAD_SIGN.get().defaultBlockState().setValue(RoadSignBlock.FACING, dir);
+            level.setBlockAndUpdate(target, state);
+            if (level.getBlockEntity(target) instanceof RoadSignBlockEntity be) {
+                be.load(copied.copy());
+                be.sync();
+            }
+            if (player != null) player.displayClientMessage(Component.literal("§b道路标牌已摆放 §7（牌面设置照搬）"), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (KIND_INFO_SCREEN.equals(copiedKind)) {
+            BlockState state = ModBlocks.HIGHWAY_INFO_SCREEN.get().defaultBlockState()
+                    .setValue(HighwayInfoScreenBlock.FACING, dir);
+            level.setBlockAndUpdate(target, state);
+            if (level.getBlockEntity(target) instanceof HighwayInfoScreenBlockEntity be) {
+                Direction src = Direction.from2DDataValue(copied.contains(RoadSignCopyHelper.TAG_SRC_FACING)
+                        ? copied.getInt(RoadSignCopyHelper.TAG_SRC_FACING) : dir.get2DDataValue());
+                be.load(copied.copy());
+                be.sync();
+                int attached = RoadSignCopyHelper.paste(level, target, src, dir, copied, player);
+                if (player != null) player.displayClientMessage(Component.literal("§b高速信息屏已摆放" + (attached > 0 ? "，并附带 " + attached + " 块道路标牌" : "")), true);
+            }
+            return InteractionResult.SUCCESS;
+        }
+        if (KIND_DECOR_LAMP.equals(copiedKind)) {
+            Block host = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(
+                    new ResourceLocation(tag.getString("HostBlockId")));
+            if (host == null) return InteractionResult.PASS;
+            BlockState state = host.defaultBlockState();
+            if (state.hasProperty(com.hzy.lupai.block.FestivalPoleBlock.FACING))
+                state = state.setValue(com.hzy.lupai.block.FestivalPoleBlock.FACING, dir);
+            level.setBlockAndUpdate(target, state);
+            if (level.getBlockEntity(target) != null) {
+                level.getBlockEntity(target).load(copied.copy());
+                level.getBlockEntity(target).setChanged();
+                if (level.getBlockEntity(target) instanceof DecorBlockEntity dbe) dbe.sync();
+            }
+            state.getBlock().setPlacedBy(level, target, state, player, stack);
+            Direction src = Direction.from2DDataValue(copied.contains(RoadSignCopyHelper.TAG_SRC_FACING)
+                    ? copied.getInt(RoadSignCopyHelper.TAG_SRC_FACING) : dir.get2DDataValue());
+            int attached = RoadSignCopyHelper.paste(level, target, src, dir, copied, player);
+            if (player != null) player.displayClientMessage(Component.literal("§b路灯灯杆已摆放" + (attached > 0 ? "，并附带 " + attached + " 块道路标牌" : "")), true);
+            return InteractionResult.SUCCESS;
+        }
         if (hasLamp(stack)) {
             if (player instanceof ServerPlayer sp && canUseLamp(sp, target) && sp.mayUseItemAt(target, ctx.getClickedFace(), stack))
-                applyLamp(sp, stack, target, dir);
+                applyLamp(sp, stack, target, CityLampSpec.defaultFacing(
+                        stack.getTag().getCompound(TAG_COPIED).getString("LampId"), ctx.getHorizontalDirection()));
             return InteractionResult.SUCCESS;
         }
         if (KIND_GANTRY.equals(tag.getString(TAG_KIND))) {
@@ -319,9 +469,13 @@ public class TrafficLightCopierItem extends Item {
             gbe.load(d.copy());
             gbe.sync();
         }
+        Direction src = Direction.from2DDataValue(d.contains(RoadSignCopyHelper.TAG_SRC_FACING)
+                ? d.getInt(RoadSignCopyHelper.TAG_SRC_FACING) : dir.get2DDataValue());
+        int attached = RoadSignCopyHelper.paste(level, target, src, dir, d, player);
         if (player != null) {
             player.displayClientMessage(
-                    Component.literal("§b龙门架已摆放 §7（朝向按当前位置，槽位配置照搬）"), true);
+                    Component.literal("§b龙门架已摆放 §7（朝向按当前位置，槽位配置照搬"
+                            + (attached > 0 ? "，并附带 " + attached + " 块道路标牌" : "") + "）"), true);
         }
     }
 
@@ -333,6 +487,9 @@ public class TrafficLightCopierItem extends Item {
         int[] slots = new int[n];
         for (int i = 0; i < n; i++) slots[i] = tbe.getSlot(i);
         d.putIntArray("Slots", slots);
+        int[] roundIcons = new int[n];
+        for (int i = 0; i < n; i++) roundIcons[i] = tbe.getSlotRoundIcon(i);
+        d.putIntArray("RoundIcons", roundIcons);
         d.putInt("Facing", tbe.getFacing());
         // 横式灯箱（horizontal）以前漏了：复制横灯过去会变回竖灯
         d.putBoolean("Horizontal", tbe.isHorizontal());
@@ -355,6 +512,8 @@ public class TrafficLightCopierItem extends Item {
             tbe.setArmLength(d.contains("ArmLength") ? d.getInt("ArmLength") : tbe.getArmLength());
             int[] slots = d.getIntArray("Slots");
             for (int i = 0; i < slots.length; i++) tbe.setSlot(i, slots[i]);
+            int[] roundIcons = d.getIntArray("RoundIcons");
+            for (int i = 0; i < roundIcons.length; i++) tbe.setSlotRoundIcon(i, roundIcons[i]);
             tbe.setDirImage(d.getString("DirImage"));
             tbe.setHorizontal(d.getBoolean("Horizontal"));
             tbe.setRoadManual(d.getBoolean("RoadManual"));
@@ -368,9 +527,13 @@ public class TrafficLightCopierItem extends Item {
             }
             tbe.sync();
         }
+        Direction src = Direction.from2DDataValue(d.contains(RoadSignCopyHelper.TAG_SRC_FACING)
+                ? d.getInt(RoadSignCopyHelper.TAG_SRC_FACING) : dir.get2DDataValue());
+        int attached = RoadSignCopyHelper.paste(level, target, src, dir, d, player);
         if (player != null) {
             player.displayClientMessage(
-                    Component.literal("§b灯杆已摆放 §7（自动路名会按新位置重新获取）"), true);
+                    Component.literal("§b灯杆已摆放 §7（自动路名会按新位置重新获取"
+                            + (attached > 0 ? "，并附带 " + attached + " 块道路标牌" : "") + "）"), true);
         }
     }
 }

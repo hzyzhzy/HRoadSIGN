@@ -1,9 +1,16 @@
 package com.hzy.lupai.block;
 
+import net.minecraft.core.Direction;
 import java.util.Map;
 
 public final class CityLampSpec {
     private CityLampSpec() {}
+
+    /** 批量摆放工具可选的全部路灯：七款城市路灯 + 旧道路路灯 + 中国结节庆灯杆。 */
+    public static final String[] PLACER_LAMP_IDS = {
+            "lamp_crescent", "lamp_solar", "lamp_magnolia", "lamp_weather", "lamp_knot", "lamp_ribbon", "lamp_ink",
+            "street_lamp", "festival_pole"
+    };
 
     // 南向模型，以灯座中心为原点。渲染、射线和模型生成共用可视窗口，不包括外框。
     public record Panel(float x, float y, float width, float height, float z) {
@@ -21,6 +28,34 @@ public final class CityLampSpec {
     public static boolean isAd(String id) { return !"lamp_weather".equals(id) && PANELS.containsKey(id); }
     public static boolean isLamp(String id) {
         return id != null && (PANELS.containsKey(id) || id.equals("lamp_magnolia") || id.equals("lamp_ink"));
+    }
+
+    /** 模型局部灯头所在的 X 侧：-1 左、+1 右、0 对称花冠。 */
+    public static int headSide(String id) {
+        return switch (id == null ? "" : id) {
+            case "lamp_crescent", "lamp_ink" -> -1;
+            case "lamp_magnolia" -> 0;
+            default -> 1;
+        };
+    }
+
+    /**
+     * 把世界中的灯头指向换算成方块的 FACING 状态。模型局部 +X 在 FACING=SOUTH 时朝东，
+     * 所以 +X 灯头需要逆时针转一个档，-X 灯头需要顺时针转一个档。
+     */
+    public static Direction facingForHead(String id, Direction headDir) {
+        return headSide(id) < 0 ? headDir.getCounterClockWise() : headDir.getClockWise();
+    }
+
+    /** 默认摆放：灯头朝玩家左侧；对称花冠保持自然朝向，旧双臂灯杆不在七款之列。 */
+    public static Direction defaultFacing(String id, Direction playerDir) {
+        Direction left = playerDir.getCounterClockWise();
+        return headSide(id) == 0 ? playerDir : facingForHead(id, left);
+    }
+
+    /** 由世界灯头指向反推给定 FACING 下模型灯头实际指向（供界面显示）。 */
+    public static Direction headDirection(String id, Direction facing) {
+        return headSide(id) < 0 ? facing.getClockWise() : facing.getCounterClockWise();
     }
 
     public static int[][] lightOffsets(String id) {

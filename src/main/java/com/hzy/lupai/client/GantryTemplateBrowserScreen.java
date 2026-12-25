@@ -13,7 +13,10 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -30,6 +33,7 @@ public class GantryTemplateBrowserScreen extends Screen {
     private int hpos = -1;
     private Path dir;
     private final List<Path> entries = new ArrayList<>();
+    private final Map<Path, String> aspectLabels = new HashMap<>();
     private int page = 0, selected = -1;
     private EditBox input;
     /** 0=无；1=新建文件夹名称；2=导入模板的本机路径 */
@@ -61,13 +65,17 @@ public class GantryTemplateBrowserScreen extends Screen {
 
     private void reload() {
         entries.clear();
+        aspectLabels.clear();
         try (var st = Files.list(dir)) {
             List<Path> all = new ArrayList<>();
             st.forEach(all::add);
             all.sort(Comparator.comparing((Path p) -> !Files.isDirectory(p)).thenComparing(p -> p.getFileName().toString().toLowerCase()));
             for (Path p : all) {
                 if (Files.isDirectory(p)) entries.add(p);
-                else if (p.getFileName().toString().endsWith(".lupai.txt")) entries.add(p);
+                else if (p.getFileName().toString().endsWith(".lupai.txt")) {
+                    entries.add(p);
+                    aspectLabels.put(p, readAspectLabel(p));
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -76,6 +84,29 @@ public class GantryTemplateBrowserScreen extends Screen {
     }
 
     private int pages() { return Math.max(1, (entries.size() + PER - 1) / PER); }
+
+    /** 每条模板直接显示保存的牌面宽高比；旧模板没有 A 字段时标明默认比例。 */
+    private static String readAspectLabel(Path file) {
+        String result = "默认比例";
+        try {
+            for (String line : Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {
+                if (!line.startsWith("A\t")) continue;
+                float a = Float.parseFloat(line.substring(2).trim());
+                if (!Float.isFinite(a) || a <= 0f) break;
+                int bestW = 1, bestH = 1;
+                double bestErr = Double.MAX_VALUE;
+                for (int h = 1; h <= 64; h++) {
+                    int w = Math.max(1, Math.round(a * h));
+                    double err = Math.abs(a - (double) w / h);
+                    if (err < bestErr - 1e-9) { bestErr = err; bestW = w; bestH = h; }
+                }
+                result = bestErr <= 0.0015 ? "比例 " + bestW + ":" + bestH
+                        : String.format(Locale.ROOT, "比例 %.3f:1", a);
+                break;
+            }
+        } catch (Throwable ignored) { }
+        return result;
+    }
 
     @Override
     protected void init() {
@@ -191,7 +222,18 @@ public class GantryTemplateBrowserScreen extends Screen {
             LupaiUi.rr(g, rowX, y, rowX + rowW, y + rowH, rowH / 2, sel ? 0xFF224A7A : (hov ? LupaiUi.ELEV_HOVER : LupaiUi.CARD));
             String nm = p.getFileName().toString();
             boolean isDir = Files.isDirectory(p);
-            g.drawString(this.font, (isDir ? "§b▸ " : "§f  ") + nm, rowX + 10, y + (rowH - 8) / 2, 0xFFFFFFFF);
+            int ty = y + (rowH - 8) / 2;
+            if (isDir) {
+                g.drawString(this.font, "§b▸ " + nm, rowX + 10, ty, 0xFFFFFFFF);
+            } else {
+                String ratio = aspectLabels.getOrDefault(p, "默认比例");
+                int ratioW = this.font.width(ratio);
+                int nameSpace = Math.max(24, rowW - 34 - ratioW - 8);
+                String shown = this.font.width(nm) > nameSpace
+                        ? this.font.plainSubstrByWidth(nm, Math.max(12, nameSpace - 8)) + "…" : nm;
+                g.drawString(this.font, "§f  " + shown, rowX + 10, ty, 0xFFFFFFFF);
+                g.drawString(this.font, "§b" + ratio, rowX + rowW - 10 - ratioW, ty, 0xFFFFFFFF);
+            }
         }
         if (!msg.isEmpty()) g.drawString(this.font, msg, 12, this.height - 70, 0xFF8ED4FF);
         for (Btn b : btns) {

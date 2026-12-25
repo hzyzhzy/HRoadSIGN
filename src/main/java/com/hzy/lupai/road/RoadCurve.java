@@ -16,14 +16,14 @@ import net.minecraft.world.phys.Vec3;
   * 的 t 是按这段水平弧长的比例，而不是 Bezier 参数。</p>
   *
   * <p>纵断面：按水平桩长 s∈[0,L] 的五次 Hermite 多项式，精确通过 yA/yB 与两端坡度。
-  * gradeA/gradeB 是沿原节点 dir 正方向、每前进 1 格水平距离的升高百分比，夹在 [-30,30]；
+ * gradeA/gradeB 是沿原节点 dir 正方向、每前进 1 格水平距离的升高百分比，夹在 [-360,360]；
   * 行进切向与原 dir 相反时自动反号。设 θ=atan(坡度小数)，自动半径 Rauto=L/|θB-θA|；
   * 若两端坡度相同而高度差不闭合，以平均坡度与实际高差的差来计算自动尺度。
   * 配置 radius∈(0,10000] 时，有效半径 Reff=max(radius, Rauto/4)，端点的竖向密切圆曲率
   * 大小恰为 1/Reff（单位：格），即实际用了半径而不是只保存数值。除以 4 的限幅只在半径小到
   * 曲率过高时生效，避免短段发生夸张摆动；θ 不变且高差闭合的直线保持零曲率。</p>
   *
-  * <p>超高：bank 是最大外倾角（度），夹在 [0,15]。实际角度为
+ * <p>超高：bank 是最大外倾角（度），夹在 [-360,360]，负值反向倾斜。实际角度为
   * bank · (|κh(t)|/max|κh|) · sin²(πt)；κh 是平面带符号曲率，正表示向右转。
   * 因此直线为 0，S 弯在拐点回正，两端平滑收到 0；右转时左侧（right&lt;0）为外侧并抬高，
   * 左转时右侧（right&gt;0）为外侧并抬高，中心线高程不变。right 为正沿行进方向右侧，
@@ -36,8 +36,8 @@ public final class RoadCurve {
     private static final int SNAP_STEPS = 24;
     private static final int ARC_SEGMENTS = 64;
     private static final double MIN_CHORD = 1.0e-6;
-    private static final double GRADE_LIMIT = 30.0;
-    private static final double BANK_LIMIT = 15.0;
+    private static final double GRADE_LIMIT = 360.0;
+    private static final double BANK_LIMIT = 360.0;
     private static final double RADIUS_LIMIT = 10000.0;
     private static final double RADIUS_CURVATURE_FACTOR = 4.0;
     private static final double ANGLE_EPS = 1.0e-12;
@@ -53,6 +53,51 @@ public final class RoadCurve {
             0.4786286704993665, 0.2369268850561891
     };
 
+    public record RailSample(Vec3 pos, double roll) {
+        public RailSample {
+            if (!Double.isFinite(pos.x) || !Double.isFinite(pos.y) || !Double.isFinite(pos.z) || !Double.isFinite(roll))
+                throw new IllegalArgumentException("轨道采样存在无效值");
+        }
+    }
+    public record RailPath(double distance, java.util.List<RailSample> samples) {
+        public RailPath {
+            samples=java.util.List.copyOf(samples);
+            if (!(distance>0 && distance<=4096) || samples.size()<2 || samples.size()>16385)
+                throw new IllegalArgumentException("轨道长度或采样数超限");
+        }
+        // 路段是每格渲染查表的键，不能每次都遍历整条轨道的采样点。
+        @Override public int hashCode() {return 31*Double.hashCode(distance)+samples.size();}
+        private Vec3 tangent(int i) {
+            int a=Math.max(0,i-1), b=Math.min(samples.size()-1,i+1);
+            return samples.get(b).pos.subtract(samples.get(a).pos).scale(1.0/(b-a));
+        }
+        Frame frame(double t,double right,double up) {
+            double s=unit(t)*(samples.size()-1);
+            int i=Math.min((int)s,samples.size()-2);
+            double u=s-i, v=1-u;
+            var a=samples.get(i);var b=samples.get(i+1);
+            var ta=tangent(i);var tb=tangent(i+1);
+            var delta=b.pos.subtract(a.pos);
+            var center=a.pos.add(delta.scale(u*u*(3-2*u))).add(ta.scale(u*v*v)).subtract(tb.scale(u*u*v));
+            var f=delta.scale(6*u*v).add(ta.scale(v*(1-3*u))).add(tb.scale(u*(3*u-2))).normalize();
+            double yaw=Math.atan2(-f.x,f.z),pitch=-Math.atan2(f.y,Math.hypot(f.x,f.z));
+            double roll=a.roll*v+b.roll*u;
+            var horizontal=new Vec3(-Math.cos(yaw),0,-Math.sin(yaw));
+            var r=horizontal.scale(Math.cos(roll)).add(horizontal.cross(f).scale(Math.sin(roll)));
+            var normal=r.cross(f);
+            // 轨道落在模板底层顶面，沿断面法向扣除一格，而非沿世界 Y 平移。
+            return new Frame(center.add(r.scale(right)).add(normal.scale(up-1)),(float)Math.toDegrees(yaw),
+                    (float)Math.toDegrees(pitch),(float)Math.toDegrees(roll),f,r,normal);
+        }
+    }
+    private RailPath rail;
+    boolean extendA,extendB;
+    public static RoadCurve follow(RailPath path) {
+        Vec3 a=path.samples.get(0).pos,b=path.samples.get(path.samples.size()-1).pos;
+        var curve=new RoadCurve(true,a.x,a.z,b.x-a.x,b.z-a.z,a.y,b.y,0,1,0,0,0,0,0,0);
+        curve.rail=path;
+        return curve;
+    }
     private final boolean degenerate;
     private final double x0, z0, dx, dz, y0, y1;
     // 正常曲线：h1=C1-P0=d*mA，h2=C2-P0=Δ-d*mB；退化时 h1 存放回退前向单位矢量。
@@ -139,7 +184,7 @@ public final class RoadCurve {
         double chord = Math.hypot(dx, dz);
         int a = Math.floorMod(dirA, SNAP_STEPS);
         int b = Math.floorMod(dirB, SNAP_STEPS);
-        double bankMax = clampInput(bank, 0.0, BANK_LIMIT);
+        double bankMax = clampInput(bank, -BANK_LIMIT, BANK_LIMIT);
         double requestedR = clampInput(radius, 0.0, RADIUS_LIMIT);
         double ga = clampInput(gradeA, -GRADE_LIMIT, GRADE_LIMIT) / 100.0;
         double gb = clampInput(gradeB, -GRADE_LIMIT, GRADE_LIMIT) / 100.0;
@@ -172,7 +217,7 @@ public final class RoadCurve {
 
     /** 水平曲线总弧长，单位格（不含高程差）。 */
     public double length() {
-        return length;
+        return rail==null?length:rail.distance;
     }
 
     /**
@@ -180,6 +225,7 @@ public final class RoadCurve {
       * right 是沿行进方向右侧的水平横向格数，负值在左侧。返回值有限，外倾角已计入 y。
      */
     public Vec3 point(double t, double right) {
+        if(rail!=null)return rail.frame(t,right,0).position();
         double tt = unit(t);
         double r = Double.isFinite(right) ? right : 0.0;
         if (degenerate) {
@@ -214,19 +260,22 @@ public final class RoadCurve {
     }
 
     public Frame frame(double t, double right, double up) {
-        Vec3 p = point(t, right).add(0, up, 0);
-        Vec3 a = point(t, right), b = point(Math.min(1, t + 1e-4), right);
-        if (b.subtract(a).lengthSqr() < 1e-16) b = point(Math.max(0, t - 1e-4), right);
-        Vec3 f = b.subtract(a).normalize();
-        double yaw = Math.toDegrees(Math.atan2(-f.x, f.z));
-        double pitch = -Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, f.y))));
-        Vec3 center = point(t, 0);
-        Vec3 left = point(t, -0.5), rightSide = point(t, 0.5);
-        double roll = Math.toDegrees(Math.atan2(rightSide.y - left.y, 1.0));
-        Vec3 r = new Vec3(-f.z, 0, f.x).normalize();
-        Vec3 u = r.cross(f).normalize();
-        if (u.y < 0) u = u.scale(-1);
-        return new Frame(p, (float) yaw, (float) pitch, (float) roll, f, r, u);
+        if(rail!=null)return rail.frame(t,right,up);
+        double tt = unit(t), param = degenerate ? 0 : parameterAtFraction(tt);
+        double vx = degenerate ? h1x : derivX(param), vz = degenerate ? h1z : derivZ(param);
+        double yaw = Math.atan2(-vx, vz), pitch = -Math.atan(gradePercentAt(tt) / 100);
+        double k = degenerate ? 0 : signedCurvatureAtU(param);
+        double roll = -Math.signum(k) * Math.toRadians(effectiveBankDeg(tt, k));
+        Vec3 lateral = new Vec3(-Math.cos(yaw), 0, -Math.sin(yaw));
+        Vec3 f = new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+        Vec3 r = lateral.scale(Math.cos(roll)).add(lateral.cross(f).scale(Math.sin(roll)));
+        Vec3 u = r.cross(f);
+        Vec3 center = degenerate
+                ? new Vec3(x0 + dx * tt, y0 + (y1 - y0) * tt, z0 + dz * tt)
+                : new Vec3(evalX(param), stationElevation(tt), evalZ(param));
+        Vec3 p = center.add(r.scale(right)).add(u.scale(up));
+        return new Frame(p, (float) Math.toDegrees(yaw), (float) Math.toDegrees(pitch),
+                (float) Math.toDegrees(roll), f, r, u);
     }
 
     /** 平面带符号曲率，单位 1/格。正值为向右转（从 +Z 转向 -X 的一侧）。 */
@@ -236,8 +285,9 @@ public final class RoadCurve {
         return signedCurvatureAtU(parameterAtFraction(tt));
     }
 
-    /** 当前断面实际采用的超高角（度），恒为非负且不超过输入上限 [0,15]。 */
+    /** 当前断面实际采用的超高角（度），带符号且绝对值不超过输入上限 [-360,360]。 */
     public double bankDegreesAt(double t) {
+        if(rail!=null)return rail.frame(t,0,1).rollDeg();
         if (degenerate) return 0.0;
         double tt = unit(t);
         double kappa = signedCurvatureAtU(parameterAtFraction(tt));
@@ -246,6 +296,7 @@ public final class RoadCurve {
 
     /** 沿行进方向的当前纵坡（百分比，升高为正；相对于水平弧长）。 */
     public double gradePercentAt(double t) {
+        if(rail!=null){var f=rail.frame(t,0,1).forward();return 100*f.y/Math.max(1e-9,Math.hypot(f.x,f.z));}
         double tt = unit(t);
         if (degenerate) {
             if (!(length > 0.0)) return 0.0;
@@ -347,12 +398,14 @@ public final class RoadCurve {
     // 超高：曲率分布 × 平滑端包络
 
     private double effectiveBankDeg(double t, double kappa) {
-        if (degenerate || bankLimitDeg <= 0.0 || maxAbsCurvature <= CURVATURE_EPS) return 0.0;
+        if (degenerate || Math.abs(bankLimitDeg) <= 0.0 || maxAbsCurvature <= CURVATURE_EPS) return 0.0;
         if (t <= 0.0 || t >= 1.0 || kappa == 0.0) return 0.0;
         double share = Math.min(1.0, Math.abs(kappa) / maxAbsCurvature);
         double s = Math.sin(Math.PI * t);
-        double angle = bankLimitDeg * share * s * s;
-        return Math.max(0.0, Math.min(bankLimitDeg, angle));
+        double mag = Math.abs(bankLimitDeg);
+        double angle = mag * share * s * s;
+        double clamped = Math.max(0.0, Math.min(mag, angle));
+        return Math.copySign(clamped, bankLimitDeg);
     }
 
     // 平面三次 Bezier、弧长表和弧长反算

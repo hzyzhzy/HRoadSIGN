@@ -1,6 +1,7 @@
 package com.hzy.lupai.client;
 
 import com.hzy.lupai.block.RoadSignBlockEntity;
+import com.hzy.lupai.block.RoadSignLayout;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -31,6 +32,8 @@ public final class RoadSignBars {
     private record Clip(int slot, int shape, int icon) {}
     private record Clipped(Face face, float[] xs) {}
     private static final java.util.Map<Clip, List<Clipped>> CLIPS = new java.util.HashMap<>();
+    private static final float BAR_FRONT_Z = 0.059375f;
+    private static final float BAR_TO_PLATE_SHIFT = RoadSignRenderer.PLATE_BACK_LOCAL_Z - BAR_FRONT_Z;
     private static List<Face> FACES;
     private static boolean tried;
 
@@ -95,11 +98,21 @@ public final class RoadSignBars {
             if (!be.isEnabled(slot)) continue;
             int shape = be.getShape(slot), icon = be.getIcon(slot);
             if (icon < 0) icon = SignFlagLibrary.firstOfShape(shape);
+            boolean rect = shape == RoadSignLayout.RECT_SHAPE;
+            float rectHalf = Math.max(0.18f, be.getRectW(slot) * 0.5f - 0.08f);
             for (Clipped part : CLIPS.computeIfAbsent(new Clip(slot, shape, icon), RoadSignBars::clip)) {
                 Face f = part.face;
                 float[] xs = part.xs;
                 for (int i = 0; i < 4; i++) {
-                    vc.vertex(m, xs[i], f.y[i], f.z[i]).color(255, 255, 255, 255)
+                    float z = f.z[i];
+                    if (z > 0f) z += BAR_TO_PLATE_SHIFT;
+                    float x = xs[i];
+                    if (rect) {
+                        // 矩形牌后横支撑按实际牌宽展开，不沿用旧固定轮廓宽度。
+                        final float origCenter = -0.0155f, origHalf = 0.4065f;
+                        x = Math.max(-rectHalf, Math.min(rectHalf, (f.x[i] - origCenter) / origHalf * rectHalf));
+                    }
+                    vc.vertex(m, x, f.y[i], z).color(255, 255, 255, 255)
                             .uv(f.u[i], f.v[i]).overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).uv2(light)
                             .normal(nm, f.nx[i], f.ny[i], f.nz[i]).endVertex();
                 }

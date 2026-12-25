@@ -71,6 +71,8 @@ public class SignBlockEntity extends BlockEntity {
         super(ModBlocks.SIGN_BE.get(), pos, state);
     }
 
+    private net.minecraft.world.phys.AABB renderBounds;
+
     /**
       * 渲染包围盒 = 整个模型（宽 15 / 高 12 / 深 15）。
       * <p>
@@ -79,6 +81,13 @@ public class SignBlockEntity extends BlockEntity {
      */
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private net.minecraft.world.phys.AABB computeRenderBounds() {
         BlockPos p = getBlockPos();
         return new net.minecraft.world.phys.AABB(
                 p.getX() - 7.0, p.getY() - 1.0, p.getZ() - 7.0,
@@ -86,6 +95,29 @@ public class SignBlockEntity extends BlockEntity {
     }
 
     // 访问器
+
+    private String textureSignature;
+    private BlockState textureState;
+    private long textureRevision;
+    private int textureTextHash;
+
+    public String textureSignature(long revision, int textHash) {
+        return textureState == getBlockState() && textureRevision == revision && textureTextHash == textHash
+                ? textureSignature : null;
+    }
+
+    public void rememberTextureSignature(long revision, int textHash, String signature) {
+        textureState = getBlockState();
+        textureRevision = revision;
+        textureTextHash = textHash;
+        textureSignature = signature;
+    }
+
+    @Override
+    public void setChanged() {
+        textureSignature = null;
+        super.setChanged();
+    }
 
     public int getSignType() { return signType; }
 
@@ -300,6 +332,7 @@ public class SignBlockEntity extends BlockEntity {
 
     @Override
     public void load(CompoundTag tag) {
+        textureSignature = null;
         super.load(tag);
         signType = tag.getInt("SignType");
         theme = tag.contains("Theme") ? tag.getString("Theme") : "classic";

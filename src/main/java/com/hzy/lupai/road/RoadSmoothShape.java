@@ -4,162 +4,140 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.ArrayVoxelShape;
 import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/**
-  * 连续高度场碰撞形状：把每格 1/8 占用体素只当作“顶面高度采样”，用双线性插值得到连续曲面，
-  * 竖向 collide 按解析高度返回，不再出现 1/8 格台阶。X/Z 水平碰撞仍按格内实心柱保守处理。
-  * 是既有 VoxelShape 接口的子类，可被原版玩家/生物物理的 Shapes.collide 调用。
- */
+/** 保留真实占用网格供裁剪和并集使用；仅连续实心柱的顶面使用插值。 */
 final class RoadSmoothShape extends ArrayVoxelShape {
     private static final int N = RoadSurfaces.N;
-    private final double[] height = new double[N * N]; // 每列最高占用顶面，0 表示空
-    private final double minY, maxY;
-    private final AABB bounds;
-    private final VoxelShape fallback;
+    private static final double EPS = 1e-7;
+    private static final double[] LOCAL = coords(0);
+    private final BitSetDiscreteVoxelShape grid;
+    private final double[] height;
+    private final double ox, oy, oz;
 
     RoadSmoothShape(long[] mask) {
-        super(bits(mask), coords(), coords(), coords());
-        double lo = 1, hi = 0;
-        for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
-            double top = 0;
-            for (int y = N - 1; y >= 0; y--) {
-                int bit = x + y * N + z * N * N;
-                if ((mask[bit >>> 6] & (1L << (bit & 63))) != 0) { top = (y + 1.0) / N; break; }
-            }
-            height[x + z * N] = top;
-            if (top > 0) { lo = Math.min(lo, top); hi = Math.max(hi, top); }
-        }
-        if (hi <= 0) { lo = 0; hi = 0; }
-        minY = lo; maxY = hi;
-        bounds = hi > 0 ? new AABB(0, lo, 0, 1, hi, 1) : new AABB(0, 0, 0, 0, 0, 0);
-        BitSetDiscreteVoxelShape grid = new BitSetDiscreteVoxelShape(N, N, N);
-        for (int i = 0; i < 8; i++) for (int b = 0; b < 64; b++)
-            if ((mask[i] & (1L << b)) != 0) {
-                int v = i * 64 + b;
-                grid.fill(v % N, (v / N) % N, v / (N * N));
-            }
-        fallback = new RoadSmoothShape.Grid(grid);
+        this(bits(mask), 0, 0, 0, null);
     }
 
-    private static final class Grid extends ArrayVoxelShape {
-        Grid(BitSetDiscreteVoxelShape grid) { super(grid, coords(), coords(), coords()); }
+    private RoadSmoothShape(BitSetDiscreteVoxelShape grid, double x, double y, double z, double[] heights) {
+        super(grid, x == 0 ? LOCAL : coords(x), y == 0 ? LOCAL : coords(y), z == 0 ? LOCAL : coords(z));
+        this.grid = grid;
+        ox = x; oy = y; oz = z;
+        height = heights == null ? heights(grid) : heights;
     }
 
-    private static double[] coords() {
+    private static double[] coords(double offset) {
         double[] c = new double[N + 1];
-        for (int i = 0; i <= N; i++) c[i] = i / (double) N;
+        for (int i = 0; i <= N; i++) c[i] = offset + i / (double) N;
         return c;
     }
 
     private static BitSetDiscreteVoxelShape bits(long[] mask) {
-        BitSetDiscreteVoxelShape b = new BitSetDiscreteVoxelShape(1, 1, 1);
-        b.fill(0, 0, 0);
-        return b;
+        BitSetDiscreteVoxelShape grid = new BitSetDiscreteVoxelShape(N, N, N);
+        for (int z = 0; z < N; z++) {
+            for (long row = mask[z]; row != 0; row &= row - 1) {
+                int bit = Long.numberOfTrailingZeros(row);
+                grid.fill(bit % N, bit / N, z);
+            }
+        }
+        return grid;
     }
 
-    boolean empty() { return maxY <= 0; }
+    private static double[] heights(BitSetDiscreteVoxelShape grid) {
+        double[] heights = new double[N * N];
+        for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
+            int y = 0;
+            while (y < N && grid.isFull(x, y, z)) y++;
+            heights[x + z * N] = y / (double) N;
+            // 不把墙脚和路面之间的高度突变插值成可攀爬的斜坡。
+            if ((x>0 && Math.abs(heights[x-1+z*N]-heights[x+z*N])>.25)
+                    || (z>0 && Math.abs(heights[x+(z-1)*N]-heights[x+z*N])>.25)) return new double[0];
+            for (; y < N; y++) if (grid.isFull(x, y, z)) return new double[0];
+        }
+        return heights;
+    }
 
-    /** 双线性连续高度（格内局部 0..1 坐标）。 */
+    void accumulate(long[] mask) {
+        for(int z=0;z<N;z++) for(int y=0;y<N;y++) for(int x=0;x<N;x++)
+            if(grid.isFull(x,y,z)) mask[z]|=1L<<(x+y*N);
+    }
+
     double heightAt(double x, double z) {
-        double fx = Math.max(0, Math.min(N - 1e-9, x)) * N - 0.5;
-        double fz = Math.max(0, Math.min(N - 1e-9, z)) * N - 0.5;
-        int x0 = Math.max(0, Math.min(N - 1, (int) Math.floor(fx)));
-        int z0 = Math.max(0, Math.min(N - 1, (int) Math.floor(fz)));
-        int x1 = Math.min(N - 1, x0 + 1), z1 = Math.min(N - 1, z0 + 1);
-        double tx = Math.max(0, Math.min(1, fx - x0)), tz = Math.max(0, Math.min(1, fz - z0));
-        double a = height[x0 + z0 * N] * (1 - tx) + height[x1 + z0 * N] * tx;
-        double b = height[x0 + z1 * N] * (1 - tx) + height[x1 + z1 * N] * tx;
+        double fx = Math.max(0, Math.min(N - 1, x * N - .5));
+        double fz = Math.max(0, Math.min(N - 1, z * N - .5));
+        int i = (int) fx, j = (int) fz;
+        int k = Math.min(i + 1, N - 1), l = Math.min(j + 1, N - 1);
+        double tx = fx - i, tz = fz - j;
+        double a = height[i + j * N] * (1 - tx) + height[k + j * N] * tx;
+        double b = height[i + l * N] * (1 - tx) + height[k + l * N] * tx;
         return a * (1 - tz) + b * tz;
     }
 
-    @Override public boolean isEmpty() { return empty(); }
-    @Override public AABB bounds() { return bounds; }
-    @Override public double min(Direction.Axis axis) { return axis == Direction.Axis.Y ? minY : 0; }
-    @Override public double max(Direction.Axis axis) { return axis == Direction.Axis.Y ? maxY : 1; }
     @Override public double collide(Direction.Axis axis, AABB box, double distance) {
-        if (empty()) return distance;
-        if (axis != Direction.Axis.Y) return slide(axis, box, distance);
-        // 双线性函数在矩形上的极值出现在四角；对查询盒覆盖的格内矩形取四角最大高度。
-        if (distance <= 0) {
-            if (box.minY >= maxY) return distance;
-            double maxH = 0;
-            double[] xs = {clamp(box.minX), clamp(box.maxX)};
-            double[] zs = {clamp(box.minZ), clamp(box.maxZ)};
-            boolean overlaps = box.maxX > 0 && box.minX < 1 && box.maxZ > 0 && box.minZ < 1;
-            if (!overlaps) return distance;
-            for (double x : xs) for (double z : zs) maxH = Math.max(maxH, heightAt(x, z));
-            double allowed = maxH - box.minY;
-            if (allowed > distance) return Math.min(allowed, 0.0);
-            return distance;
+        // 斜墙量化后会在肩部多出一层台阶，不缩小脚底承重范围。
+        if (axis == Direction.Axis.Y && distance > 0 && box.getXsize() > .5 && box.getZsize() > .5)
+            box = box.deflate(.125, 0, .125);
+        if (axis != Direction.Axis.Y && box.getYsize() > 1.5 && oy > box.minY + 1)
+            box = box.contract(0, .085, 0);
+        if (height.length == 0 || distance == 0 || (axis == Direction.Axis.Y && distance > 0))
+            return super.collide(axis, box, distance);
+        if (axis != Direction.Axis.Y) return slide(axis == Direction.Axis.X, box, distance);
+        double x0 = Math.max(0, box.minX - ox), x1 = Math.min(1, box.maxX - ox);
+        double z0 = Math.max(0, box.minZ - oz), z1 = Math.min(1, box.maxZ - oz);
+        if (x1 <= x0 || z1 <= z0 || box.minY + distance >= oy + 1 || box.minY < oy - EPS) return distance;
+        // 双线性分片的最大值还可能在查询矩形内部的采样点上。
+        double h = 0;
+        for (int i = -1; i <= N; i++) {
+            double x = i < 0 ? x0 : i == N ? x1 : (i + .5) / N;
+            if (x < x0 || x > x1) continue;
+            for (int j = -1; j <= N; j++) {
+                double z = j < 0 ? z0 : j == N ? z1 : (j + .5) / N;
+                if (z >= z0 && z <= z1) h = Math.max(h, heightAt(x, z));
+            }
         }
-        // 向上：若盒底已在曲面下方（穿入实体），推出到曲面；否则自由移动。
-        double pen = maxY - box.minY;
-        if (pen > 0) return Math.min(distance, pen);
-        return distance;
+        if (h == 0 || box.minY < oy + h - EPS) return distance;
+        return Math.max(distance, Math.min(0, oy + h - box.minY));
     }
 
-    /** 水平移动：沿高度场寻找最早接触点（步进定位 + 二分细化），不依赖体素盒。 */
-    private double slide(Direction.Axis axis, AABB box, double distance) {
-        if (distance == 0) return 0;
-        if (box.minY >= maxY - 1e-9) return distance;
-        double z0 = box.minZ, z1 = box.maxZ, x0 = box.minX, x1 = box.maxX;
-        if (axis == Direction.Axis.X) {
-            if (z1 <= 0 || z0 >= 1) return distance;
-            z0 = clamp(z0); z1 = clamp(z1);
-            double lead = distance > 0 ? x1 : x0;
-            if (blockedAt(lead, z0, z1, box.minY, true)) return 0;
-            int steps = 8;
-            double prev = 0;
-            for (int i = 1; i <= steps; i++) {
-                double t = distance * i / steps;
-                if (blockedAt(lead + t, z0, z1, box.minY, true)) {
-                    double lo = prev, hi = t;
-                    for (int k = 0; k < 10; k++) {
-                        double mid = (lo + hi) * .5;
-                        if (blockedAt(lead + mid, z0, z1, box.minY, true)) hi = mid; else lo = mid;
-                    }
-                    return lo;
-                }
-                prev = t;
+    private double slide(boolean xAxis, AABB box, double distance) {
+        if (box.maxY <= oy + EPS || box.minY >= oy + 1 - EPS) return distance;
+        double low = Math.max(0, xAxis ? box.minZ - oz : box.minX - ox);
+        double high = Math.min(1, xAxis ? box.maxZ - oz : box.maxX - ox);
+        if (high <= low) return distance;
+        boolean positive = distance > 0;
+        double lead = xAxis ? (positive ? box.maxX : box.minX) - ox : (positive ? box.maxZ : box.minZ) - oz;
+        double start = positive ? Math.max(0, lead) : Math.min(1, lead);
+        double end = positive ? Math.min(1, lead + distance) : Math.max(0, lead + distance);
+        if (positive ? end <= start : end >= start) return distance;
+        double bottom = Math.max(0, box.minY - oy) + EPS;
+        double allowed = distance;
+        for (int j = -1; j <= N; j++) {
+            double side = j < 0 ? low : j == N ? high : (j + .5) / N;
+            if (side < low || side > high) continue;
+            double prev = start, h = xAxis ? heightAt(start, side) : heightAt(side, start);
+            if (h > bottom) {
+                if (start != lead || lead == 0 || lead == 1) return start - lead;
+                continue;
             }
-            return distance;
-        }
-        if (x1 <= 0 || x0 >= 1) return distance;
-        x0 = clamp(x0); x1 = clamp(x1);
-        double lead = distance > 0 ? z1 : z0;
-        if (blockedAt(lead, x0, x1, box.minY, false)) return 0;
-        int steps = 8;
-        double prev = 0;
-        for (int i = 1; i <= steps; i++) {
-            double t = distance * i / steps;
-            if (blockedAt(lead + t, x0, x1, box.minY, false)) {
-                double lo = prev, hi = t;
-                for (int k = 0; k < 10; k++) {
-                    double mid = (lo + hi) * .5;
-                    if (blockedAt(lead + mid, x0, x1, box.minY, false)) hi = mid; else lo = mid;
+            // 固定横向坐标后，每两个采样中心之间高度呈线性变化。
+            for (int k = 0; k <= N; k++) {
+                double x = k == N ? end : (positive ? k + .5 : N - k - .5) / N;
+                if (positive ? x <= prev || x > end : x >= prev || x < end) continue;
+                double next = xAxis ? heightAt(x, side) : heightAt(side, x);
+                if (next > bottom) {
+                    double hit = prev + (x - prev) * (bottom - h) / (next - h) - lead;
+                    allowed = positive ? Math.min(allowed, hit) : Math.max(allowed, hit);
+                    break;
                 }
-                return lo;
+                prev = x; h = next;
             }
-            prev = t;
         }
-        return distance;
+        return allowed;
     }
 
-    /** 前沿坐标 pos 处，盒宽范围内是否有高于盒底的高度场。 */
-    private boolean blockedAt(double pos, double a0, double a1, double bottom, boolean xAxis) {
-        if (pos <= 0 || pos >= 1) return false;
-        for (int i = 0; i <= 8; i++) {
-            double a = a0 + (a1 - a0) * i / 8.0;
-            double h = xAxis ? heightAt(pos, a) : heightAt(a, pos);
-            if (h > bottom + 1e-7) return true;
-        }
-        return false;
+    @Override public VoxelShape move(double x, double y, double z) {
+        return new RoadSmoothShape(grid, ox + x, oy + y, oz + z, height);
     }
-    private static double clamp(double v) { return Math.max(0, Math.min(1, v)); }
-    @Override public VoxelShape move(double x, double y, double z) { return fallback.move(x, y, z); }
+
     @Override public VoxelShape optimize() { return this; }
-    @Override public java.util.List<AABB> toAabbs() { return fallback.toAabbs(); }
-    @Override public void forAllBoxes(Shapes.DoubleLineConsumer consumer) { fallback.forAllBoxes(consumer); }
 }

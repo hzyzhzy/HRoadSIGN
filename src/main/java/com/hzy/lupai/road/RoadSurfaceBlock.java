@@ -2,6 +2,7 @@ package com.hzy.lupai.road;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -30,6 +31,13 @@ public class RoadSurfaceBlock extends Block {
     public VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext ctx) {
         VoxelShape shape = RoadSurfaces.shape(world, pos);
         return shape == null ? Shapes.empty() : shape;
+    }
+
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (level != null && level.isClientSide && state.getBlock() != newState.getBlock())
+            com.hzy.lupai.client.road.RoadSurfaceRenderer.invalidateAt(pos);
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 
     @Override

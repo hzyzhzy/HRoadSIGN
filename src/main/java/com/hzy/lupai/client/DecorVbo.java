@@ -54,9 +54,11 @@ public final class DecorVbo {
         BlockState state;
         float angle;
         Spec[] specs;
+        String[] groupKeys;
         String id;
         final Matrix4f local = new Matrix4f();
         int posX, posY, posZ;
+        int regionX, regionY, regionZ;
         int light;
         long lastSeen;
     }
@@ -66,6 +68,7 @@ public final class DecorVbo {
         int kind;
         VertexBuffer vbo;
         int verts;
+        int regionX, regionY, regionZ;
     }
 
     // 无光影：per-instance 本地 VBO
@@ -76,12 +79,29 @@ public final class DecorVbo {
         int kind;
     }
 
+    private record MeshKey(BlockState state, float angle, int light) {}
+    private static final Map<MeshKey, SharedMesh> MESHES = new HashMap<>();
+
+    private static final class SharedMesh {
+        final SoloLayer[] layers;
+        int users;
+        SharedMesh(SoloLayer[] layers) { this.layers = layers; }
+    }
+
     private static final class SoloInst {
-        BlockState state;
-        float angle;
+        final MeshKey key;
+        final SharedMesh mesh;
         final SoloPending pending = new SoloPending();
-        SoloLayer[] layers = new SoloLayer[0];
+        final SDraw[] draws;
         long lastSeen;
+
+        SoloInst(MeshKey key, SharedMesh mesh) {
+            this.key = key;
+            this.mesh = mesh;
+            draws = new SDraw[mesh.layers.length];
+            for (int i = 0; i < draws.length; i++) draws[i] = new SDraw(mesh.layers[i], pending.pose);
+            mesh.users++;
+        }
     }
 
     private static final class SoloPending {
@@ -101,6 +121,7 @@ public final class DecorVbo {
     private static final List<SoloPending> SOLO_PENDING = new ArrayList<>();
     private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet SEEN = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static final Map<Long, RenderType> RT = new HashMap<>();
+    private static int anchorX, anchorY, anchorZ;
     private static final Matrix4f FRAME_VIEW = new Matrix4f();
     private static boolean frameViewSet, frameSeen, disabled;
     private static Object lastLevel;
@@ -110,6 +131,10 @@ public final class DecorVbo {
     // 诊断计数
     private static int statMain, statShadow, statFrames, statRebuilds, statDraws;
     private static long statRebuildNs, statLastLogMs;
+
+    private static boolean batchRoad(String id) {
+        return "guardrail_double_wave".equals(id) || "guardrail_triple_wave".equals(id) || "highway_median".equals(id);
+    }
 
     private DecorVbo() {
     }
@@ -124,7 +149,11 @@ public final class DecorVbo {
         if (mc.level == null) return false;
         try {
             boolean iris = TrafficLightRenderer.irisInUse();
-            if (!iris) return trySubmitSolo(be, light, poseStack);
+            if (!iris) {
+                Block block = be.getBlockState().getBlock();
+                if (!(block instanceof DecorBlock decor) || !batchRoad(decor.getModelId()))
+                    return trySubmitSolo(be, light, poseStack);
+            }
             if (mc.level != lastLevel || iris != lastIris) {
                 lastLevel = mc.level;
                 lastIris = iris;
@@ -156,7 +185,7 @@ public final class DecorVbo {
             frameSeen = true;
             if (!frameViewSet) {
                 FRAME_VIEW.set(poseStack.last().pose());
-                FRAME_VIEW.translate(-pos.getX(), -pos.getY(), -pos.getZ());
+                anchorX = pos.getX(); anchorY = pos.getY(); anchorZ = pos.getZ();
                 frameViewSet = true;
             }
 
@@ -170,6 +199,15 @@ public final class DecorVbo {
                 fresh.angle = angle;
                 fresh.id = id;
                 fresh.specs = specs(id, stud, db != null && db.isChevron());
+                fresh.regionX = (pos.getX() & ~31) + 16;
+                fresh.regionY = (pos.getY() & ~31) + 16;
+                fresh.regionZ = (pos.getZ() & ~31) + 16;
+                String region = "|" + fresh.regionX + ":" + fresh.regionY + ":" + fresh.regionZ;
+                fresh.groupKeys = new String[fresh.specs.length];
+                for (int i = 0; i < fresh.specs.length; i++) {
+                    Spec spec = fresh.specs[i];
+                    fresh.groupKeys[i] = spec.kind == KIND_CUTOUT || !iris ? spec.key + region : spec.key;
+                }
                 fresh.local.set(local(st, db, id, stud, angle));
                 mark(fresh, CHANGED);
                 fresh.posX = pos.getX(); fresh.posY = pos.getY(); fresh.posZ = pos.getZ();
@@ -179,6 +217,10 @@ public final class DecorVbo {
                     loggedBake = true;
                     Lupai.LOG.info("[lupai] 装饰 VBO(整体合批/光影) 首次登记 id={} 实例={}", id, CACHE.size());
                 }
+            }
+            if (inst.light != light) {
+                inst.light = light;
+                for (int i = 0; i < inst.specs.length; i++) if (!inst.specs[i].fullBright) CHANGED.add(inst.groupKeys[i]);
             }
             inst.owner = be;
             inst.lastSeen = frameNo;
@@ -193,7 +235,7 @@ public final class DecorVbo {
     }
 
     /**
-      * 无光影（原版管线）：每个实例一个本地空间 VBO（不含方块平移），帧末用 BER pose（view×方块）per-instance draw。
+      * 无光影（原版管线）：同状态、角度和光照共享本地空间 VBO（不含方块平移），帧末用 BER pose（view×方块）per-instance draw。
      */
     private static boolean trySubmitSolo(DecorBlockEntity be, int light, PoseStack poseStack) {
         Minecraft mc = Minecraft.getInstance();
@@ -230,17 +272,21 @@ public final class DecorVbo {
             boolean chevron = db != null && db.isChevron();
             float angle = chevron ? be.getAngle() : 0;
             SoloInst inst = SOLO.get(key);
-            if (inst == null || inst.state != st || inst.angle != angle) {
-                ObjModel model = DecorRenderer.model(id);
-                if (model == null) return false;
-                SoloInst fresh = bakeSolo(id, stud, chevron, model, local(st, db, id, stud, angle), light);
-                fresh.state = st;
-                fresh.angle = angle;
+            if (inst == null || inst.key.state != st || inst.key.angle != angle || inst.key.light != light) {
+                MeshKey meshKey = new MeshKey(st, angle, light);
+                SharedMesh mesh = MESHES.get(meshKey);
+                if (mesh == null) {
+                    ObjModel model = DecorRenderer.model(id);
+                    if (model == null) return false;
+                    mesh = bakeSolo(id, stud, chevron, model, local(st, db, id, stud, angle), light);
+                    MESHES.put(meshKey, mesh);
+                }
+                SoloInst fresh = new SoloInst(meshKey, mesh);
                 SoloInst old = SOLO.put(key, inst = fresh);
                 if (old != null) closeSolo(old);
             }
             inst.lastSeen = frameNo;
-            if (inst.layers.length > 0) {
+            if (inst.draws.length > 0) {
                 SoloPending sp = inst.pending;
                 sp.inst = inst;
                 sp.pose.set(poseStack.last().pose());
@@ -255,7 +301,7 @@ public final class DecorVbo {
         }
     }
 
-    private static SoloInst bakeSolo(String id, boolean stud, boolean chevron, ObjModel model, Matrix4f mat, int light) {
+    private static SharedMesh bakeSolo(String id, boolean stud, boolean chevron, ObjModel model, Matrix4f mat, int light) {
         Spec[] specs = specs(id, stud, chevron);
         List<SoloLayer> layers = new ArrayList<>();
         for (Spec sp : specs) {
@@ -282,9 +328,7 @@ public final class DecorVbo {
             ly.kind = sp.kind;
             layers.add(ly);
         }
-        SoloInst inst = new SoloInst();
-        inst.layers = layers.toArray(new SoloLayer[0]);
-        return inst;
+        return new SharedMesh(layers.toArray(new SoloLayer[0]));
     }
 
     private static Matrix4f local(BlockState st, DecorBlock db, String id, boolean stud, float angle) {
@@ -322,7 +366,7 @@ public final class DecorVbo {
     }
 
     private static void mark(Inst inst, HashSet<String> keys) {
-        for (Spec spec : inst.specs) keys.add(spec.key);
+        for (String key : inst.groupKeys) keys.add(key);
     }
 
     /** 某实例的所有渲染层（照 DecorRenderer.render 分支逐项对应） */
@@ -356,18 +400,25 @@ public final class DecorVbo {
         LinkedHashMap<String, BufferBuilder> bbs = new LinkedHashMap<>();
         LinkedHashMap<String, ResourceLocation> texOf = new LinkedHashMap<>();
         LinkedHashMap<String, Integer> kindOf = new LinkedHashMap<>();
+        Map<String, Inst> origins = new HashMap<>();
         Matrix4f w = new Matrix4f();
         for (Inst ins : CACHE.values()) {
+            boolean changed = false;
+            for (String key : ins.groupKeys) if (CHANGED.contains(key)) { changed = true; break; }
+            if (!changed) continue;
             ObjModel model = DecorRenderer.model(ins.id);
             if (model == null) continue;
-            w.translation(ins.posX, ins.posY, ins.posZ).mul(ins.local);
-            for (Spec sp : ins.specs) {
-                String gk = sp.key;
+            for (int i = 0; i < ins.specs.length; i++) {
+                Spec sp = ins.specs[i];
+                String gk = ins.groupKeys[i];
                 if (!CHANGED.contains(gk)) continue;
+                boolean local = sp.kind == KIND_CUTOUT || !lastIris;
+                w.translation(ins.posX - (local ? ins.regionX : 0), ins.posY - (local ? ins.regionY : 0), ins.posZ - (local ? ins.regionZ : 0)).mul(ins.local);
                 BufferBuilder bb = bbs.get(gk);
                 if (bb == null) {
                     bb = new BufferBuilder(1 << 16);
                     bb.begin(VertexFormat.Mode.QUADS, sp.kind == KIND_BEAM ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.NEW_ENTITY);
+                    if (local) origins.put(gk, ins);
                     bbs.put(gk, bb);
                     texOf.put(gk, sp.tex);
                     kindOf.put(gk, sp.kind);
@@ -395,6 +446,8 @@ public final class DecorVbo {
             vbo.upload(rb);
             VertexBuffer.unbind();
             Group g = new Group();
+            Inst origin = origins.get(en.getKey());
+            if (origin != null) { g.regionX = origin.regionX; g.regionY = origin.regionY; g.regionZ = origin.regionZ; }
             g.tex = texOf.get(en.getKey());
             g.kind = kindOf.get(en.getKey());
             g.vbo = vbo;
@@ -405,8 +458,9 @@ public final class DecorVbo {
     }
 
     private static void closeSolo(SoloInst inst) {
-        if (inst == null) return;
-        for (SoloLayer ly : inst.layers) {
+        if (inst == null || --inst.mesh.users != 0) return;
+        MESHES.remove(inst.key);
+        for (SoloLayer ly : inst.mesh.layers) {
             if (ly == null || ly.vbo == null) continue;
             try { ly.vbo.close(); } catch (Throwable ignored) { }
             ly.vbo = null;
@@ -427,6 +481,7 @@ public final class DecorVbo {
         CHANGED.clear();
         for (SoloInst si : SOLO.values()) closeSolo(si);
         SOLO.clear();
+        assert MESHES.isEmpty();
         SOLO_PENDING.clear();
         VISIBLE.clear();
         SEEN.clear();
@@ -460,17 +515,19 @@ public final class DecorVbo {
 
     /** 无光影：per-instance 绘制（本地 VBO + BER pose） */
     private static void drawSolo(Matrix4f proj) {
+        List<Map<ResourceLocation, List<SDraw>>> queues = new ArrayList<>(4);
+        for (int k = 0; k <= KIND_BEAM; k++) queues.add(new LinkedHashMap<>());
+        for (SoloPending p : SOLO_PENDING) {
+            for (SDraw draw : p.inst.draws) {
+                SoloLayer ly = draw.ly;
+                if (ly.vbo != null) queues.get(ly.kind).computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(draw);
+            }
+        }
         for (int kind = KIND_CUTOUT; kind <= KIND_BEAM; kind++) {
+            var byTex = queues.get(kind);
+            if (byTex.isEmpty()) continue;
             var shader = shaderFor(kind);
             if (shader == null) continue;
-            LinkedHashMap<ResourceLocation, List<SDraw>> byTex = new LinkedHashMap<>();
-            for (SoloPending p : SOLO_PENDING) {
-                if (p.inst == null) continue;
-                for (SoloLayer ly : p.inst.layers) {
-                    if (ly == null || ly.kind != kind || ly.vbo == null) continue;
-                    byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(new SDraw(ly, p.pose));
-                }
-            }
             for (var en : byTex.entrySet()) {
                 ResourceLocation tex = en.getKey();
                 RenderType rt = renderType(kind, tex);
@@ -500,12 +557,11 @@ public final class DecorVbo {
             Matrix4f proj = RenderSystem.getProjectionMatrix();
             if (Math.abs(proj.m00()) < 0.1f) return;
             boolean iris = TrafficLightRenderer.irisInUse();
-            if (!iris) {
-                drawSolo(proj);
-            } else {
+            if (!iris) drawSolo(proj);
+            if (!CACHE.isEmpty() || !CHANGED.isEmpty()) {
                 pruneUnseen();
                 if (!CHANGED.isEmpty()) rebuildChanged();
-                if (GROUPS.isEmpty()) return;
+                Matrix4f view = new Matrix4f();
                 for (int kind = KIND_CUTOUT; kind <= KIND_BEAM; kind++) {
                     var shader = shaderFor(kind);
                     if (shader == null) continue;
@@ -518,7 +574,8 @@ public final class DecorVbo {
                         rt.setupRenderState();
                         RenderSystem.setShaderTexture(0, g.tex);
                         g.vbo.bind();
-                        g.vbo.drawWithShader(FRAME_VIEW, proj, shader);
+                        view.set(FRAME_VIEW).translate(g.regionX - anchorX, g.regionY - anchorY, g.regionZ - anchorZ);
+                        g.vbo.drawWithShader(view, proj, shader);
                         VertexBuffer.unbind();
                         rt.clearRenderState();
                     }
@@ -536,12 +593,12 @@ public final class DecorVbo {
             if (statLastLogMs == 0L) statLastLogMs = nowMs;
             if (nowMs - statLastLogMs >= 5000L) {
                 int frames = Math.max(1, statFrames);
-                Lupai.LOG.info("[lupai] DecorVbo 5s: iris={} frames={} mainCalls/f={} shadowCalls/f={} draws/f={} rebuilds={} rebuildMsTotal={} | groups={} verts={} cache={} solo={}",
+                Lupai.LOG.info("[lupai] DecorVbo 5s: iris={} frames={} mainCalls/f={} shadowCalls/f={} draws/f={} rebuilds={} rebuildMsTotal={} | groups={} verts={} cache={} solo={} meshes={}",
                         iris, statFrames, String.format("%.1f", statMain / (double) frames),
                         String.format("%.1f", statShadow / (double) frames),
                         String.format("%.2f", statDraws / (double) frames),
                         statRebuilds, String.format("%.1f", statRebuildNs / 1_000_000.0),
-                        GROUPS.size(), totalVerts(), CACHE.size(), SOLO.size());
+                        GROUPS.size(), totalVerts(), CACHE.size(), SOLO.size(), MESHES.size());
                 statMain = statShadow = statFrames = statRebuilds = statDraws = 0;
                 statRebuildNs = 0L;
                 statLastLogMs = nowMs;

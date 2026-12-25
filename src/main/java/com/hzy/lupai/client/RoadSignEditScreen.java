@@ -1,37 +1,44 @@
 package com.hzy.lupai.client;
 
 import com.hzy.lupai.block.RoadSignBlockEntity;
+import com.hzy.lupai.block.RoadSignLayout;
 import com.hzy.lupai.net.PosterNet;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 
+import java.util.Locale;
+
 /**
-  * 道路标牌方块的路牌扳手编辑界面（参考小路牌界面的实时 3D 预览）：
-  * 单面、没有正反面切换；上下两个槽位（槽 0 上、槽 1 下），每槽可选：
-  * 形状（无牌 / 圆形 / 正三角 / 倒三角 / 菱形 / 矩形 / 八角形，形状参考 内置标志库）、
-  * 图案（复用图标库 69 个道路标志）、底色（蓝/黄/红/白/绿）。
-  * 左侧 GUI 内直接把 ylupai2.obj 整根标牌模型 + 上下牌面实时画出来，改动立刻生效。
+ * 道路标牌双槽编辑器：既有圆形/三角/八角标志，也支持任意宽高矩形与路牌编辑器自定义牌面。
+ * 左侧实时预览直接调用世界渲染器，能看到遮挡避让后的真实高度、延长竖杆与扣件。
  */
 public class RoadSignEditScreen extends Screen {
     private final BlockPos pos;
-    private int slot = 0;
-
+    private int slot;
+    private EditBox widthBox, heightBox;
+    private Button bTop, bBot, bIcon, bOn, bApply, bEditor, bClearPoster;
+    private final Button[] bShapes = new Button[RoadSignBlockEntity.SHAPE_COUNT];
     private int pvX, pvY, pvW, pvH;
     private int panelX, panelY, panelW;
-    private int chipY, chipS = 22, chipGap = 6;
+    private int sizeLabelY, hintY, layoutMsgY;
     private float tiltX, tiltY;
-
-    private Button bTop, bBot, bIcon, bOn;
-    private final Button[] bShapes = new Button[RoadSignBlockEntity.SHAPE_COUNT];
+    private String hint = "选择形状与图案；矩形可输入任意宽高并打开路牌编辑器";
+    private boolean hintError;
 
     public RoadSignEditScreen(BlockPos pos) {
+        this(pos, 0);
+    }
+
+    public RoadSignEditScreen(BlockPos pos, int initialSlot) {
         super(Component.literal("道路标牌"));
         this.pos = pos;
+        this.slot = initialSlot == 1 ? 1 : 0;
     }
 
     private RoadSignBlockEntity be() {
@@ -44,7 +51,8 @@ public class RoadSignEditScreen extends Screen {
         if (b == null) return;
         PosterNet.CHANNEL.sendToServer(new PosterNet.RoadSignSet(pos,
                 b.getShape(0), b.getShape(1), b.getIcon(0), b.getIcon(1), b.getColor(0), b.getColor(1),
-                b.isEnabled(0), b.isEnabled(1)));
+                b.isEnabled(0), b.isEnabled(1), b.getRectW(0), b.getRectW(1), b.getRectH(0), b.getRectH(1),
+                b.getPosterName(0), b.getPosterName(1)));
     }
 
     @Override
@@ -65,25 +73,24 @@ public class RoadSignEditScreen extends Screen {
             bShapes[i] = addRenderableWidget(Button.builder(Component.literal(RoadSignBlockEntity.SHAPE_NAMES[i]), b -> {
                 RoadSignBlockEntity e = be();
                 if (e == null) return;
+                int old = e.getShape(slot);
                 e.setShape(slot, s);
-                // 换形状后：原来的图案若不属于这个形状，就换成该形状的默认预制标志
-                SignFlagLibrary.Entry cur = SignFlagLibrary.at(e.getIcon(slot));
-                if (cur == null || cur.shape != s) e.setIcon(slot, SignFlagLibrary.firstOfShape(s));
+                if (s == RoadSignLayout.RECT_SHAPE) {
+                    e.setIcon(slot, -1);
+                    hint = "矩形牌面：输入宽高后点“应用尺寸”，或打开路牌编辑器";
+                } else {
+                    SignFlagLibrary.Entry cur = SignFlagLibrary.at(e.getIcon(slot));
+                    if (old == RoadSignLayout.RECT_SHAPE || cur == null || cur.shape != s)
+                        e.setIcon(slot, SignFlagLibrary.firstOfShape(s));
+                }
+                hintError = false;
                 send();
                 refreshLabels();
             }).bounds(panelX + col * (bw + 6), y + row * 23, bw, 20).build());
         }
         y += ((RoadSignBlockEntity.SHAPE_COUNT + 1) / 2) * 23 + 4;
-        bIcon = addRenderableWidget(Button.builder(Component.literal("图案"), b -> {
-            RoadSignBlockEntity e = be();
-            if (e == null) return;
-            Minecraft.getInstance().setScreen(new SignFlagPickerScreen(this, e.getShape(slot), idx -> {
-                RoadSignBlockEntity e2 = be();
-                if (e2 == null) return;
-                e2.setIcon(slot, idx);
-                send();
-            }));
-        }).bounds(panelX, y, panelW, 20).build());
+        bIcon = addRenderableWidget(Button.builder(Component.literal("图案"), b -> openPatternPicker())
+                .bounds(panelX, y, panelW, 20).build());
         y += 24;
         addRenderableWidget(Button.builder(Component.literal("清除图案"), b -> {
             RoadSignBlockEntity e = be();
@@ -100,33 +107,156 @@ public class RoadSignEditScreen extends Screen {
             send();
             refreshLabels();
         }).bounds(panelX, y, panelW, 20).build());
-        y += 28;
-        chipY = y;
-        chipS = 22;
-        chipGap = Math.max(4, (panelW - 5 * chipS) / 5);
+        y += 26;
+
+        sizeLabelY = y;
+        int boxY = y + 11;
+        int boxW = Math.max(44, Math.min(64, (panelW - 84) / 2));
+        widthBox = new EditBox(this.font, panelX, boxY, boxW, 18, Component.literal("宽（格）"));
+        heightBox = new EditBox(this.font, panelX + boxW + 5, boxY, boxW, 18, Component.literal("高（格）"));
+        widthBox.setMaxLength(8);
+        heightBox.setMaxLength(8);
+        addRenderableWidget(widthBox);
+        addRenderableWidget(heightBox);
+        int applyX = panelX + boxW * 2 + 10;
+        bApply = addRenderableWidget(Button.builder(Component.literal("应用尺寸"), b -> applySize())
+                .bounds(applyX, boxY - 1, Math.max(40, panelX + panelW - applyX), 20).build());
+        y += 40;
+
+        bEditor = addRenderableWidget(Button.builder(Component.literal("使用路牌编辑器"), b -> openEditor())
+                .bounds(panelX, y, panelW, 20).build());
+        y += 24;
+        bClearPoster = addRenderableWidget(Button.builder(Component.literal("清除自定义牌面"), b -> {
+            RoadSignBlockEntity e = be();
+            if (e == null) return;
+            e.setPosterName(slot, "");
+            hint = "已清除自定义牌面；矩形恢复为空白底板";
+            hintError = false;
+            send();
+            refreshLabels();
+        }).bounds(panelX, y, panelW, 20).build());
+        y += 24;
+        hintY = y + 2;
+        layoutMsgY = hintY + 14;
+
         addRenderableWidget(Button.builder(Component.literal("完成"), b -> onClose())
                 .bounds(this.width / 2 - 44, this.height - 28, 88, 20).build());
         refreshLabels();
     }
 
+    private void applySize() {
+        RoadSignBlockEntity e = be();
+        if (e == null) return;
+        try {
+            float w = Float.parseFloat(widthBox.getValue().trim().replace(',', '.'));
+            float h = Float.parseFloat(heightBox.getValue().trim().replace(',', '.'));
+            if (!Float.isFinite(w) || !Float.isFinite(h)
+                    || w < RoadSignLayout.MIN_WIDTH || w > RoadSignLayout.MAX_WIDTH
+                    || h < RoadSignLayout.MIN_HEIGHT || h > RoadSignLayout.MAX_HEIGHT) {
+                hint = String.format(Locale.ROOT, "宽 %.1f–%.1f 格，高 %.1f–%.1f 格", RoadSignLayout.MIN_WIDTH,
+                        RoadSignLayout.MAX_WIDTH, RoadSignLayout.MIN_HEIGHT, RoadSignLayout.MAX_HEIGHT);
+                hintError = true;
+                return;
+            }
+            e.setRectSize(slot, w, h);
+            float actualAspect = e.getRectW(slot) / e.getRectH(slot);
+            hint = String.format(Locale.ROOT, "矩形 %.2f × %.2f 格，宽高比 %.3f : 1", e.getRectW(slot), e.getRectH(slot), actualAspect);
+            hintError = false;
+            send();
+            refreshLabels(true);
+        } catch (NumberFormatException ex) {
+            hint = "请输入格数，例如宽 1.6、高 0.9";
+            hintError = true;
+        }
+    }
+
+    private void openPatternPicker() {
+        RoadSignBlockEntity e = be();
+        if (e == null) return;
+        if (e.getShape(slot) == RoadSignLayout.RECT_SHAPE) {
+            Minecraft.getInstance().setScreen(new GantryIconPickerScreen(this, idx -> {
+                RoadSignBlockEntity e2 = be();
+                if (e2 == null) return;
+                e2.setIcon(slot, idx);
+                send();
+            }, idx -> RoadSignTextures.allowedForShape(RoadSignLayout.RECT_SHAPE, idx)));
+        } else {
+            Minecraft.getInstance().setScreen(new SignFlagPickerScreen(this, e.getShape(slot), idx -> {
+                RoadSignBlockEntity e2 = be();
+                if (e2 == null) return;
+                e2.setIcon(slot, idx);
+                send();
+            }));
+        }
+    }
+
+    private void openEditor() {
+        RoadSignBlockEntity e = be();
+        if (e == null) return;
+        if (e.getShape(slot) != RoadSignLayout.RECT_SHAPE) {
+            e.setShape(slot, RoadSignLayout.RECT_SHAPE);
+            e.setIcon(slot, -1);
+            send();
+            refreshLabels();
+        }
+        float aspect = e.getRectW(slot) / e.getRectH(slot);
+        String current = e.getPosterName(slot);
+        final int editingSlot = slot;
+        Minecraft.getInstance().setScreen(GantrySignEditorScreen.forRoadSign(pos, editingSlot, aspect, current, name -> {
+            RoadSignBlockEntity b = be();
+            if (b == null) return;
+            b.setShape(editingSlot, RoadSignLayout.RECT_SHAPE);
+            b.setPosterName(editingSlot, name);
+            send();
+        }));
+    }
+
     private void refreshLabels() {
+        refreshLabels(false);
+    }
+
+    private void refreshLabels(boolean forceFields) {
         RoadSignBlockEntity e = be();
         if (e == null) return;
         if (bTop != null) bTop.setMessage(Component.literal((slot == 0 ? "▶ " : "") + "上槽位"));
         if (bBot != null) bBot.setMessage(Component.literal((slot == 1 ? "▶ " : "") + "下槽位"));
+        boolean rect = e.getShape(slot) == RoadSignLayout.RECT_SHAPE;
         for (int i = 0; i < bShapes.length; i++) {
             if (bShapes[i] != null) bShapes[i].setMessage(Component.literal((e.getShape(slot) == i ? "▶ " : "") + RoadSignBlockEntity.SHAPE_NAMES[i]));
         }
         if (bOn != null) bOn.setMessage(Component.literal("本槽显示：" + (e.isEnabled(slot) ? "开" : "关")));
         if (bIcon != null) {
             int ic = e.getIcon(slot);
-            String nm = ic >= 0 && SignFlagLibrary.at(ic) != null ? SignFlagLibrary.label(ic) : "默认";
+            String nm;
+            if (rect) {
+                GantryIconLibrary.Icon gi = GantryIconLibrary.at(ic);
+                nm = gi != null ? gi.label : "无（纯色矩形）";
+            } else {
+                nm = ic >= 0 && SignFlagLibrary.at(ic) != null ? SignFlagLibrary.label(ic) : "默认";
+            }
             if (nm.length() > 14) nm = nm.substring(0, 13) + "…";
             bIcon.setMessage(Component.literal("图案：" + nm + " →"));
         }
+        if (widthBox != null) {
+            widthBox.setVisible(rect);
+            widthBox.setEditable(rect);
+            heightBox.setVisible(rect);
+            heightBox.setEditable(rect);
+            bApply.visible = rect;
+            if (rect) {
+                String w = String.format(Locale.ROOT, "%.2f", e.getRectW(slot));
+                String h = String.format(Locale.ROOT, "%.2f", e.getRectH(slot));
+                if (!w.equals(widthBox.getValue())) widthBox.setValue(w);
+                if (!h.equals(heightBox.getValue())) heightBox.setValue(h);
+            }
+        }
+        if (bEditor != null) {
+            bEditor.setMessage(Component.literal(!e.getPosterName(slot).isEmpty() ? "路牌编辑器 · 重新编辑"
+                    : "使用路牌编辑器 →"));
+        }
+        if (bClearPoster != null) bClearPoster.visible = rect && !e.getPosterName(slot).isEmpty();
     }
 
-    /** GUI 内的实时 3D 预览：把整根 ylupai2 标牌模型 + 上下牌面直接画进界面（同小路牌 renderSmall3D 的做法） */
     private void renderPreview(GuiGraphics g, int mouseX, int mouseY) {
         RoadSignBlockEntity b = be();
         if (b == null) return;
@@ -134,18 +264,18 @@ public class RoadSignEditScreen extends Screen {
         float txTo = (float) (-(mouseY - (pvY + pvH / 2.0)) / (pvH / 2.0)) * 0.28f;
         tiltY += (Math.max(-0.42f, Math.min(0.42f, tyTo)) - tiltY) * 0.22f;
         tiltX += (Math.max(-0.28f, Math.min(0.28f, txTo)) - tiltX) * 0.22f;
-
-        // 骨架 y ∈ [0.028, 3.206]（地下部分已削掉）→ 高约 3.18，中心 y≈1.62
-        float scale = (float) (pvH * 0.86 / 3.6);   // 模型 y 0..3.5（含完整竖杆）
+        RoadSignLayout.Layout layout = b.layout();
+        float viewH = layout.dynamic ? Math.max(3.9f, layout.poleTop + 0.25f) : 3.6f;
+        float centerY = layout.dynamic ? viewH / 2f : 1.75f;
+        float scale = (float) (pvH * 0.86 / viewH);
         PoseStack pose = new PoseStack();
         pose.translate(pvX + pvW / 2.0, pvY + pvH / 2.0, 200.0);
         pose.scale(scale, -scale, scale);
         org.joml.Quaternionf rot = new org.joml.Quaternionf();
-        rot.rotationY(tiltY);   // 正面朝玩家（之前多了 180° 是背面朝人）
+        rot.rotationY(tiltY);
         rot.mul(new org.joml.Quaternionf().rotationX(tiltX));
         pose.mulPose(rot);
-        pose.translate(0f, -1.75f, 0f);   // 模型中心 y=1.75
-
+        pose.translate(0f, -centerY, 0f);
         g.enableScissor(pvX, pvY, pvX + pvW, pvY + pvH);
         try {
             var buf = Minecraft.getInstance().renderBuffers().bufferSource();
@@ -161,23 +291,33 @@ public class RoadSignEditScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         g.fill(0, 0, this.width, this.height, 0xD8101012);
         g.drawString(this.font, "道路标牌", 14, 12, 0xFFFFFF);
-        g.drawString(this.font, "扳手编辑 · 上/下双槽各自独立 · 单面（无正反面）· 形状/图案按槽选择", 14 + this.font.width("道路标牌") + 10, 16, LupaiUi.SUB);
+        g.drawString(this.font, "扳手编辑 · 上下双槽独立 · 支持矩形与路牌编辑器", 14 + this.font.width("道路标牌") + 10, 16, LupaiUi.SUB);
         LupaiUi.rr(g, pvX - 8, pvY - 8, pvX + pvW + 8, pvY + pvH + 8, 12, LupaiUi.CARD);
         LupaiUi.rr(g, panelX - 8, panelY - 8, panelX + panelW + 8, panelY + pvH + 8, 12, LupaiUi.CARD);
         renderPreview(g, mouseX, mouseY);
         RoadSignBlockEntity e = be();
         g.drawString(this.font, "编辑：" + (slot == 0 ? "上槽位" : "下槽位"), panelX, panelY + 14, LupaiUi.TXT);
-        g.drawString(this.font, "图案直接选用预制标志（按形状选择）", panelX, chipY - 12, LupaiUi.SUB);
+        if (e != null) {
+            boolean rect = e.getShape(slot) == RoadSignLayout.RECT_SHAPE;
+            if (rect) {
+                g.drawString(this.font, "宽（格）", panelX, sizeLabelY, LupaiUi.SUB);
+                g.drawString(this.font, "高（格）", panelX + widthBox.getWidth() + 5, sizeLabelY, LupaiUi.SUB);
+            }
+            g.drawString(this.font, hint, panelX, hintY, hintError ? 0xFFFF6B6B : LupaiUi.SUB);
+            RoadSignLayout.Layout layout = e.layout();
+            if (layout.moved()) {
+                String msg = String.format(Locale.ROOT, "遮挡避让：上槽位已自动上移，底边 %.2f 格（≥3 格）", layout.top.bottom());
+                g.drawString(this.font, msg, panelX, layoutMsgY, 0xFF7FE0B0);
+            } else if (e.isEnabled(0) && e.isEnabled(1)) {
+                g.drawString(this.font, "上下两槽无重叠，竖杆与扣件随牌面尺寸调整", panelX, layoutMsgY, LupaiUi.SUB);
+            }
+        }
         super.render(g, mouseX, mouseY, partial);
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        return super.mouseClicked(mx, my, button);
-    }
-
-    @Override
     public void onClose() {
+        CameraRig.leave();
         send();
         super.onClose();
     }

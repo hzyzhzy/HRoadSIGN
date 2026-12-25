@@ -93,7 +93,8 @@ public final class GantryVbo {
             String name = be.getPosterName(i);
             sig = mix(sig, sz);
             sig = mix(sig, name.hashCode());
-            ResourceLocation pt = GantryRenderer.posterTex(name, w, h);
+            ResourceLocation pt = GantryRenderer.livePoster(be.getBlockPos(), i);
+            if (pt == null) pt = GantryRenderer.posterTex(name, w, h);
             sig = mix(sig, pt == null ? 0 : pt.hashCode());
             if (kind == GantryBlockEntity.KIND_POSTER_EXIT) {
                 String code = be.getExitCode(i);

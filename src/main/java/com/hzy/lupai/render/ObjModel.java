@@ -686,13 +686,7 @@ public final class ObjModel {
                 // 模型没有 UV（MTR 的 eyecandy 只给 Kd 颜色），用局部坐标现算
                 float u = normalizeUV ? (x - minX) / spanX : x * 2.0f;
                 float vv = normalizeUV ? (y - minY) / spanY : (y + z) * 2.0f;
-                vc.vertex(mat, x, y, z)
-                        .color(r, gg, b, alpha)
-                        .uv(u, vv)
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                emitVertex(vc, mat, nmat, a, i, r, gg, b, alpha, u, vv, light);
             }
         }
     }
@@ -754,13 +748,7 @@ public final class ObjModel {
             VertexConsumer vc = buf.getBuffer(rt(tex, cullBackface));
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
-                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
-                        .color(1f, 1f, 1f, alpha)
-                        .uv(a[i + 3], a[i + 4])
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                emitVertex(vc, mat, nmat, a, i, 1f, 1f, 1f, alpha, a[i + 3], a[i + 4], light);
             }
         }
     }
@@ -795,13 +783,7 @@ public final class ObjModel {
             }
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
-                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
-                        .color(cr, cg, cb, alpha)
-                        .uv(a[i + 3], a[i + 4])
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(l)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                emitVertex(vc, mat, nmat, a, i, cr, cg, cb, alpha, a[i + 3], a[i + 4], l);
             }
         }
     }
@@ -829,13 +811,7 @@ public final class ObjModel {
             float cb = em ? 0.75f : 1.0f;
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
-                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
-                        .color(cr, cg, cb, alpha)
-                        .uv(a[i + 3], a[i + 4])
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(l)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                emitVertex(vc, mat, nmat, a, i, cr, cg, cb, alpha, a[i + 3], a[i + 4], l);
             }
         }
     }
@@ -887,14 +863,16 @@ public final class ObjModel {
             VertexConsumer vc = buf.getBuffer(tr ? RenderType.entityTranslucent(tex) : rt(tex, false));
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
-                vc.vertex(mat, a[i], a[i + 1], a[i + 2])
-                        .color(1f, 1f, 1f, alpha)
-                        .uv(a[i + 3], a[i + 4])
-                        .overlayCoords(OverlayTexture.NO_OVERLAY)
-                        .uv2(light)
-                        .normal(nmat, a[i + 5], a[i + 6], a[i + 7])
-                        .endVertex();
+                emitVertex(vc, mat, nmat, a, i, 1f, 1f, 1f, alpha, a[i + 3], a[i + 4], light);
             }
         }
+    }
+
+    private static void emitVertex(VertexConsumer vc, Matrix4f m, Matrix3f n, float[] a, int i,
+                                   float r, float g, float b, float alpha, float u, float v, int light) {
+        var pos = new org.joml.Vector4f(a[i], a[i + 1], a[i + 2], 1f).mul(m);
+        var normal = new org.joml.Vector3f(a[i + 5], a[i + 6], a[i + 7]).mul(n);
+        vc.vertex(pos.x, pos.y, pos.z, r, g, b, alpha, u, v, OverlayTexture.NO_OVERLAY, light,
+                  normal.x, normal.y, normal.z);
     }
 }

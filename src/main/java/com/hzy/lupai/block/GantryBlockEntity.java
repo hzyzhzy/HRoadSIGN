@@ -39,6 +39,8 @@ public class GantryBlockEntity extends BlockEntity {
     private final String[] exitCodes = new String[MAX_SLOTS];
     /** 出口编号小牌位置：0=右上，1=左上（与 SignBlockEntity.exitCorner 同义） */
     private final int[] exitCorners = new int[MAX_SLOTS];
+    /** 每槽牌面背景色（0蓝 1绿 2黄 3橙 4白 5棕，与 GantrySignEditorScreen.BG 一致） */
+    private final int[] bgs = new int[MAX_SLOTS];
 
     public GantryBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.GANTRY_BE.get(), pos, state);
@@ -67,6 +69,10 @@ public class GantryBlockEntity extends BlockEntity {
     public void setPosterName(int i, String n) { if (i >= 0 && i < MAX_SLOTS) { posterNames[i] = n == null ? "" : n; setChanged(); } }
     public String getExitCode(int i) { return i < 0 || i >= MAX_SLOTS ? "" : exitCodes[i] == null ? "" : exitCodes[i]; }
     public void setExitCode(int i, String c) { if (i >= 0 && i < MAX_SLOTS) { exitCodes[i] = c == null ? "" : c; setChanged(); } }
+    public int getBg(int i) { return i < 0 || i >= MAX_SLOTS ? 0 : Math.floorMod(bgs[i], 6); }
+
+    public void setBg(int i, int v) { if (i >= 0 && i < MAX_SLOTS) { bgs[i] = Math.floorMod(v, 6); setChanged(); } }
+
     public int getExitCorner(int i) { return i < 0 || i >= MAX_SLOTS ? 0 : (exitCorners[i] == 1 ? 1 : 0); }
     public void setExitCorner(int i, int c) { if (i >= 0 && i < MAX_SLOTS) { exitCorners[i] = c == 1 ? 1 : 0; setChanged(); } }
 
@@ -81,16 +87,18 @@ public class GantryBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putInt("ArmLength", armLength);
-        ListTag lk = new ListTag(), ls = new ListTag(), lp = new ListTag(), le = new ListTag(), lc = new ListTag();
+        ListTag lk = new ListTag(), ls = new ListTag(), lp = new ListTag(), le = new ListTag(), lc = new ListTag(), lb = new ListTag();
         for (int i = 0; i < MAX_SLOTS; i++) {
             lk.add(net.minecraft.nbt.IntTag.valueOf(kinds[i]));
             ls.add(net.minecraft.nbt.IntTag.valueOf(sizes[i]));
             lp.add(StringTag.valueOf(posterNames[i] == null ? "" : posterNames[i]));
             le.add(StringTag.valueOf(exitCodes[i] == null ? "" : exitCodes[i]));
             lc.add(net.minecraft.nbt.IntTag.valueOf(exitCorners[i]));
+            lb.add(net.minecraft.nbt.IntTag.valueOf(bgs[i]));
         }
         tag.put("Kinds", lk); tag.put("Sizes", ls); tag.put("Posters", lp); tag.put("Exits", le);
         tag.put("ExitCorners", lc);
+        tag.put("Bgs", lb);
     }
 
     @Override
@@ -102,12 +110,14 @@ public class GantryBlockEntity extends BlockEntity {
         ListTag lp = tag.getList("Posters", Tag.TAG_STRING);
         ListTag le = tag.getList("Exits", Tag.TAG_STRING);
         ListTag lc = tag.getList("ExitCorners", Tag.TAG_INT);
+        ListTag lb = tag.getList("Bgs", Tag.TAG_INT);
         for (int i = 0; i < MAX_SLOTS; i++) {
             kinds[i] = i < lk.size() ? lk.getInt(i) : KIND_EMPTY;
             sizes[i] = i < ls.size() ? ls.getInt(i) : 0;
             posterNames[i] = i < lp.size() ? lp.getString(i) : "";
             exitCodes[i] = i < le.size() ? le.getString(i) : "1";
             exitCorners[i] = i < lc.size() && lc.getInt(i) == 1 ? 1 : 0;
+            bgs[i] = i < lb.size() ? Math.floorMod(lb.getInt(i), 6) : 0;
         }
     }
 
@@ -118,8 +128,17 @@ public class GantryBlockEntity extends BlockEntity {
     @Override
     public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 
+    private AABB renderBounds;
+
     @Override
     public AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private AABB computeRenderBounds() {
         return new AABB(this.worldPosition).inflate(26.0, 13.0, 26.0);
     }
 }

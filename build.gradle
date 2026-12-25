@@ -93,13 +93,19 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
     // Mixin 注解处理器：生成 lupai.refmap.json，没有它 @Shadow / 目标方法定位会全部失效
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    // annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     // MTR（我的世界铁路）：只为让 Mixin 注解处理器能解析 @Mixin(targets="mtr.data.TrainServer")，
     // 否则编译期直接报 "Mixin target ... could not be found"。
     // 不进运行时（compileOnly），代码里也全部走反射 —— 所以 SRG/mojmap 名字差异不会影响编译。
     if (file('libs/MTR-compile-only.jar').exists()) {
         compileOnly files('libs/MTR-compile-only.jar')
+    }
+    if (file('libs/embeddium-compile-only.jar').exists()) {
+        compileOnly files('libs/embeddium-compile-only.jar')
+    }
+    if (file('libs/jade-deobf-compile.jar').exists()) {
+        compileOnly files('libs/jade-deobf-compile.jar')
     }
 
 

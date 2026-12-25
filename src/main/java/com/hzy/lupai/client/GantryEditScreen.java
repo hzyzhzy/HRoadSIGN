@@ -28,6 +28,7 @@ public class GantryEditScreen extends Screen {
     private final String[] posters = new String[GantryBlockEntity.MAX_SLOTS];
     private final String[] exits = new String[GantryBlockEntity.MAX_SLOTS];
     private final int[] corners = new int[GantryBlockEntity.MAX_SLOTS];
+    private final int[] bgs = new int[GantryBlockEntity.MAX_SLOTS];
     private boolean loaded = false, camEntered = false;
     private int selected = 0;
     private boolean suppressEdit = false;
@@ -63,6 +64,7 @@ public class GantryEditScreen extends Screen {
                 kinds[i] = be.getKind(i); sizes[i] = be.getSize(i);
                 posters[i] = be.getPosterName(i); exits[i] = be.getExitCode(i);
                 corners[i] = be.getExitCorner(i);
+        bgs[i] = be.getBg(i);
             }
         }
     }
@@ -237,6 +239,7 @@ public class GantryEditScreen extends Screen {
         final int slot = selected;
         this.minecraft.setScreen(new PosterSelectScreen(pos, this, name -> {
             posters[slot] = name == null ? "" : name;
+            bgs[slot] = GantrySignEditorScreen.lastSavedBg();
             if (selected == slot) refreshEditor();
             push();
         }));
@@ -253,7 +256,7 @@ public class GantryEditScreen extends Screen {
             posters[slot] = name == null ? "" : name;
             if (selected == slot) refreshEditor();
             push();
-        }));
+        }, false, slot));
     }
 
     /** 在某个槽位按钮上方弹出类型下拉（与灯杆界面一致：点槽位直接选部件/类型） */
@@ -321,6 +324,7 @@ public class GantryEditScreen extends Screen {
             be.setKind(i, kinds[i]); be.setSize(i, sizes[i]);
             be.setPosterName(i, posters[i]); be.setExitCode(i, exits[i]);
             be.setExitCorner(i, corners[i]);
+            be.setBg(i, bgs[i]);
         }
         GantryNet.CHANNEL.sendToServer(new GantryNet.SaveAll(pos, be.saveWithoutMetadata()));
     }

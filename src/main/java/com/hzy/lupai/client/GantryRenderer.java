@@ -9,6 +9,7 @@ import com.hzy.lupai.render.ObjModel;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.core.BlockPos;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -16,17 +17,25 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
   * 龙门架渲染器：几何来自桌面 龙门架.bbmodel 转换的 gantry.json（metal.png）。
@@ -47,11 +56,196 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     private static final ResourceLocation CAPTURE = new ResourceLocation(Lupai.MOD_ID, "textures/sign/violation_capture.png");
     private static final Map<ResourceLocation, RenderType> CUT = new HashMap<>();
     private static final Map<String, ResourceLocation> TEXC = new HashMap<>();
+    private record LiveKey(ResourceLocation dimension, long pos, int slot) { }
+
+    private static final class LiveTex {
+        final ResourceLocation location;
+        final int width, height;
+
+        LiveTex(ResourceLocation location, int width, int height) {
+            this.location = location;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static final Map<LiveKey, LiveTex> LIVE_POSTERS = new HashMap<>();
+    private static final ArrayDeque<ResourceLocation> LIVE_RELEASES = new ArrayDeque<>();
+    private static long livePosterSeq;
+    private static ResourceLocation liveDimension;
+
+    private static boolean validSlot(int slot) {
+        return slot >= 0 && slot < GantryBlockEntity.MAX_SLOTS;
+    }
+
+    /**
+     * 实时预览牌面：同尺寸复用纹理对象并原地刷新像素（VBO 的 ResourceLocation 不变）；
+     * 尺寸变化时先发布新 ResourceLocation 的动态贴图，再停用旧贴图，让 GantryVbo 重建对应层。
+     * 旧贴图延迟到本帧绘制完成后的 AFTER_LEVEL 再释放，避免清队列时被仍在排队的 VBO 取用。
+     */
+    public static void setLivePoster(BlockPos pos, int slot, BufferedImage img) {
+        if (pos == null || img == null || !validSlot(slot)) return;
+        int w = img.getWidth(), h = img.getHeight();
+        if (w <= 0 || h <= 0) return;
+        NativeImage ni = null;
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            TextureManager tm = mc.getTextureManager();
+            LiveKey key = new LiveKey(liveDimension(mc), pos.asLong(), slot);
+            LiveTex cur = LIVE_POSTERS.get(key);
+            if (cur != null && cur.width == w && cur.height == h
+                    && tm.getTexture(cur.location, null) instanceof DynamicTexture dt && dt.getPixels() != null) {
+                writePixels(dt.getPixels(), img, w, h);
+                dt.upload();
+                return;
+            }
+            ni = toNative(img, w, h);
+            DynamicTexture fresh = new DynamicTexture(ni);
+            ni = null;
+            ResourceLocation loc = null;
+            boolean handedOver = false;
+            try {
+                loc = nextLiveLocation(tm);
+                tm.register(loc, fresh);
+                handedOver = true;
+            } finally {
+                if (!handedOver) {
+                    try { fresh.close(); } catch (Throwable ignored) { }
+                    if (loc != null) retireLive(loc);
+                }
+            }
+            boolean published = false;
+            try {
+                LIVE_POSTERS.put(key, new LiveTex(loc, w, h));
+                published = true;
+            } finally {
+                if (!published) retireLive(loc);
+            }
+            if (cur != null) retireLive(cur.location);
+        } catch (Throwable t) {
+            Lupai.LOG.warn("[lupai] 龙门架实时预览贴图更新失败: {}", t.toString());
+        } finally {
+            if (ni != null) ni.close();
+        }
+    }
+
+    private static NativeImage toNative(BufferedImage img, int w, int h) {
+        NativeImage ni = new NativeImage(NativeImage.Format.RGBA, w, h, false);
+        try {
+            writePixels(ni, img, w, h);
+            return ni;
+        } catch (RuntimeException | Error t) {
+            ni.close();
+            throw t;
+        }
+    }
+
+    /** BufferedImage 的 ARGB 转 NativeImage.setPixelRGBA 的 ABGR 布局；整行取像素，避免逐像素 getRGB。 */
+    private static void writePixels(NativeImage ni, BufferedImage img, int w, int h) {
+        int[] row = new int[w];
+        for (int y = 0; y < h; y++) {
+            img.getRGB(0, y, w, 1, row, 0, w);
+            for (int x = 0; x < w; x++) {
+                int argb = row[x];
+                ni.setPixelRGBA(x, y, (argb & 0xFF00FF00) | ((argb & 0xFF) << 16) | ((argb >>> 16) & 0xFF));
+            }
+        }
+    }
+
+    public static void clearLivePoster(BlockPos pos, int slot) {
+        if (pos == null || !validSlot(slot)) return;
+        Minecraft mc = Minecraft.getInstance();
+        LiveTex old = LIVE_POSTERS.remove(new LiveKey(liveDimension(mc), pos.asLong(), slot));
+        if (old != null) retireLive(old.location);
+    }
+
+    public static ResourceLocation livePoster(BlockPos pos, int slot) {
+        if (pos == null || !validSlot(slot)) return null;
+        Minecraft mc = Minecraft.getInstance();
+        LiveKey key = new LiveKey(liveDimension(mc), pos.asLong(), slot);
+        LiveTex e = LIVE_POSTERS.get(key);
+        if (e == null) return null;
+        if (!(mc.getTextureManager().getTexture(e.location, null) instanceof DynamicTexture)) {
+            LIVE_POSTERS.remove(key);
+            retireLive(e.location);
+            return null;
+        }
+        return e.location;
+    }
+
+    private static ResourceLocation nextLiveLocation(TextureManager tm) {
+        ResourceLocation loc;
+        do {
+            loc = new ResourceLocation(Lupai.MOD_ID, "gantry_live_" + Long.toUnsignedString(livePosterSeq++));
+        } while (tm.getTexture(loc, null) != null);
+        return loc;
+    }
+
+    private static ResourceLocation liveDimension(Minecraft mc) {
+        ResourceLocation dim = mc.level == null ? null : mc.level.dimension().location();
+        if (!Objects.equals(dim, liveDimension)) {
+            if (!LIVE_POSTERS.isEmpty()) {
+                var it = LIVE_POSTERS.entrySet().iterator();
+                while (it.hasNext()) {
+                    var e = it.next();
+                    if (!Objects.equals(e.getKey().dimension(), dim)) {
+                        retireLive(e.getValue().location);
+                        it.remove();
+                    }
+                }
+            }
+            liveDimension = dim;
+        }
+        return dim;
+    }
+
+    private static void retireLive(ResourceLocation loc) {
+        if (loc != null) LIVE_RELEASES.addLast(loc);
+    }
+
+    private static void clearAllLivePosters() {
+        for (LiveTex e : LIVE_POSTERS.values()) retireLive(e.location);
+        LIVE_POSTERS.clear();
+        liveDimension = null;
+    }
+
+    private static void flushLiveReleases() {
+        if (LIVE_RELEASES.isEmpty()) return;
+        TextureManager tm = Minecraft.getInstance().getTextureManager();
+        ResourceLocation loc;
+        while ((loc = LIVE_RELEASES.pollFirst()) != null) {
+            try {
+                tm.release(loc);
+            } catch (Throwable t) {
+                Lupai.LOG.warn("[lupai] 释放龙门架实时预览贴图失败: {}", t.toString());
+            }
+        }
+    }
+
+    @Mod.EventBusSubscriber(modid = Lupai.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
+    public static final class LiveEvents {
+        private LiveEvents() {
+        }
+
+        @SubscribeEvent
+        public static void onStage(RenderLevelStageEvent event) {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL
+                    && !TrafficLightRenderer.shadowPassNow()) {
+                GantryRenderer.flushLiveReleases();
+            }
+        }
+
+        @SubscribeEvent
+        public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+            GantryRenderer.clearAllLivePosters();
+            GantryRenderer.flushLiveReleases();
+        }
+    }
     private static int texSeq = 0;
 
     private static final int SIDES = 8;
     /** 龙门架横杆（gantry.json arm）：Y[8.36,8.64] Z[-0.14,0.14] → 半高/半厚 0.14，中心 8.5 */
-    private static final float ARM_Y = 8.5f;
+    static final float ARM_Y = 8.5f;
     private static final float ARM_RADIUS = 0.14f;
     private static final float COLLAR_R = ARM_RADIUS * 1.35f;      // 照 drawSignPlate
     /** 龙门架下横杆 chord_lower：Y[7.03,7.27] Z[-0.12,0.12] → 中心 7.15，半径 0.12 */
@@ -66,11 +260,25 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     /** 海报牌板厚 0.08、原 OBJ 背面 z=0.12；整体前移让它离开扣件外径 */
     private static final float POSTER_Z0 = 0.12f;
     private static final float POSTER_HALF_T = 0.04f;
+    /** gantry_plate_*.obj 牌面（m_panel）的局部 z；正面即贴图面 */
+    static final float POSTER_FACE_Z = 0.20f;
     static final float POSTER_Z_SHIFT = COLLAR_R + 0.008f - POSTER_Z0; // 0.077
     private static final float EXIT_BADGE_W_RATIO = 0.378f;
     private static final String[] PLATE_TAGS = {"64", "54", "44", "35", "74"};
     static final float[] PLATE_W = {6f, 5f, 4f, 3.5f, 7f};
     static final float[] PLATE_H = {4f, 4f, 4f, 3.5f, 4f};
+
+    static int slotCount(int armLength) {
+        return Math.max(1, Math.min(GantryBlockEntity.MAX_SLOTS, armLength));
+    }
+
+    static float slotSpacing(int armLength) {
+        return (armLength - 0.3f) / slotCount(armLength);
+    }
+
+    static float slotCenterX(int armLength, int slot) {
+        return -(1.0f + (slot + 0.5f) * slotSpacing(armLength));
+    }
 
     private static final class Elem {
         String name;
@@ -450,8 +658,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
         }
 
         // 槽位标牌：位置固定在槽位中心（与灯杆一致，不随牌宽移动）
-        int nslots = Math.min(GantryBlockEntity.MAX_SLOTS, len);
-        float spacing = (len - 0.3f) / nslots;
+        int nslots = slotCount(len);
         for (int i = 0; i < nslots; i++) {
             int kind = be.getKind(i);
             if (kind == GantryBlockEntity.KIND_EMPTY) continue;
@@ -459,7 +666,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             int sz = Math.min(Math.max(0, be.getSize(i)), GantryBlockEntity.SIZES.length - 1);
             float w = cap ? CAPTURE_W : PLATE_W[sz];
             float h = cap ? CAPTURE_H : PLATE_H[sz];
-            float xc = -(1.0f + (i + 0.5f) * spacing);
+            float xc = slotCenterX(len, i);
 
             if (cap) {
                 // 违法抓拍牌：照 drawSignPlate，扣在下面那根横杆（7.15）上
@@ -486,8 +693,9 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 if (model != null && TrafficLightRenderer.shadowPassNow()) model = shadowSub(model);
                 if (model != null) {
                     String name = be.getPosterName(i);
-                    ResourceLocation ptex = posterTex(name, w, h);
-                    if (ptex == null) ptex = CAPTURE;
+                    ResourceLocation ptex = livePoster(be.getBlockPos(), i);
+                    if (ptex == null) ptex = posterTex(name, w, h);
+                    if (ptex == null) ptex = pendingPosterFallback();
                     final ResourceLocation tex = ptex;
                     pose.pushPose();
                     pose.translate(xc, 0f, POSTER_Z_SHIFT);
@@ -573,6 +781,18 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
             Lupai.LOG.warn("[lupai] 龙门架海报贴图失败: {}", t.toString());
             return null;
         }
+    }
+
+    private static ResourceLocation pendingPosterFallback() {
+        ResourceLocation old = TEXC.get("__pending_blank");
+        if (old != null) return old;
+        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(0x1B4EA9)); g.fillRect(0, 0, 64, 64);
+        g.dispose();
+        ResourceLocation loc = upload("__pending_blank", img);
+        if (loc != null) TEXC.put("__pending_blank", loc);
+        return loc;
     }
 
     /** 出口编号贴图：SignDataProvider.exitBadgeTextureFor（同一套底图 + B 型交通字体 + 安全区） */

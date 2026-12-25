@@ -24,6 +24,7 @@ final class OctaLod {
     private final RenderType knotType;
     private final LinkedHashMap<RenderType, BufferBuilder> fixed = new LinkedHashMap<>();
     private final LinkedHashMap<String, CitySheet> citySheets = new LinkedHashMap<>();
+    private final LinkedHashMap<String, RenderType> copperTypes = new LinkedHashMap<>();
     private final MultiBufferSource.BufferSource buffers;
     private final Vector3f camera = new Vector3f();
     private PoseStack.Pose pose;
@@ -94,6 +95,34 @@ final class OctaLod {
         }
     }
 
+    /** 铜字远景：每个配置哈希生成独立低清文字贴图，正反面按相机侧选正确可读的那面。 */
+    void copper(com.hzy.lupai.block.CopperTextConfig cfg) {
+        CopperTextTextures.LodTex tex = CopperTextTextures.lod(cfg);
+        RenderType type = copperTypes.get(tex.hash());
+        if (type == null) {
+            type = RenderType.entityCutoutNoCull(tex.loc());
+            fixed.put(type, new BufferBuilder(1024));
+            copperTypes.put(tex.hash(), type);
+        }
+        VertexConsumer vc = buffers.getBuffer(type);
+        float hw = tex.widthBlocks() * .5f, hh = tex.heightBlocks() * .5f;
+        float x0 = -hw, x1 = hw, y0 = .5f - hh, y1 = .5f + hh, z = .02f;
+        boolean front = camera.z >= 0f;
+        float nz = front ? 1f : -1f;
+        int light = cfg.glow() ? LightTexture.FULL_BRIGHT : ambientLight;
+        if (front) {
+            vc.vertex(pose.pose(), x0, y0, z).color(255,255,255,255).uv(0,1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x1, y0, z).color(255,255,255,255).uv(1,1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x1, y1, z).color(255,255,255,255).uv(1,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x0, y1, z).color(255,255,255,255).uv(0,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+        } else {
+            vc.vertex(pose.pose(), x1, y0, z).color(255,255,255,255).uv(0,1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x0, y0, z).color(255,255,255,255).uv(1,1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x0, y1, z).color(255,255,255,255).uv(1,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+            vc.vertex(pose.pose(), x1, y1, z).color(255,255,255,255).uv(0,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
+        }
+    }
+
     private void cityVertex(VertexConsumer vc, float x, float y, float z, float u, float v,
                             float nx, float nz) {
         vc.vertex(pose.pose(), x, y, z)
@@ -135,12 +164,16 @@ final class OctaLod {
     }
 
     void part(int row, float x, float y, float z, float w, float h, float depth) {
+        part(row, x, y, z, w, h, depth, WHITE);
+    }
+
+    void part(int row, float x, float y, float z, float w, float h, float depth, int rgb) {
         boolean front = camera.z >= z;
         // 正面/背面是固定在模型朝向里的平面，不能再用斜视图二次透视（会在大牌上裁出空洞）。
-        quad(row, front ? 0 : 4, x, y, z + (front ? depth : -depth) * .5f, front ? w : -w, 0, h, WHITE, false);
+        quad(row, front ? 0 : 4, x, y, z + (front ? depth : -depth) * .5f, front ? w : -w, 0, h, rgb, false);
         if (depth > 0 && Math.abs(camera.x - x) > w*.5f) {
             boolean right = camera.x > x;
-            quad(row, right ? 2 : 6, x + (right ? w : -w) * .5f, y, z, 0, right ? -depth : depth, h, WHITE, false);
+            quad(row, right ? 2 : 6, x + (right ? w : -w) * .5f, y, z, 0, right ? -depth : depth, h, rgb, false);
         }
         // 镂空护栏/防眩板是薄片，不需要顶部纹理；只给灯箱/桁架等实心件保留顶底面。
         if (row < WAVE_DOUBLE && depth > 0 && Math.abs(camera.y-y) > h*.5f) {

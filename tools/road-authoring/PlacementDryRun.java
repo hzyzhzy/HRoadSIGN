@@ -1,6 +1,8 @@
 package com.hzy.lupai.road;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,7 +27,9 @@ public final class PlacementDryRun {
         return new RoadData.Template("干跑截面", width, height, length, List.copyOf(cells));
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        collisions();
+        transactions();
         BlockPos a = new BlockPos(0, 64, 0), b = new BlockPos(0, 64, 8);
         RoadData.Template straight = geometry(3, 4, 4);
         RoadData.Segment segment = new RoadData.Segment(a, b, 0, 0, straight.name(), 0, 0, 0, 0);
@@ -73,5 +77,45 @@ public final class PlacementDryRun {
         Set<BlockPos> unique = new HashSet<>(targets.keySet());
         check(unique.size() == targets.size(), "计划键重复");
         System.out.println("PASS PlacementDryRun (plan-only): straight geometry, node protection, bent/banked finite sweep, sampling bounds");
+    }
+
+    static void collisions() {
+        long[] bits = new long[8];
+        java.util.Arrays.fill(bits, 0xffffffffL);
+        var slab = new RoadSmoothShape(bits);
+        check(slab.bounds().minY == 0 && slab.bounds().maxY == .5, "半砖包围盒");
+        var moved = slab.move(10000, 71, -32);
+        check(moved instanceof RoadSmoothShape, "平移丢失插值");
+        AABB player = new AABB(.2, .75, .2, .8, 2.55, .8).move(10000, 71, -32);
+        check(moved.collide(Direction.Axis.Y, player, -.5) == -.25, "下落未停在顶面");
+        check(moved.collide(Direction.Axis.Y, player.move(1, 0, 0), -.5) == -.5, "格外误碰撞");
+        java.util.Arrays.fill(bits, 0xff00000000000000L);
+        var roof = new RoadSmoothShape(bits);
+        check(roof.collide(Direction.Axis.Y, new AABB(.2, -1, .2, .8, .5, .8), .75) == .375, "顶板底面");
+        check(roof.collide(Direction.Axis.X, new AABB(-1, 0, .2, -.1, .7, .8), .9) == .9, "顶板下方不可穿行");
+        java.util.Arrays.fill(bits, 0L);
+        bits[3] = 0x0808080808080808L;
+        check(new RoadSmoothShape(bits).collide(Direction.Axis.Y, new AABB(.05, 1.2, .05, .95, 3, .95), -.5) > -.21, "漏掉内部高点");
+        java.util.Arrays.fill(bits, 0xf0f0f0f0ffffffffL);
+        var slope = new RoadSmoothShape(bits);
+        double hit = slope.collide(Direction.Axis.X, new AABB(0, .625, .1, .25, 2, .8), .7);
+        check(Math.abs(hit - .21875) < 1e-6, "水平插值接触点 " + hit);
+        System.out.println("PASS moved collision, landing, tunnel ceiling, narrow interior support");
+    }
+
+    static void transactions() throws Exception {
+        var ctor = RoadStore.class.getDeclaredConstructor(); ctor.setAccessible(true);
+        RoadStore store = ctor.newInstance();
+        BlockPos a = BlockPos.ZERO, b = a.south(5), c = b.east(5);
+        store.connect(a, b, 0, 0, ""); store.connect(b, c, 0, 18, "");
+        var before = store.snapshot();
+        var draft = store.draft();
+        draft.edit(b, c, "", 6, 20, 3);
+        check(store.snapshot().equals(before), "候选版本提前提交");
+        store.publish(draft);
+        check(store.snapshot().segments().get(0).gradeB() == 3, "相邻段坡度未同步");
+        var undo = store.draft(); undo.restoreSegments(before.segments()); store.publish(undo);
+        check(store.snapshot().version() == before.version() + 2 && store.snapshot().segments().equals(before.segments()), "撤回版本或路段错误");
+        System.out.println("PASS staged edit, adjacent grade, undo graph/version");
     }
 }

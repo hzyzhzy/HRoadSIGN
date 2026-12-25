@@ -21,6 +21,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import org.slf4j.Logger;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -46,16 +47,13 @@ import java.util.function.Supplier;
  */
 public final class RoadNet {
 
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "5";
     private static final Logger LOG = Lupai.LOG;
 
     /** 与 data 对齐：路段两端欧氏距离上限（格）。 */
     public static final double MAX_SEGMENT_LENGTH = 1024.0D;
     /** 连线只要求靠近当前点（第二端 b）；编辑只要求靠近当前节点 node。 */
     public static final double MAX_INTERACT_DISTANCE = 8.0D;
-    /** 采样只要求靠近选区包围盒，不对选区方块做强制加载。 */
-    public static final double MAX_CAPTURE_DISTANCE = 8.0D;
-
     /** 模板名是短文本（数据层限 UTF-8 64 字节）；这里只防解码时无界字符串。 */
     public static final int MAX_TEMPLATE_CHARS = 1024;
     /** 回执文本（含中文错误）最大字符数，足够展示所有业务拒绝原因。 */
@@ -73,6 +71,8 @@ public final class RoadNet {
     private static final int ID_EDIT = 3;
     private static final int ID_REPLY = 4;
     private static final int ID_UNDO = 5;
+    private static final int ID_REMOVE = 6;
+    private static final int ID_INSTALL_TEMPLATE = 7;
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(Lupai.MOD_ID, "road"),
@@ -109,13 +109,19 @@ public final class RoadNet {
         CHANNEL.messageBuilder(UndoMsg.class, ID_UNDO, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(UndoMsg::encode).decoder(UndoMsg::new)
                 .consumerMainThread(UndoMsg::handle).add();
+        CHANNEL.messageBuilder(RemoveMsg.class, ID_REMOVE, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RemoveMsg::encode).decoder(RemoveMsg::new)
+                .consumerMainThread(RemoveMsg::handle).add();
+        CHANNEL.messageBuilder(InstallTemplateMsg.class, ID_INSTALL_TEMPLATE, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(InstallTemplateMsg::encode).decoder(InstallTemplateMsg::new)
+                .consumerMainThread(InstallTemplateMsg::handle).add();
     }
 
     // 客户端出口
 
     /**
       * 初始/重新同步：服务端把玩家当前维度的权威快照以 sync 回给请求者本人。
-      * 未进入客户端世界时不发送；服务端只在主手持有道路工具时回应。
+      * 渲染和碰撞也需要快照，不限于主手持工具的玩家。
      */
     public static void request() {
         ResourceLocation dimension = currentClientDimension();
@@ -137,8 +143,33 @@ public final class RoadNet {
         sendToServer(new CaptureMsg(dimension, min, max, forward));
     }
 
-    /** 请求连接两个已放置的道路节点；b 是当前点（第二端），需靠近玩家。 */
+    /** 将本地预设文件中的单个模板上传到服务端模板表，不改变任何路段。 */
+    public static void installTemplate(RoadData.Template template) {
+        if (template == null) {
+            return;
+        }
+        ResourceLocation dimension = currentClientDimension();
+        if (dimension == null) {
+            return;
+        }
+        CompoundTag snapshot = RoadData.encode(new RoadData.Snapshot(0L, List.of(template), List.of()));
+        sendToServer(new InstallTemplateMsg(dimension, snapshot));
+    }
+
+    /** 兼容旧调用：连接默认参数全为零（无超高、自动纵曲线、端点坡度 0）。 */
     public static void connect(BlockPos a, BlockPos b, String template) {
+        connect(a, b, template, 0.0D, 0.0D, 0.0D, 0.0D);
+    }
+
+    /** 请求连接两个已放置的道路节点；b 是当前点（第二端），需靠近玩家。 */
+    public static void connect(BlockPos a, BlockPos b, String template,
+                               double bank, double radius, double gradeA, double gradeB) {
+        connect(a, b, template, bank, radius, gradeA, gradeB, RoadReplaceMode.ALL);
+    }
+
+    public static void connect(BlockPos a, BlockPos b, String template,
+                               double bank, double radius, double gradeA, double gradeB,
+                               RoadReplaceMode replace) {
         if (a == null || b == null) {
             return;
         }
@@ -150,7 +181,7 @@ public final class RoadNet {
         if (dimension == null) {
             return;
         }
-        sendToServer(new ConnectMsg(dimension, a, b, checked));
+        sendToServer(new ConnectMsg(dimension, a, b, checked, bank, radius, gradeA, gradeB, replace));
     }
 
     /**
@@ -158,7 +189,13 @@ public final class RoadNet {
       * version 用于乐观锁，必须等于客户端所见快照的 version。
      */
     public static void edit(BlockPos node, BlockPos other, String template,
-                            double bank, double radius, double grade, long version) {
+                            double bank, double radius, double grade, long version, BlockPos hit) {
+        edit(node, other, template, bank, radius, grade, version, hit, RoadReplaceMode.ALL);
+    }
+
+    public static void edit(BlockPos node, BlockPos other, String template,
+                            double bank, double radius, double grade, long version, BlockPos hit,
+                            RoadReplaceMode replace) {
         if (node == null || other == null) {
             return;
         }
@@ -170,7 +207,7 @@ public final class RoadNet {
         if (dimension == null) {
             return;
         }
-        sendToServer(new EditMsg(dimension, node, other, checked, bank, radius, grade, version));
+        sendToServer(new EditMsg(dimension, node, other, checked, bank, radius, grade, version, hit, replace));
     }
 
     /**
@@ -183,6 +220,18 @@ public final class RoadNet {
             return;
         }
         sendToServer(new UndoMsg(dimension));
+    }
+
+    /** 请求拆除 a、b 两节点之间的路段；hitPos 是客户端命中的路面位置，用于服务端可达校验。 */
+    public static void remove(BlockPos a, BlockPos b, BlockPos hitPos) {
+        if (a == null || b == null || hitPos == null) {
+            return;
+        }
+        ResourceLocation dimension = currentClientDimension();
+        if (dimension == null) {
+            return;
+        }
+        sendToServer(new RemoveMsg(dimension, a, b, hitPos));
     }
 
     /**
@@ -233,6 +282,11 @@ public final class RoadNet {
 
     // 服务端处理：请求/捕获/连接/编辑
 
+    static void attachments(ServerLevel level, ServerPlayer target, CompoundTag tag, boolean full) {
+        var msg = new ReplyMsg(level.dimension().location(), tag, full ? "attachedFull" : "attached", "");
+        if (target == null) broadcast(level, null, msg); else sendChecked(target, msg);
+    }
+
     private static void processRequest(ServerPlayer player, RequestMsg msg) {
         ServerLevel level = player.serverLevel();
         try {
@@ -240,6 +294,7 @@ public final class RoadNet {
             RoadStore store = RoadStore.get(level);
             CompoundTag tag = RoadData.encode(store.snapshot());
             sendChecked(player, new ReplyMsg(level.dimension().location(), tag, "sync", ""));
+            RoadAttachments.get(level).sync(player);
         } catch (RuntimeException e) {
             LOG.warn("[lupai:road] 初始同步失败: {}", e.toString());
         }
@@ -257,29 +312,7 @@ public final class RoadNet {
                 throw new IllegalArgumentException("模板朝向必须是玩家水平朝向（东南西北）");
             }
 
-            int x0 = Math.min(min.getX(), max.getX());
-            int x1 = Math.max(min.getX(), max.getX());
-            int y0 = Math.min(min.getY(), max.getY());
-            int y1 = Math.max(min.getY(), max.getY());
-            int z0 = Math.min(min.getZ(), max.getZ());
-            int z1 = Math.max(min.getZ(), max.getZ());
-
-            double distSq = distanceToBoxSq(player.getX(), player.getY(), player.getZ(),
-                    x0, y0, z0, x1 + 1.0D, y1 + 1.0D, z1 + 1.0D);
-            if (!(distSq <= MAX_CAPTURE_DISTANCE * MAX_CAPTURE_DISTANCE)) {
-                throw new IllegalArgumentException("离采样选区太远，请靠近到 "
-                        + number(MAX_CAPTURE_DISTANCE) + " 格内再保存模板");
-            }
-            BlockPos anchor = new BlockPos(
-                    clamp((int) Math.floor(player.getX()), x0, x1),
-                    clamp((int) Math.floor(player.getY()), y0, y1),
-                    clamp((int) Math.floor(player.getZ()), z0, z1));
-            if (!level.mayInteract(player, anchor)) {
-                throw new IllegalArgumentException("此处受保护，无法保存道路模板");
-            }
-
-            // 实际选区大小、全量加载、空气/尺寸/总格数由 RoadStore.capture 严格校验。
-            // 这里只确认两角点在世界边界内；全选区的加载检查由 store 逐列执行，绝不强加载。
+            // 保存模板不再限制玩家与选区的距离；选区加载、每格交互权限与方块检查由 store 逐格完成。
             RoadStore store = RoadStore.get(level);
             String name = store.capture(player, min, max, forward);
             if (name == null || name.isEmpty()) {
@@ -288,6 +321,29 @@ public final class RoadNet {
             SELECTED_TEMPLATES.put(player.getUUID(),
                     new SelectedTemplate(level.dimension().location(), name));
             reportSuccess(level, player, store, "capture", name);
+        } catch (RuntimeException e) {
+            reportFailure(player, level, e);
+        }
+    }
+
+    private static void processInstallTemplate(ServerPlayer player, InstallTemplateMsg msg) {
+        ServerLevel level = player.serverLevel();
+        try {
+            requireDimension(level, msg.dimension);
+            requireBuilder(player);
+            if (msg.snapshotTag == null) {
+                throw new IllegalArgumentException("模板文件为空");
+            }
+            RoadData.Snapshot parsed = RoadData.decode(msg.snapshotTag);
+            if (parsed.templates().size() != 1 || !parsed.segments().isEmpty()) {
+                throw new IllegalArgumentException("模板文件必须且只能包含一个道路模板");
+            }
+            RoadData.Template template = parsed.templates().get(0);
+            RoadStore store = RoadStore.get(level);
+            store.installTemplate(template);
+            SELECTED_TEMPLATES.put(player.getUUID(),
+                    new SelectedTemplate(level.dimension().location(), template.name()));
+            reportSuccess(level, player, store, "template", template.name());
         } catch (RuntimeException e) {
             reportFailure(player, level, e);
         }
@@ -304,7 +360,7 @@ public final class RoadNet {
                 throw new IllegalArgumentException("不能连接同一个节点，请先放置第二个道路节点");
             }
             // 第二端 b 是玩家当前点；第一端 a 允许已走远，但其区块仍须已加载以读取节点朝向。
-            if (!withinReach(player, b)) {
+            if (!withinReach(player, b) && !aimsAtBeam(player,b)) {
                 throw new IllegalArgumentException("离当前节点太远，请靠近到 "
                         + number(MAX_INTERACT_DISTANCE) + " 格内再连接");
             }
@@ -317,14 +373,15 @@ public final class RoadNet {
             int dirB = readNodeDirection(level, b, "终点");
             requireSegmentLength(a, b);
             String template = checkedTemplate(msg.template);
+            checkConnectNumbers(msg.bank, msg.radius, msg.gradeA, msg.gradeB);
 
             RoadStore store = RoadStore.get(level);
-            store.connect(a, b, dirA, dirB, template);
-            RoadData.Snapshot after = store.snapshot();
-            // 路段记录已经提交：铺设失败只回错误提示，绝不回滚连接记录。
-            String placeError = placeSavedSegment(level, player.getUUID(), after, a, b);
-            reportChange(level, player, after, placeError == null ? "connect" : "error",
-                    placeError == null ? "已连接路段" : placeError);
+            RoadStore draft = store.draft();
+            draft.connect(a, b, dirA, dirB, template, msg.bank, msg.radius, msg.gradeA, msg.gradeB, msg.replace);
+            var rail=RoadRail.above(level,a,b);
+            if(rail!=null)draft.alignRail(a,b,rail);
+            store.terrain.apply(level, player, store, draft);
+            reportSuccess(level, player, store, "connect", rail==null?"已连接路段":"已沿上方 MTR 轨道连接，保留两组节点");
         } catch (RuntimeException e) {
             reportFailure(player, level, e);
         }
@@ -340,11 +397,12 @@ public final class RoadNet {
             if (node.equals(other)) {
                 throw new IllegalArgumentException("节点不能与自身组成路段");
             }
-            // 只要求靠近当前节点；other 是同一已存路段的另一端，允许很远，不强制加载它。
-            if (!withinReach(player, node)) {
-                throw new IllegalArgumentException("离当前节点太远，请靠近到 "
-                        + number(MAX_INTERACT_DISTANCE) + " 格内再编辑");
-            }
+            BlockPos hit = requireBounds(level, msg.hit, "命中位置");
+            requireLoaded(level, hit, "命中位置");
+            if ((!withinReach(player, hit) && !(hit.equals(node) && aimsAtBeam(player,node))) || !level.mayInteract(player, hit))
+                throw new IllegalArgumentException("请靠近可编辑的路面后再保存");
+            if (!hit.equals(node) && !RoadSurfaces.hitSegment(level, node, other, hit))
+                throw new IllegalArgumentException("命中位置不属于当前路段，请重新选择");
             requireLoaded(level, node, "当前节点");
             if (!level.mayInteract(player, node) || !level.mayInteract(player, other)) {
                 throw new IllegalArgumentException("此处受保护，无法编辑道路");
@@ -362,12 +420,10 @@ public final class RoadNet {
                 throw new IllegalArgumentException("道路数据已被更新（服务器版本 "
                         + current.version() + "，本地版本 " + msg.version + "），已重新同步，请重试");
             }
-            store.edit(node, other, template, msg.bank, msg.radius, msg.grade);
-            RoadData.Snapshot after = store.snapshot();
-            // 编辑已落库；按最新快照里的这一段重新铺设，铺设异常保留编辑结果并回 error。
-            String placeError = placeSavedSegment(level, player.getUUID(), after, node, other);
-            reportChange(level, player, after, placeError == null ? "edit" : "error",
-                    placeError == null ? "已更新路段参数" : placeError);
+            RoadStore draft = store.draft();
+            draft.edit(node, other, template, msg.bank, msg.radius, msg.grade, msg.replace);
+            store.terrain.apply(level, player, store, draft);
+            reportSuccess(level, player, store, "edit", "已更新路段参数");
         } catch (RuntimeException e) {
             reportFailure(player, level, e);
         }
@@ -379,79 +435,45 @@ public final class RoadNet {
             requireDimension(level, msg.dimension);
             requireBuilder(player);
             RoadStore store = RoadStore.get(level);
-            RoadData.Snapshot before = store.snapshot();
-            if (!RoadPlacer.undo(level, player.getUUID())) {
+            if (!store.terrain.undo(level, player, store)) {
                 throw new IllegalArgumentException("没有可撤回的道路铺设");
             }
-            RoadData.Snapshot after = store.snapshot();
-            CompoundTag tag = RoadData.encode(after);
-            ResourceLocation dimension = level.dimension().location();
-            // 正常撤回只改方块，若期间触发了节点移除等数据变化，也把最新快照同步给其他人。
-            if (after.version() != before.version()) {
-                broadcast(level, player, new ReplyMsg(dimension, tag, "sync", ""));
-            }
-            sendChecked(player, new ReplyMsg(dimension, tag, "undo", "已撤回最近一次道路铺设"));
+            reportSuccess(level, player, store, "undo", "已撤回最近一次道路铺设");
         } catch (RuntimeException e) {
             reportFailure(player, level, e);
         }
     }
 
-    /**
-      * connect/edit 成功后，从最新权威快照找对应路段并交给 RoadPlacer 铺设。
-      * 模板为空或引用找不到时传 null（RoadPlacer 不铺）；返回 null 表示无需提示，
-      * 返回非 null 则是给请求者的中文 error 文案（路段记录已保留）。
-     */
-    private static String placeSavedSegment(ServerLevel level, UUID player, RoadData.Snapshot snapshot,
-                                            BlockPos a, BlockPos b) {
-        RoadData.Segment segment = findSegment(snapshot, a, b);
-        if (segment == null) {
-            LOG.warn("[lupai:road] 已保存的路段未出现在最新快照中，跳过铺设: {} <-> {}", a, b);
-            return null;
-        }
-        String ref = segment.template();
-        RoadData.Template template = null;
-        if (ref != null && !ref.isEmpty()) {
-            template = findTemplate(snapshot, ref);
-            if (template == null) {
-                LOG.warn("[lupai:road] 路段引用的模板 {} 不在最新快照中，跳过铺设", ref);
-            }
-        }
-        if (template == null) {
-            RoadPlacer.place(level, player, segment, null);
-            return null;
-        }
+    private static void processRemove(ServerPlayer player, RemoveMsg msg) {
+        ServerLevel level = player.serverLevel();
         try {
-            RoadPlacer.place(level, player, segment, template);
-            return null;
-        } catch (IllegalArgumentException e) {
-            String reason = e.getMessage();
-            if (reason == null || reason.isBlank()) {
-                return "路段已保存，但铺设失败，请检查路面空间后重试";
+            requireDimension(level, msg.dimension);
+            requireBuilder(player);
+            BlockPos a = requireBounds(level, msg.a, "路段起点");
+            BlockPos b = requireBounds(level, msg.b, "路段终点");
+            BlockPos hitPos = requireBounds(level, msg.hitPos, "命中的路段位置");
+            if (a.equals(b)) {
+                throw new IllegalArgumentException("节点不能与自身组成路段");
             }
-            return "路段已保存，但铺设失败：" + reason;
+            if (!withinReach(player, hitPos)) {
+                throw new IllegalArgumentException("离要拆除的路段太远，请靠近到 "
+                        + number(MAX_INTERACT_DISTANCE) + " 格内再拆除");
+            }
+            if (!level.mayInteract(player, a) || !level.mayInteract(player, b)
+                    || !level.mayInteract(player, hitPos)) {
+                throw new IllegalArgumentException("此处受保护，无法拆除道路");
+            }
+            RoadStore store = RoadStore.get(level);
+            RoadStore draft = store.draft();
+            if (!RoadSurfaces.hitSegment(level, a, b, hitPos)) throw new IllegalArgumentException("命中位置不属于要拆除的路段");
+            if (!draft.removeSegment(a, b)) {
+                throw new IllegalArgumentException("两节点之间没有可拆除的路段");
+            }
+            store.terrain.apply(level, player, store, draft);
+            reportSuccess(level, player, store, "remove", "已拆除两节点之间的路段");
         } catch (RuntimeException e) {
-            LOG.warn("[lupai:road] 铺设路段异常（路段记录已保留）", e);
-            return "路段已保存，但铺设失败，请稍后重试";
+            reportFailure(player, level, e);
         }
-    }
-
-    private static RoadData.Segment findSegment(RoadData.Snapshot snapshot, BlockPos a, BlockPos b) {
-        for (RoadData.Segment segment : snapshot.segments()) {
-            if ((segment.a().equals(a) && segment.b().equals(b))
-                    || (segment.a().equals(b) && segment.b().equals(a))) {
-                return segment;
-            }
-        }
-        return null;
-    }
-
-    private static RoadData.Template findTemplate(RoadData.Snapshot snapshot, String name) {
-        for (RoadData.Template template : snapshot.templates()) {
-            if (template.name().equals(name)) {
-                return template;
-            }
-        }
-        return null;
     }
 
     // 服务端：节点移除同步
@@ -466,11 +488,13 @@ public final class RoadNet {
         }
         try {
             RoadStore store = RoadStore.get(level);
-            if (!store.removeNode(node)) {
+            RoadStore draft = store.draft();
+            if (!draft.removeNode(node)) {
                 return;
             }
+            store.terrain.apply(level, null, store, draft);
+            RoadPreservation.updateBlock(level, node);
             RoadData.Snapshot after = store.snapshot();
-            RoadSurfaces.rebuild(level, after);
             CompoundTag tag = RoadData.encode(after);
             broadcast(level, null, new ReplyMsg(level.dimension().location(), tag, "sync", ""));
         } catch (RuntimeException e) {
@@ -518,7 +542,7 @@ public final class RoadNet {
     }
 
     /** 从世界里的真实节点方块状态读取 0..23 的朝向；绝不信任客户端传来的方向。 */
-    private static int readNodeDirection(ServerLevel level, BlockPos pos, String label) {
+    static int readNodeDirection(ServerLevel level, BlockPos pos, String label) {
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof RoadNodeBlock)) {
             throw new IllegalArgumentException(label + "位置没有道路节点");
@@ -530,6 +554,13 @@ public final class RoadNet {
         return dir;
     }
 
+    private static boolean aimsAtBeam(ServerPlayer player,BlockPos pos) {
+        var level=player.serverLevel();
+        if(!level.isLoaded(pos) || !(level.getBlockState(pos).getBlock() instanceof RoadNodeBlock)) return false;
+        double range=16.0*(player.getServer().getPlayerList().getViewDistance()+2);
+        double dx=pos.getX()+.5-player.getX(), dz=pos.getZ()+.5-player.getZ();
+        return dx*dx+dz*dz<=2*range*range && Double.isFinite(RoadBeam.distance(player.getEyePosition(),player.getLookAngle(),pos,level.getMaxBuildHeight(),.18));
+    }
     private static boolean withinReach(ServerPlayer player, BlockPos pos) {
         double dx = player.getX() - (pos.getX() + 0.5D);
         double dy = player.getY() - (pos.getY() + 0.5D);
@@ -537,23 +568,7 @@ public final class RoadNet {
         return dx * dx + dy * dy + dz * dz <= MAX_INTERACT_DISTANCE * MAX_INTERACT_DISTANCE;
     }
 
-    /**
-      * 点到轴对齐盒的最近距离平方；盒子边界按方块外缘计算（选区含首尾方块）。
-     */
-    private static double distanceToBoxSq(double x, double y, double z,
-                                          double minX, double minY, double minZ,
-                                          double maxX, double maxY, double maxZ) {
-        double dx = Math.max(Math.max(minX - x, 0.0D), x - maxX);
-        double dy = Math.max(Math.max(minY - y, 0.0D), y - maxY);
-        double dz = Math.max(Math.max(minZ - z, 0.0D), z - maxZ);
-        return dx * dx + dy * dy + dz * dz;
-    }
-
-    private static int clamp(int value, int low, int high) {
-        return value < low ? low : (value > high ? high : value);
-    }
-
-    private static void requireSegmentLength(BlockPos a, BlockPos b) {
+    static void requireSegmentLength(BlockPos a, BlockPos b) {
         double dx = (double) a.getX() - (double) b.getX();
         double dy = (double) a.getY() - (double) b.getY();
         double dz = (double) a.getZ() - (double) b.getZ();
@@ -564,16 +579,35 @@ public final class RoadNet {
         }
     }
 
-    private static void checkEditNumbers(double bank, double radius, double grade) {
+    private static void checkBank(double bank) {
         if (!Double.isFinite(bank) || bank < RoadData.BANK_MIN || bank > RoadData.BANK_MAX) {
             throw new IllegalArgumentException("外侧超高必须是 0～15° 范围内的有限数");
         }
+    }
+
+    private static void checkRadius(double radius) {
         if (!Double.isFinite(radius) || radius < RoadData.RADIUS_MIN || radius > RoadData.RADIUS_MAX) {
             throw new IllegalArgumentException("纵曲线半径必须是 0～10000 格范围内的有限数");
         }
+    }
+
+    private static void checkGrade(double grade, String label) {
         if (!Double.isFinite(grade) || grade < RoadData.GRADE_MIN || grade > RoadData.GRADE_MAX) {
-            throw new IllegalArgumentException("当前节点坡度必须是 -30%～30% 范围内的有限数");
+            throw new IllegalArgumentException(label + "必须是 -30%～30% 范围内的有限数");
         }
+    }
+
+    private static void checkEditNumbers(double bank, double radius, double grade) {
+        checkBank(bank);
+        checkRadius(radius);
+        checkGrade(grade, "当前节点坡度");
+    }
+
+    private static void checkConnectNumbers(double bank, double radius, double gradeA, double gradeB) {
+        checkBank(bank);
+        checkRadius(radius);
+        checkGrade(gradeA, "起点坡度");
+        checkGrade(gradeB, "终点坡度");
     }
 
     private static String checkedTemplate(String template) {
@@ -610,7 +644,7 @@ public final class RoadNet {
 
     /**
       * 已变更后的回执分发：快照只编码一次、量一次体积；其他玩家只收 sync，
-      * 请求者收 action 指定的结果（成功回执，或“路段已保存但铺设失败”的 error）。
+      * 请求者收 action 指定的结果。
      */
     private static void reportChange(ServerLevel level, ServerPlayer actor, RoadData.Snapshot after,
                                      String action, String value) {
@@ -675,6 +709,10 @@ public final class RoadNet {
         }
     }
 
+    static void sync(ServerLevel level, ServerPlayer actor, boolean construction) {
+        reportChange(level, actor, RoadStore.get(level).snapshot(), construction ? "build" : "sync", "");
+    }
+
     private static boolean sendChecked(ServerPlayer target, ReplyMsg message) {
         if (target == null) {
             return false;
@@ -695,7 +733,7 @@ public final class RoadNet {
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> target), message);
             return true;
         } catch (RuntimeException e) {
-            LOG.warn("[lupai:road] 发送道路回执失败: {}", e.toString());
+            LOG.warn("[lupai:road] 发送道路回执失败: {}", e.toString(), e);
             return false;
         }
     }
@@ -810,12 +848,32 @@ public final class RoadNet {
         final BlockPos a;
         final BlockPos b;
         final String template;
+        final double bank;
+        final double radius;
+        final double gradeA;
+        final double gradeB;
+        final RoadReplaceMode replace;
 
         ConnectMsg(ResourceLocation dimension, BlockPos a, BlockPos b, String template) {
+            this(dimension, a, b, template, 0.0D, 0.0D, 0.0D, 0.0D);
+        }
+
+        ConnectMsg(ResourceLocation dimension, BlockPos a, BlockPos b, String template,
+                   double bank, double radius, double gradeA, double gradeB) {
+            this(dimension, a, b, template, bank, radius, gradeA, gradeB, RoadReplaceMode.ALL);
+        }
+
+        ConnectMsg(ResourceLocation dimension, BlockPos a, BlockPos b, String template,
+                   double bank, double radius, double gradeA, double gradeB, RoadReplaceMode replace) {
             this.dimension = dimension;
             this.a = a;
             this.b = b;
             this.template = template == null ? "" : template;
+            this.bank = bank;
+            this.radius = radius;
+            this.gradeA = gradeA;
+            this.gradeB = gradeB;
+            this.replace = replace == null ? RoadReplaceMode.ALL : replace;
         }
 
         ConnectMsg(FriendlyByteBuf buf) {
@@ -823,6 +881,11 @@ public final class RoadNet {
             this.a = buf.readBlockPos();
             this.b = buf.readBlockPos();
             this.template = buf.readUtf(MAX_TEMPLATE_CHARS);
+            this.bank = buf.readDouble();
+            this.radius = buf.readDouble();
+            this.gradeA = buf.readDouble();
+            this.gradeB = buf.readDouble();
+            this.replace = RoadReplaceMode.parse(buf.readUtf(16));
         }
 
         static void encode(ConnectMsg m, FriendlyByteBuf buf) {
@@ -830,6 +893,11 @@ public final class RoadNet {
             buf.writeBlockPos(m.a);
             buf.writeBlockPos(m.b);
             buf.writeUtf(m.template, MAX_TEMPLATE_CHARS);
+            buf.writeDouble(m.bank);
+            buf.writeDouble(m.radius);
+            buf.writeDouble(m.gradeA);
+            buf.writeDouble(m.gradeB);
+            buf.writeUtf(m.replace.name(), 16);
         }
 
         static void handle(ConnectMsg m, Supplier<NetworkEvent.Context> ctx) {
@@ -856,9 +924,16 @@ public final class RoadNet {
         final double radius;
         final double grade;
         final long version;
+        final BlockPos hit;
+        final RoadReplaceMode replace;
 
         EditMsg(ResourceLocation dimension, BlockPos node, BlockPos other, String template,
-                double bank, double radius, double grade, long version) {
+                double bank, double radius, double grade, long version, BlockPos hit) {
+            this(dimension, node, other, template, bank, radius, grade, version, hit, RoadReplaceMode.ALL);
+        }
+
+        EditMsg(ResourceLocation dimension, BlockPos node, BlockPos other, String template,
+                double bank, double radius, double grade, long version, BlockPos hit, RoadReplaceMode replace) {
             this.dimension = dimension;
             this.node = node;
             this.other = other;
@@ -867,6 +942,8 @@ public final class RoadNet {
             this.radius = radius;
             this.grade = grade;
             this.version = version;
+            this.hit = hit;
+            this.replace = replace == null ? RoadReplaceMode.ALL : replace;
         }
 
         EditMsg(FriendlyByteBuf buf) {
@@ -878,6 +955,8 @@ public final class RoadNet {
             this.radius = buf.readDouble();
             this.grade = buf.readDouble();
             this.version = buf.readVarLong();
+            this.hit = buf.readBlockPos();
+            this.replace = RoadReplaceMode.parse(buf.readUtf(16));
         }
 
         static void encode(EditMsg m, FriendlyByteBuf buf) {
@@ -889,6 +968,8 @@ public final class RoadNet {
             buf.writeDouble(m.radius);
             buf.writeDouble(m.grade);
             buf.writeVarLong(m.version);
+            buf.writeBlockPos(m.hit);
+            buf.writeUtf(m.replace.name(), 16);
         }
 
         static void handle(EditMsg m, Supplier<NetworkEvent.Context> ctx) {
@@ -932,6 +1013,85 @@ public final class RoadNet {
                 return;
             }
             c.enqueueWork(() -> processUndo(player, m));
+        }
+    }
+
+    /** C2S：拆除 a、b 两节点间的路段；hitPos 只用于服务端校验可达与交互权限。 */
+    static final class RemoveMsg {
+        final ResourceLocation dimension;
+        final BlockPos a;
+        final BlockPos b;
+        final BlockPos hitPos;
+
+        RemoveMsg(ResourceLocation dimension, BlockPos a, BlockPos b, BlockPos hitPos) {
+            this.dimension = dimension;
+            this.a = a;
+            this.b = b;
+            this.hitPos = hitPos;
+        }
+
+        RemoveMsg(FriendlyByteBuf buf) {
+            this.dimension = buf.readResourceLocation();
+            this.a = buf.readBlockPos();
+            this.b = buf.readBlockPos();
+            this.hitPos = buf.readBlockPos();
+        }
+
+        static void encode(RemoveMsg m, FriendlyByteBuf buf) {
+            buf.writeResourceLocation(m.dimension);
+            buf.writeBlockPos(m.a);
+            buf.writeBlockPos(m.b);
+            buf.writeBlockPos(m.hitPos);
+        }
+
+        static void handle(RemoveMsg m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            c.setPacketHandled(true);
+            if (c.getDirection() != NetworkDirection.PLAY_TO_SERVER) {
+                return;
+            }
+            ServerPlayer player = c.getSender();
+            if (player == null) {
+                return;
+            }
+            c.enqueueWork(() -> processRemove(player, m));
+        }
+    }
+
+    /** C2S：载入本地预设文件的单个模板；只改模板表，不修改路段。 */
+    static final class InstallTemplateMsg {
+        final ResourceLocation dimension;
+        final CompoundTag snapshotTag;
+
+        InstallTemplateMsg(ResourceLocation dimension, CompoundTag snapshotTag) {
+            this.dimension = dimension;
+            this.snapshotTag = snapshotTag;
+        }
+
+        InstallTemplateMsg(FriendlyByteBuf buf) {
+            this.dimension = buf.readResourceLocation();
+            this.snapshotTag = buf.readBoolean() ? buf.readNbt() : null;
+        }
+
+        static void encode(InstallTemplateMsg m, FriendlyByteBuf buf) {
+            buf.writeResourceLocation(m.dimension);
+            buf.writeBoolean(m.snapshotTag != null);
+            if (m.snapshotTag != null) {
+                buf.writeNbt(m.snapshotTag);
+            }
+        }
+
+        static void handle(InstallTemplateMsg m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            c.setPacketHandled(true);
+            if (c.getDirection() != NetworkDirection.PLAY_TO_SERVER) {
+                return;
+            }
+            ServerPlayer player = c.getSender();
+            if (player == null) {
+                return;
+            }
+            c.enqueueWork(() -> processInstallTemplate(player, m));
         }
     }
 

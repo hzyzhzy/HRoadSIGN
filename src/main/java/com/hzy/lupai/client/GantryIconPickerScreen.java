@@ -18,6 +18,7 @@ public class GantryIconPickerScreen extends Screen {
     /** 可选过滤（null=全部图标可选），如道路标牌的「按形状只显示对应标志」 */
     private final java.util.function.IntPredicate filter;
     private int page = 0;
+    private int pickColor = 0;
     private int gridX, gridY, cell;
     private int hoverIdx = -1;
 
@@ -38,7 +39,7 @@ public class GantryIconPickerScreen extends Screen {
         this.filter = filter;
     }
 
-    private int pages() { return Math.max(1, (GantryIconLibrary.size() + PER - 1) / PER); }
+    private int pages() { return Math.max(1, (GantryIconLibrary.visibleSize() + PER - 1) / PER); }
 
     @Override
     protected void init() {
@@ -47,11 +48,14 @@ public class GantryIconPickerScreen extends Screen {
         gridX = (this.width - COLS * cell) / 2;
         gridY = 38;
         int cx = this.width / 2, by = this.height - 30;
-        btns.add(new Btn(cx - 138, by, 52, 20, () -> "上一页", () -> page = Math.max(0, page - 1)));
-        btns.add(new Btn(cx + 86, by, 52, 20, () -> "下一页", () -> page = Math.min(pages() - 1, page + 1)));
+        btns.add(new Btn(cx - 192, by, 52, 20, () -> "上一页", () -> page = Math.max(0, page - 1)));
+        btns.add(new Btn(cx - 136, by, 52, 20, () -> "下一页", () -> page = Math.min(pages() - 1, page + 1)));
         btns.add(new Btn(cx - 80, by, 100, 20, () -> "返回编辑器", () -> Minecraft.getInstance().setScreen(parent)));
         btns.get(2).primary = true;
-        btns.add(new Btn(cx + 144, by, 76, 20, () -> "导入图标…", this::openImport));
+        btns.add(new Btn(cx + 24, by, 86, 20,
+                () -> "颜色：" + GantryIconLibrary.COLOR_NAMES[pickColor],
+                () -> pickColor = (pickColor + 1) % GantryIconLibrary.COLOR_NAMES.length));
+        btns.add(new Btn(cx + 114, by, 76, 20, () -> "导入图标…", this::openImport));
     }
 
     private void openImport() {
@@ -74,14 +78,14 @@ public class GantryIconPickerScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         g.fill(0, 0, this.width, this.height, 0xF2141416);
-        int n = GantryIconLibrary.size();
+        int n = GantryIconLibrary.visibleSize();
         hoverIdx = -1;
         g.drawString(this.font, "图标库", 14, 11, 0xFFFFFF);
-        g.drawString(this.font, "共 " + n + " 个 · 第 " + (page + 1) + " / " + pages() + " 页 · 点击选用后添加 · 可导入本地图标", 14 + this.font.width("图标库") + 10, 14, LupaiUi.SUB);
+        g.drawString(this.font, "共 " + n + " 个基础图标 · 第 " + (page + 1) + " / " + pages() + " 页 · 颜色单独选择，点击选用后添加", 14 + this.font.width("图标库") + 10, 14, LupaiUi.SUB);
         int base = page * PER;
         for (int k = 0; k < PER; k++) {
-            int idx = base + k;
-            if (idx >= n) break;
+            int idx = GantryIconLibrary.visibleAt(base + k);
+            if (idx < 0) break;
             int col = k % COLS, row = k / COLS;
             int x = gridX + col * cell, y = gridY + row * cell;
             int s = cell - 4;
@@ -102,7 +106,8 @@ public class GantryIconPickerScreen extends Screen {
             } else {
                 float sc = Math.min((s - 10f) / Math.max(1, ic.w), (s - 10f) / Math.max(1, ic.h));
                 int dw = Math.max(1, Math.round(ic.w * sc)), dh = Math.max(1, Math.round(ic.h * sc));
-                g.blit(GantryIconLibrary.rl(idx), x + (s - dw) / 2, y + (s - dh) / 2, dw, dh, 0f, 0f, ic.w, ic.h, ic.w, ic.h);
+                int drawColor = GantryIconLibrary.isRecolorable(idx) ? pickColor : 0;
+                g.blit(GantryIconLibrary.rl(idx, drawColor), x + (s - dw) / 2, y + (s - dh) / 2, dw, dh, 0f, 0f, ic.w, ic.h, ic.w, ic.h);
             }
         }
         String tip = hoverIdx >= 0 ? GantryIconLibrary.label(hoverIdx) : "把鼠标移到图标上看名称";
@@ -121,15 +126,16 @@ public class GantryIconPickerScreen extends Screen {
         for (Btn b : btns) {
             if (LupaiUi.hit(mx, my, b.x, b.y, b.w, b.h)) { b.act.run(); return true; }
         }
-        int n = GantryIconLibrary.size();
+        int n = GantryIconLibrary.visibleSize();
         int base = page * PER;
         for (int k = 0; k < PER; k++) {
-            int idx = base + k;
-            if (idx >= n) break;
+            int idx = GantryIconLibrary.visibleAt(base + k);
+            if (idx < 0) break;
             if (filter != null && !filter.test(idx)) continue;
             int col = k % COLS, row = k / COLS;
             int x = gridX + col * cell, y = gridY + row * cell, s = cell - 4;
             if (LupaiUi.hit(mx, my, x, y, s, s)) {
+                GantryIconLibrary.rememberChosenColor(GantryIconLibrary.isRecolorable(idx) ? pickColor : 0);
                 if (onPick != null) onPick.accept(idx);
                 Minecraft.getInstance().setScreen(parent);
                 return true;

@@ -1,6 +1,8 @@
 package com.hzy.lupai.client;
 
 import com.hzy.lupai.block.CityLampSpec;
+import com.hzy.lupai.block.CopperTextConfig;
+import com.hzy.lupai.block.CopperTextBlockEntity;
 import com.hzy.lupai.render.ObjModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -34,12 +36,32 @@ final class DecorLodRenderer {
                 double d2 = dx * dx + dz * dz;
                 if (d2 > to * to || d2 < 1e-6) continue;
                 var pos = e.pos();
+                if (!e.id().startsWith("copper_text:") && (com.hzy.lupai.road.RoadSurfaces.isAttached(pos)
+                        || com.hzy.lupai.road.RoadSurfaces.originalState(mc.level,pos) != null)) continue;
                 boolean cityLamp = CityLampSpec.isLamp(e.id());
                 NearLodTracker.Kind nearKind = cityLamp
                         ? NearLodTracker.Kind.CITY_LAMP
                         : "festival_pole".equals(e.id())
                         ? NearLodTracker.Kind.FESTIVAL : NearLodTracker.Kind.DECOR;
                 if (NearLodTracker.active(nearKind, pos)) continue;
+                if (d2 < from * from && mc.level.getBlockEntity(pos) != null) continue;
+                if (e.id().startsWith("copper_text:")) {
+                    CopperTextConfig cfg = CopperTextConfig.fromExtra(e.extra());
+                    AABB cullBox = CopperTextBlockEntity.renderBounds(pos, cfg);
+                    if (!frustum.isVisible(cullBox)) continue;
+                    if (lod == null) lod = new OctaLod();
+                    Direction d = Direction.from3DDataValue(e.facing());
+                    stack.pushPose();
+                    try {
+                        lod.beginAt(stack, eye, e.x(), e.y(), e.z(), -d.toYRot());
+                        lod.copper(cfg);
+                    } finally {
+                        stack.popPose();
+                    }
+                    lodUsed = true;
+                    if (++drawn >= MAX_DRAW) break;
+                    continue;
+                }
                 boolean tallLamp = cityLamp && "lamp_magnolia".equals(e.id());
                 double lampHalf = tallLamp ? 5.1 : 4.01;
                 double lampTop = tallLamp ? 20.51 : 16.01;
@@ -77,7 +99,7 @@ final class DecorLodRenderer {
                 try {
                     if (heavy) {
                         if (lod == null) lod = new OctaLod();
-                        float yaw = 180f - Direction.values()[e.facing()].toYRot();
+                        float yaw = 180f - Direction.from3DDataValue(e.facing()).toYRot();
                         lod.worldLight(light);
                         stack.pushPose();
                         try {
@@ -226,7 +248,7 @@ final class DecorLodRenderer {
             pose.mulPose(Axis.YP.rotationDegrees(e.rot() * 90f));
             return;
         }
-        Direction dir = Direction.values()[e.facing()];
+        Direction dir = Direction.from3DDataValue(e.facing());
         boolean marking = e.id().startsWith("fishbone");
         boolean chevron = e.id().startsWith("chevron");
         float yaw = 180f - dir.toYRot() + ((marking || chevron || "delineator_post".equals(e.id())) ? 180f : 0f);

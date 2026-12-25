@@ -39,6 +39,7 @@ public final class SignVbo {
         VertexBuffer vbo;
         int verts;
         ResourceLocation tex;
+        Matrix4f pose;
     }
 
     private static final class Inst {
@@ -53,10 +54,7 @@ public final class SignVbo {
         final Matrix4f pose = new Matrix4f();
     }
 
-    private record Draw(Layer ly, Matrix4f pose) {
-    }
-
-    private static final Map<Long, Inst> CACHE = new HashMap<>();
+    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Inst> CACHE = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private static final List<Pending> PENDING = new ArrayList<>();
     private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet SEEN = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static final Map<ResourceLocation, RenderType> RT = new HashMap<>();
@@ -210,6 +208,7 @@ public final class SignVbo {
         Inst inst = new Inst();
         inst.sig = sig;
         inst.layers = layers.toArray(new Layer[0]);
+        for (Layer layer : inst.layers) layer.pose = inst.pending.pose;
         if (!loggedBake) {
             loggedBake = true;
             int tv = 0;
@@ -286,12 +285,12 @@ public final class SignVbo {
             if (disabled) return;
             Matrix4f proj = RenderSystem.getProjectionMatrix();
             if (TrafficLightRenderer.shadowPassNow()) return;   // 非主 pass 不画，队列 finally 清掉
-            LinkedHashMap<ResourceLocation, List<Draw>> byTex = new LinkedHashMap<>();
+            LinkedHashMap<ResourceLocation, List<Layer>> byTex = new LinkedHashMap<>();
             for (Pending p : PENDING) {
                 if (p.inst == null) continue;
                 for (Layer ly : p.inst.layers) {
                     if (ly == null || ly.vbo == null) continue;
-                    byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(new Draw(ly, p.pose));
+                    byTex.computeIfAbsent(ly.tex, k -> new ArrayList<>()).add(ly);
                 }
             }
             if (byTex.isEmpty()) return;
@@ -302,11 +301,10 @@ public final class SignVbo {
                 RenderType rt = RT.computeIfAbsent(tex, RenderType::entityCutoutNoCull);
                 rt.setupRenderState();
                 RenderSystem.setShaderTexture(0, tex);
-                for (Draw d : en.getValue()) {
-                    Layer ly = d.ly;
+                for (Layer ly : en.getValue()) {
                     if (ly.vbo == null || ly.verts <= 0) continue;
                     ly.vbo.bind();
-                    ly.vbo.drawWithShader(d.pose, proj, shader);
+                    ly.vbo.drawWithShader(ly.pose, proj, shader);
                     VertexBuffer.unbind();
                 }
                 rt.clearRenderState();

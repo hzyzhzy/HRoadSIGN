@@ -50,7 +50,8 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
     private int anim = ANIM_FADE;
     private int color = COLOR_RED;
     private int currentPage = 0;
-    private List<String> pages = new ArrayList<>(List.of("港珠澳大桥欢迎您", "注意行车安全"));
+    private static final String DEFAULT_PAGE_1 = "车技不佳不要上桥";
+    private List<String> pages = new ArrayList<>(List.of(DEFAULT_PAGE_1, "注意行车安全"));
 
     public HighwayInfoScreenBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.HIGHWAY_INFO_SCREEN_BE.get(), pos, state);
@@ -115,12 +116,21 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
     /** 翻页周期（tick）：每页 5 秒 */
     public static final int PAGE_TICKS = 100;
 
+    private net.minecraft.world.phys.AABB renderBounds;
+
     /**
       * 渲染包围盒：主杆 + 横杆 + 屏幕。默认的 1×1 方块盒会让整个屏幕在视野边缘被整块剔除，
       * 必须撑开（和灯杆 BE 同口径）。
      */
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private net.minecraft.world.phys.AABB computeRenderBounds() {
         BlockPos p = getBlockPos();
         double r = MAX_ARM + 2.0;
         return new net.minecraft.world.phys.AABB(
@@ -156,7 +166,7 @@ public class HighwayInfoScreenBlockEntity extends BlockEntity {
             ListTag list = tag.getList("Pages", Tag.TAG_STRING);
             for (int i = 0; i < list.size(); i++) pages.add(list.getString(i));
         }
-        if (pages.isEmpty()) pages.add("港珠澳大桥欢迎您");
+        if (pages.isEmpty()) pages.add(DEFAULT_PAGE_1);
         if (currentPage < 0) currentPage = 0;
         if (currentPage >= pages.size()) currentPage = pages.size() - 1;
     }

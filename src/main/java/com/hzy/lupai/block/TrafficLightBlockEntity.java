@@ -160,6 +160,8 @@ public class TrafficLightBlockEntity extends BlockEntity {
         super(ModBlocks.TRAFFIC_LIGHT_BE.get(), pos, state);
     }
 
+    private net.minecraft.world.phys.AABB renderBounds;
+
     /**
       * 渲染包围盒：主杆 + 最长横杆。
       * <p>
@@ -168,6 +170,13 @@ public class TrafficLightBlockEntity extends BlockEntity {
      */
     @Override
     public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private net.minecraft.world.phys.AABB computeRenderBounds() {
         BlockPos p = getBlockPos();
         double r = MAX_ARM + 2.0;
         return new net.minecraft.world.phys.AABB(

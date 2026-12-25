@@ -80,6 +80,12 @@ limit_max_120	256	256	最高限速 120
 limit_min_40	256	256	最低限速 40
 limit_min_50	256	256	最低限速 50
 limit_min_60	256	256	最低限速 60
+limit_min_70	256	256	最低限速 70
+limit_min_80	256	256	最低限速 80
+limit_min_90	256	256	最低限速 90
+limit_min_100	256	256	最低限速 100
+limit_min_110	256	256	最低限速 110
+limit_min_120	256	256	最低限速 120
 limit_unlimited	256	256	不限速道路
 limit_unlimited_blank	256	256	不限速道路（无数字）
 daobiao_max_30	256	256	最高限速 30（道标）
@@ -95,5 +101,13 @@ daobiao_max_120	256	256	最高限速 120（道标）
 daobiao_min_40	256	256	最低限速 40（道标）
 daobiao_min_50	256	256	最低限速 50（道标）
 daobiao_min_60	256	256	最低限速 60（道标）
+daobiao_min_70	256	256	最低限速 70（道标）
+daobiao_min_80	256	256	最低限速 80（道标）
+daobiao_min_90	256	256	最低限速 90（道标）
+daobiao_min_100	256	256	最低限速 100（道标）
+daobiao_min_110	256	256	最低限速 110（道标）
+daobiao_min_120	256	256	最低限速 120（道标）
 daobiao_unlimited	256	256	不限速道路（道标）
 daobiao_unlimited_blank	256	256	不限速道路·无数字（道标）
+desk_arrow_up_1	700	949	上行导向箭头（宽）
+desk_arrow_up_2	243	247	上行导向箭头

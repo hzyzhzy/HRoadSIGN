@@ -52,10 +52,28 @@ public class RoadAuthoringTest {
         }
         rejected(() -> store.connect(p, north, 0, 0, ""));
         rejected(() -> store.connect(p, p, 0, 0, ""));
+        rejected(() -> store.connect(p, p.above(4), 0, 0, ""));
         rejected(() -> store.edit(p, north, "", 5, Double.NaN, 20));
         rejected(() -> store.edit(p, east, "不存在", 2, 60, 1));
         assert current.equals(store.snapshot());
         assert RoadData.decode(store.save(new CompoundTag())).equals(current);
+        var defaults = ctor.newInstance();
+        BlockPos da = BlockPos.ZERO, db = da.south(9), dc = da.east(8);
+        defaults.connect(da, db, 0, 0, "", 4.5, 120, 2.5, -1.5);
+        var created = defaults.snapshot().segments().get(0);
+        assert created.bank() == 4.5 && created.radius() == 120
+                && created.gradeA() == 2.5 && created.gradeB() == -1.5 : "连接默认参数未保存";
+        defaults.connect(da, dc, 0, 18, "", 0, 0, 9, 9);
+        var sharedA = defaults.snapshot().segments().stream()
+                .filter(s -> s.b().equals(dc)).findFirst().orElseThrow();
+        assert sharedA.gradeA() == 2.5 && sharedA.gradeB() == 9 : "已有节点坡度被覆盖";
+        rejected(() -> defaults.connect(da.south(20), dc.south(20), 0, 18, "", 20, -1, 0, 0));
+        var beforeRemove = defaults.snapshot();
+        assert defaults.removeSegment(da, db) && defaults.snapshot().segments().size() == 1
+                && defaults.snapshot().version() == beforeRemove.version() + 1;
+        assert !defaults.removeSegment(da, db) && defaults.snapshot().segments().size() == 1;
+        var afterRemove = defaults.save(new CompoundTag());
+        assert RoadData.decode(afterRemove).equals(defaults.snapshot());
         assert store.removeNode(p) && store.snapshot().segments().isEmpty();
         assert !store.removeNode(p);
     }

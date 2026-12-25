@@ -27,6 +27,8 @@ public final class MtrStopLine {
     /** 每线程一块复用缓冲，避免每 tick 每列车都 new 一个 ArrayList。 */
     private static final ThreadLocal<ArrayList<BlockPos>> SCRATCH =
             ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<ArrayList<Integer>> FACINGS =
+            ThreadLocal.withInitial(ArrayList::new);
 
     private MtrStopLine() {
     }
@@ -94,67 +96,77 @@ public final class MtrStopLine {
 
             ArrayList<BlockPos> lights = SCRATCH.get();
             lights.clear();
+            ArrayList<Integer> facings = FACINGS.get();
+            facings.clear();
             int found = MtrSignalRegistry.redLightsIn(
-                    minX - perpTol, minZ - perpTol, maxX + perpTol, maxZ + perpTol, lights);
+                    minX - perpTol, minZ - perpTol, maxX + perpTol, maxZ + perpTol, lights, facings);
             if (found == 0) {
                 MtrSignalRegistry.noteStopNoLight();
                 MtrSignalRegistry.clearHold(trainKey);
                 return Double.NaN;
             }
 
-            // 第二遍：逐段把灯投影到轨道上，取最近的、在车头之前的那个点
+            // 第二遍：逐段把「与行车方向相反的红绿灯」投影到轨道上（它们正好在停止线位置），取最近的在车头之前的那个点；
+            // 找不到朝向匹配的灯时退一步用全部红灯，避免漏拦。
             double bestP = Double.NaN;
             long bestKey = 0L;
-            for (int j = i0; j < n; j++) {
-                double s0 = distances.get(j);
-                if (s0 - railProgress > lookahead) break;
-                PathData pd = path.get(j);
-                if (pd == null) continue;
-                BlockPos a = pd.startingPos;
-                if (a == null) continue;
-                BlockPos b = endingPos(pd);
-                double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
-                double bx = b == null ? ax : b.getX() + 0.5;
-                double bz = b == null ? az : b.getZ() + 0.5;
-                double ddx = bx - ax, ddz = bz - az;
-                double len2 = ddx * ddx + ddz * ddz;
-                double segLen = (j + 1 < n) ? distances.get(j + 1) - s0 : 0.0;
-                if (!(segLen > 0.0)) segLen = Math.sqrt(len2);
-                if (!(segLen >= 0.0)) segLen = 0.0;
+            for (int pass = 0; pass < 2 && Double.isNaN(bestP); pass++) {
+                boolean useFacing = pass == 0;
+                for (int j = i0; j < n; j++) {
+                    double s0 = distances.get(j);
+                    if (s0 - railProgress > lookahead) break;
+                    PathData pd = path.get(j);
+                    if (pd == null) continue;
+                    BlockPos a = pd.startingPos;
+                    if (a == null) continue;
+                    BlockPos b = endingPos(pd);
+                    double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
+                    double bx = b == null ? ax : b.getX() + 0.5;
+                    double bz = b == null ? az : b.getZ() + 0.5;
+                    double ddx = bx - ax, ddz = bz - az;
+                    double len2 = ddx * ddx + ddz * ddz;
+                    double segLen = (j + 1 < n) ? distances.get(j + 1) - s0 : 0.0;
+                    if (!(segLen > 0.0)) segLen = Math.sqrt(len2);
+                    if (!(segLen >= 0.0)) segLen = 0.0;
 
-                for (int k = 0; k < lights.size(); k++) {
-                    BlockPos lp = lights.get(k);
-                    double lx = lp.getX() + 0.5, lz = lp.getZ() + 0.5;
-                    double t;
-                    if (len2 < 1.0e-6) {
-                        t = 0.0;
-                    } else {
-                        t = ((lx - ax) * ddx + (lz - az) * ddz) / len2;
-                        if (t < 0.0) t = 0.0;
-                        else if (t > 1.0) t = 1.0;
-                    }
-                    double px = ax + ddx * t, pz = az + ddz * t;
-                    double ex = lx - px, ez = lz - pz;
-                    if (ex * ex + ez * ez > perpTol * perpTol) continue;
-                    // ② 高度差兜底（用户判据）：轨道段中点 Y 与灯杆 Y 相差 > maxDy ⇒ 这段不属于这个路口。
-                    // MTR 的平行高架轨与地面道路在 XZ 上可能完全重合，光靠水平距离分不开。
-                    double segMidY = (a.getY() + (b == null ? a.getY() : b.getY())) * 0.5;
-                    if (Math.abs(lp.getY() - segMidY) > maxDy) {
-                        MtrSignalRegistry.noteHeightSkip();
-                        continue;
+                    // 停止线 = 行车方向反向那根灯杆（facing = 行进方向 + 2）
+                    int opp = -1;
+                    if (Math.abs(ddx) > 1.0e-9 || Math.abs(ddz) > 1.0e-9) {
+                        int dir = Math.abs(ddx) >= Math.abs(ddz) ? (ddx > 0 ? 1 : 3) : (ddz > 0 ? 2 : 0);
+                        opp = (dir + 2) & 3;
                     }
 
-                    double cand = s0 + segLen * t;
-                    if (cand < railProgress - 0.3) continue;         // 已经在车尾后面了
-                    if (Double.isNaN(bestP) || cand < bestP) {
-                        bestP = cand;
-                        bestKey = lp.asLong();
+                    for (int k = 0; k < lights.size(); k++) {
+                        if (useFacing && opp >= 0 && (facings.get(k) & 3) != opp) continue;
+                        BlockPos lp = lights.get(k);
+                        double lx = lp.getX() + 0.5, lz = lp.getZ() + 0.5;
+                        double t;
+                        if (len2 < 1.0e-6) {
+                            t = 0.0;
+                        } else {
+                            t = ((lx - ax) * ddx + (lz - az) * ddz) / len2;
+                            if (t < 0.0) t = 0.0;
+                            else if (t > 1.0) t = 1.0;
+                        }
+                        double px = ax + ddx * t, pz = az + ddz * t;
+                        double ex = lx - px, ez = lz - pz;
+                        if (ex * ex + ez * ez > perpTol * perpTol) continue;
+                        double segMidY = (a.getY() + (b == null ? a.getY() : b.getY())) * 0.5;
+                        if (Math.abs(lp.getY() - segMidY) > maxDy) {
+                            MtrSignalRegistry.noteHeightSkip();
+                            continue;
+                        }
+
+                        double cand = s0 + segLen * t;
+                        if (cand < railProgress - 0.3) continue;
+                        if (Double.isNaN(bestP) || cand < bestP) {
+                            bestP = cand;
+                            bestKey = lp.asLong();
+                        }
                     }
+                    if (!Double.isNaN(bestP)) break;
                 }
-                // s0 单调递增 ⇒ 后面的段只会更远，找到就可以收工
-                if (!Double.isNaN(bestP)) break;
             }
-
             if (Double.isNaN(bestP)) {
                 MtrSignalRegistry.noteStopNoGeom();
                 MtrSignalRegistry.clearHold(trainKey);

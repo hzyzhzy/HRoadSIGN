@@ -3,10 +3,12 @@
   "textures": {
     "particle": "lupai:block/road_node_base",
     "base": "lupai:block/road_node_base",
-    "mark": "lupai:block/road_node_mark_00"
+    "mark": "lupai:block/road_node_mark_00",
+    "steel": "lupai:block/road_bearing"
   },
   "elements": [
     {
+      "name": "grout",
       "from": [
         0,
         0,
@@ -18,63 +20,1102 @@
         16
       ],
       "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            10.5,
+            16.0,
+            12.5
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            10.5,
+            16.0,
+            12.5
+          ],
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            10.5,
+            16.0,
+            12.5
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            10.5,
+            16.0,
+            12.5
+          ],
+          "cullface": "east"
+        },
         "down": {
+          "texture": "#steel",
           "uv": [
             0,
-            0,
+            14.5,
             16,
-            2
+            16
           ],
-          "texture": "#base"
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "sole plate",
+      "from": [
+        0,
+        2,
+        0
+      ],
+      "to": [
+        16,
+        4,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "east"
         },
         "up": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "lower shim",
+      "from": [
+        1.625,
+        4,
+        1.625
+      ],
+      "to": [
+        14.375,
+        5,
+        14.375
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "up": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "laminated bearing",
+      "from": [
+        2,
+        5,
+        2
+      ],
+      "to": [
+        14,
+        11,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            4.5,
+            16.0,
+            10.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            4.5,
+            16.0,
+            10.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            4.5,
+            16.0,
+            10.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            4.5,
+            16.0,
+            10.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "upper shim",
+      "from": [
+        1.625,
+        11,
+        1.625
+      ],
+      "to": [
+        14.375,
+        12,
+        14.375
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ]
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "cap plate",
+      "from": [
+        0,
+        12,
+        0
+      ],
+      "to": [
+        16,
+        14.5,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            2.5
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            2.5
+          ],
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            2.5
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            0.0,
+            16.0,
+            2.5
+          ],
+          "cullface": "east"
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "survey deck",
+      "from": [
+        0,
+        14.5,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            2.5,
+            16.0,
+            4.5
+          ],
+          "cullface": "east"
+        },
+        "up": {
+          "texture": "#mark",
           "uv": [
             0,
             0,
             16,
             16
-          ],
-          "texture": "#mark"
-        },
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        0.5,
+        4,
+        0.5
+      ],
+      "to": [
+        1.75,
+        5.125,
+        1.75
+      ],
+      "faces": {
         "north": {
+          "texture": "#steel",
           "uv": [
-            0,
-            0,
-            16,
-            2
-          ],
-          "texture": "#base",
-          "cullface": "north"
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
         },
         "south": {
+          "texture": "#steel",
           "uv": [
-            0,
-            0,
-            16,
-            2
-          ],
-          "texture": "#base",
-          "cullface": "south"
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
         },
         "west": {
+          "texture": "#steel",
           "uv": [
-            0,
-            0,
-            16,
-            2
-          ],
-          "texture": "#base",
-          "cullface": "west"
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
         },
         "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#steel",
           "uv": [
             0,
-            0,
+            14.5,
             16,
-            2
-          ],
-          "texture": "#base",
-          "cullface": "east"
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        0.5,
+        10.875,
+        0.5
+      ],
+      "to": [
+        1.75,
+        12.0,
+        1.75
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor stud",
+      "from": [
+        0.8125,
+        5.125,
+        0.8125
+      ],
+      "to": [
+        1.4375,
+        10.875,
+        1.4375
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        0.5,
+        4,
+        14.25
+      ],
+      "to": [
+        1.75,
+        5.125,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        0.5,
+        10.875,
+        14.25
+      ],
+      "to": [
+        1.75,
+        12.0,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor stud",
+      "from": [
+        0.8125,
+        5.125,
+        14.5625
+      ],
+      "to": [
+        1.4375,
+        10.875,
+        15.1875
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        14.25,
+        4,
+        0.5
+      ],
+      "to": [
+        15.5,
+        5.125,
+        1.75
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        14.25,
+        10.875,
+        0.5
+      ],
+      "to": [
+        15.5,
+        12.0,
+        1.75
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor stud",
+      "from": [
+        14.5625,
+        5.125,
+        0.8125
+      ],
+      "to": [
+        15.1875,
+        10.875,
+        1.4375
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        14.25,
+        4,
+        14.25
+      ],
+      "to": [
+        15.5,
+        5.125,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor nut",
+      "from": [
+        14.25,
+        10.875,
+        14.25
+      ],
+      "to": [
+        15.5,
+        12.0,
+        15.5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.0,
+            12.5,
+            2.0,
+            14.5
+          ]
+        },
+        "down": {
+          "texture": "#steel",
+          "uv": [
+            0,
+            14.5,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "anchor stud",
+      "from": [
+        14.5625,
+        5.125,
+        14.5625
+      ],
+      "to": [
+        15.1875,
+        10.875,
+        15.1875
+      ],
+      "faces": {
+        "north": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "south": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
+        },
+        "east": {
+          "texture": "#steel",
+          "uv": [
+            0.25,
+            12.75,
+            1.75,
+            14.0
+          ]
         }
       }
     }

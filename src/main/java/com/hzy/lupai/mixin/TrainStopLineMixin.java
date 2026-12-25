@@ -45,6 +45,12 @@ public abstract class TrainStopLineMixin {
     protected float speed;
 
     @Shadow
+    protected boolean doorTarget;
+
+    @Shadow
+    protected float doorValue;
+
+    @Shadow
     public List<PathData> path;
 
     @Shadow
@@ -122,6 +128,9 @@ public abstract class TrainStopLineMixin {
     private void lupai$clampAtSignal(Level level, float delta, Depot depot, CallbackInfo ci) {
         try {
             if (Double.isNaN(lupai$stopAt)) return;
+            // 红灯拦停期间停车但不开门：把门目标与门开度按回关闭状态
+            doorTarget = false;
+            doorValue = 0.0f;
             double stop = lupai$stopAt;
             if (railProgress > stop) {
                 // 只允许回夹一点点（一个 tick 的余量），绝不把车往后拖回去

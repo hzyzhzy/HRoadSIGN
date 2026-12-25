@@ -62,9 +62,20 @@ public class DecorBlockEntity extends BlockEntity {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    private AABB renderBounds;
+    private net.minecraft.world.level.block.Block boundsBlock;
+
     /** 模型沿朝向方向会伸出去 1.5~2 格；路灯 16 格高、±4 格宽 —— 包围盒要放大 */
     @Override
     public AABB getRenderBoundingBox() {
+        if (renderBounds == null || boundsBlock != getBlockState().getBlock()) {
+            renderBounds = computeRenderBounds();
+            boundsBlock = getBlockState().getBlock();
+        }
+        return renderBounds;
+    }
+
+    private AABB computeRenderBounds() {
         if (getBlockState().getBlock() instanceof DecorBlock db) {
             String id = db.getModelId();
             if ("street_lamp".equals(id)) {

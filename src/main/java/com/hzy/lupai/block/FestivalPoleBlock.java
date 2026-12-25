@@ -55,6 +55,7 @@ public class FestivalPoleBlock extends HorizontalDirectionalBlock implements Ent
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock())) com.hzy.lupai.client.DecorLodIndex.forget(pos);
         if (!state.is(newState.getBlock()) && !level.isClientSide) removeLampLights(level, pos, state);
         super.onRemove(state, level, pos, newState, movedByPiston);
     }

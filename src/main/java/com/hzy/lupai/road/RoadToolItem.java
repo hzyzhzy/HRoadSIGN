@@ -72,6 +72,7 @@ public class RoadToolItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, Level level, List<Component> tooltip, TooltipFlag flag) {
+        tooltip.add(Component.translatable("tooltip.lupai.road_tool.curved").withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.translatable("tooltip.lupai.road_tool.corners").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.lupai.road_tool.pick").withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable("tooltip.lupai.road_tool.route").withStyle(ChatFormatting.DARK_GRAY));

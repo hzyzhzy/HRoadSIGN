@@ -11,8 +11,17 @@ public class FestivalPoleBlockEntity extends BlockEntity {
         super(ModBlocks.FESTIVAL_POLE_BE.get(), pos, state);
     }
 
+    private AABB renderBounds;
+
     @Override
     public AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private AABB computeRenderBounds() {
         return new AABB(worldPosition).inflate(4.5, 17.0, 4.5);
     }
 }

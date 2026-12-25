@@ -22,6 +22,10 @@ public final class ClientScreens {
         Minecraft.getInstance().setScreen(new RoadSignEditScreen(pos));
     }
 
+    public static void openCopperTextEdit(BlockPos pos) {
+        Minecraft.getInstance().setScreen(new CopperTextEditScreen(pos));
+    }
+
     /** 交通信号杆的横杆编辑（手持扳手、非潜行右击） */
     public static void openArmEdit(BlockPos pos) {
         Minecraft.getInstance().setScreen(new ArmEditScreen(pos));

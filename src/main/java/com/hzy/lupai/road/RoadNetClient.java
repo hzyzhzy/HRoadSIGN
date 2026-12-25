@@ -29,6 +29,15 @@ final class RoadNetClient {
     /** 客户端主线程收到回执：解码权威快照并交给客户端道路状态。 */
     static void deliver(RoadNet.ReplyMsg msg) {
         try {
+            if ("attachedFull".equals(msg.action) || "attached".equals(msg.action)) {
+                if (msg.dimension.equals(currentDimension())) com.hzy.lupai.client.road.RoadAttachmentView.receive(
+                        msg.snapshotTag, "attachedFull".equals(msg.action));
+                return;
+            }
+            if ("invalidate".equals(msg.action)) {
+                RoadClient.invalidateSurface(msg.dimension);
+                return;
+            }
             if (msg.snapshotTag == null) {
                 Lupai.LOG.warn("[lupai:road] 回执缺少快照，已忽略（action={}）", msg.action);
                 return;

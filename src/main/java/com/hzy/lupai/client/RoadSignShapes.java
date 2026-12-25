@@ -40,6 +40,7 @@ public final class RoadSignShapes {
     /** 圆形图标贴图的 UV 放大倍数：模型圆边界落在原图红环中线上（红环一半超出模型被裁→变细，外圈白被裁掉） */
     private static final Map<Integer, Float> ICON_ZOOM = new HashMap<>();
     private static final Map<Integer, ResourceLocation> BLANK = new HashMap<>();
+    private static ResourceLocation RECT_BLANK;
 
     private RoadSignShapes() {
     }
@@ -376,5 +377,82 @@ public final class RoadSignShapes {
             vert(vm, m, nm, w[2*j], w[2*j+1], zb, uu, vv, nx, ny, 0f, light);
             vert(vm, m, nm, w[2*j], w[2*j+1], zf, uu, vv, nx, ny, 0f, light);
         }
+    }
+
+    private static synchronized ResourceLocation blankRect() {
+        if (RECT_BLANK != null) return RECT_BLANK;
+        try {
+            BufferedImage img = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = img.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(0xFFF2F2EE, true));
+            g.fillRoundRect(3, 3, 250, 250, 18, 18);
+            g.setColor(new Color(0xFF3A3F46, true));
+            g.setStroke(new BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawRoundRect(8, 8, 240, 240, 16, 16);
+            g.dispose();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(img, "png", bo);
+            NativeImage ni = NativeImage.read(new ByteArrayInputStream(bo.toByteArray()));
+            RECT_BLANK = Minecraft.getInstance().getTextureManager().register("roadsign_blank_rect",
+                    new net.minecraft.client.renderer.texture.DynamicTexture(ni));
+        } catch (Throwable t) {
+            return null;
+        }
+        return RECT_BLANK;
+    }
+
+    /**
+     * 任意宽高矩形牌体：正面为编辑图片（缺图时空白底板并可叠放图标），背面与薄侧边沿用金属材质。
+     * 若 face 为空则画空白矩形。
+     */
+    public static void renderRectPlate(PoseStack pose, MultiBufferSource buf, int light, ResourceLocation face,
+                                       int icon, float cy, float halfW, float halfH, float zFront) {
+        float x0 = -halfW, x1 = halfW, y0 = cy - halfH, y1 = cy + halfH;
+        float zf = zFront + THICK, zb = zFront;
+        Matrix4f m = pose.last().pose();
+        Matrix3f nm = pose.last().normal();
+        ResourceLocation frontTex = face != null ? face : blankRect();
+        if (frontTex != null) {
+            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(frontTex));
+            vert(vc, m, nm, x0, y0, zf, 0f, 1f, 0f, 0f, 1f, light);
+            vert(vc, m, nm, x1, y0, zf, 1f, 1f, 0f, 0f, 1f, light);
+            vert(vc, m, nm, x1, y1, zf, 1f, 0f, 0f, 0f, 1f, light);
+            vert(vc, m, nm, x0, y1, zf, 0f, 0f, 0f, 0f, 1f, light);
+            if (face == null && icon >= 0 && GantryIconLibrary.at(icon) != null) {
+                ResourceLocation overlay = RoadSignTextures.getIcon(icon);
+                if (overlay != null) {
+                    float side = Math.min(halfW * 2f, halfH * 2f) * 0.94f;
+                    float sideHalf = side * 0.5f, zi = zf + 0.0004f;
+                    VertexConsumer vo = buf.getBuffer(RenderType.entityCutoutNoCull(overlay));
+                    vert(vo, m, nm, -sideHalf, cy - sideHalf, zi, 0f, 1f, 0f, 0f, 1f, light);
+                    vert(vo, m, nm, sideHalf, cy - sideHalf, zi, 1f, 1f, 0f, 0f, 1f, light);
+                    vert(vo, m, nm, sideHalf, cy + sideHalf, zi, 1f, 0f, 0f, 0f, 1f, light);
+                    vert(vo, m, nm, -sideHalf, cy + sideHalf, zi, 0f, 0f, 0f, 0f, 1f, light);
+                }
+            }
+        }
+        VertexConsumer vm = buf.getBuffer(RenderType.entityCutoutNoCull(METAL));
+        vert(vm, m, nm, x1, y0, zb, 1f, 1f, 0f, 0f, -1f, light);
+        vert(vm, m, nm, x0, y0, zb, 0f, 1f, 0f, 0f, -1f, light);
+        vert(vm, m, nm, x0, y1, zb, 0f, 0f, 0f, 0f, -1f, light);
+        vert(vm, m, nm, x1, y1, zb, 1f, 0f, 0f, 0f, -1f, light);
+        // 四条薄侧边：让牌体在斜视时不只是一张纸。
+        vert(vm, m, nm, x1, y0, zf, 1f, 1f, 1f, 0f, 0f, light);
+        vert(vm, m, nm, x1, y0, zb, 1f, 1f, 1f, 0f, 0f, light);
+        vert(vm, m, nm, x1, y1, zb, 1f, 0f, 1f, 0f, 0f, light);
+        vert(vm, m, nm, x1, y1, zf, 1f, 0f, 1f, 0f, 0f, light);
+        vert(vm, m, nm, x0, y1, zf, 0f, 0f, -1f, 0f, 0f, light);
+        vert(vm, m, nm, x0, y1, zb, 0f, 0f, -1f, 0f, 0f, light);
+        vert(vm, m, nm, x0, y0, zb, 0f, 1f, -1f, 0f, 0f, light);
+        vert(vm, m, nm, x0, y0, zf, 0f, 1f, -1f, 0f, 0f, light);
+        vert(vm, m, nm, x0, y1, zf, 0f, 0f, 0f, 1f, 0f, light);
+        vert(vm, m, nm, x0, y1, zb, 0f, 0f, 0f, 1f, 0f, light);
+        vert(vm, m, nm, x1, y1, zb, 1f, 0f, 0f, 1f, 0f, light);
+        vert(vm, m, nm, x1, y1, zf, 1f, 0f, 0f, 1f, 0f, light);
+        vert(vm, m, nm, x1, y0, zf, 1f, 1f, 0f, -1f, 0f, light);
+        vert(vm, m, nm, x1, y0, zb, 1f, 1f, 0f, -1f, 0f, light);
+        vert(vm, m, nm, x0, y0, zb, 0f, 1f, 0f, -1f, 0f, light);
+        vert(vm, m, nm, x0, y0, zf, 0f, 1f, 0f, -1f, 0f, light);
     }
 }

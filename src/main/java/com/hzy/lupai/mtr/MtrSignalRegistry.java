@@ -169,6 +169,23 @@ public final class MtrSignalRegistry {
         return n;
     }
 
+    /** 同上，但把每盏灯的 facing（0北/1东/2南/3西）一并带回，供停止线按行车方向筛选。 */
+    public static int redLightsIn(double minX, double minZ, double maxX, double maxZ,
+                                  List<BlockPos> out, List<Integer> facings) {
+        if (out == null) return 0;
+        int n = 0;
+        for (TrafficLightBlockEntity be : LIGHTS) {
+            if (be == null || be.isRemoved()) continue;
+            BlockPos p = be.getBlockPos();
+            if (p.getX() + 0.5 < minX || p.getX() + 0.5 > maxX) continue;
+            if (p.getZ() + 0.5 < minZ || p.getZ() + 0.5 > maxZ) continue;
+            if (!isRed(be)) continue;
+            out.add(p);
+            if (facings != null) facings.add(be.getFacing() & 3);
+            n++;
+        }
+        return n;
+    }
     // 停止线占位（防多车挤一点）
 
     /**

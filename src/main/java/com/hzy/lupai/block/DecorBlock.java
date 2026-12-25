@@ -155,6 +155,7 @@ public class DecorBlock extends HorizontalDirectionalBlock implements EntityBloc
     @Override
     public void onRemove(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
                          BlockState newState, boolean movedByPiston) {
+        if (level.isClientSide && !state.is(newState.getBlock())) com.hzy.lupai.client.DecorLodIndex.forget(pos);
         if (!state.is(newState.getBlock()) && !level.isClientSide && "street_lamp".equals(modelId)) {
             removeLampLights(level, pos, state);
         }

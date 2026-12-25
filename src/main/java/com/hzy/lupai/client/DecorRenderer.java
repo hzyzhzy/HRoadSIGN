@@ -173,7 +173,11 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         // VBO 优化：与红绿灯灯箱同一套（静态 VertexBuffer + 帧末 drawWithShader）。
         // 返回 true = 已登记到 VBO 队列，本帧不再逐顶点提交；失败/不可用时自动走下面原来的逐顶点路径。
         if (DecorVbo.trySubmit(be, light, pose)) return;
-        BlockState st = be.getBlockState();
+        renderModel(be.getBlockState(), be.getAngle(), pose, buf, light, inShadowPass());
+    }
+
+    public static void renderModel(BlockState st, float angle, PoseStack pose, MultiBufferSource buf,
+                                   int light, boolean shadow) {
         if (st.getBlock() instanceof com.hzy.lupai.block.RoadStudBlock) {
             // 发光道钉：按 FACING（贴着的面）摆正——上/下/东南西北 6 向
             ObjModel m0 = model("road_stud");
@@ -192,7 +196,7 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             // 绕所贴面的法线（模型局部 Y 轴）旋转：按放置时的玩家朝向
             pose.mulPose(Axis.YP.rotationDegrees(st.getValue(com.hzy.lupai.block.RoadStudBlock.ROT) * 90f));
             m.render(pose, buf, 1.0f, light, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS : tex("road_stud"));
-            if (!inShadowPass()) m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS_E : null);
+            if (!shadow) m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> "m_lens".equals(mat) ? ROAD_STUD_LENS_E : null);
             pose.popPose();
             return;
         }
@@ -215,12 +219,12 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         if (db.isChevron()) {
             // 绕杆脚固定点的竖直轴旋转：模型导入时已把杆脚底部中心拉到局部原点 (0,0,0)，
             // 这里 translate(0.5,0,0.5) 之后原点就在方块中心 (0.5,0,0.5) = 杆脚固定点
-            pose.mulPose(Axis.YP.rotationDegrees(be.getAngle()));
+            pose.mulPose(Axis.YP.rotationDegrees(angle));
         }
         // shadow pass：用模型 AABB 盒（24 顶点）代替整模型（数百~数千顶点，逐顶点提交）——
         // 上百个实例时 shadow pass 的顶点提交是帧率主瓶颈；盒子沿用同一套朝向/缩放/角度变换，
         // 影子仍是护栏/隔离栏/诱导标的条状轮廓（略粗一点），主画面仍用完整模型。
-        if (inShadowPass() && !"road_stud".equals(id)) {
+        if (shadow && !"road_stud".equals(id)) {
             drawShadowBox(pose.last(), buf.getBuffer(cut(tex(id))), SHADOW_BOUNDS.computeIfAbsent(id, key -> m0.bounds()), light);
             pose.popPose();
             return;
@@ -254,31 +258,52 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         pose.popPose();
     }
 
+    private static final float[] BOX_CORNERS = new float[24];
+    private static final float[] BOX_NORMALS = new float[18];
+
     /** shadow pass 用的简化影子：模型包围盒的 6 个面（每面 4 顶点，法线轴向） */
     private static void drawShadowBox(PoseStack.Pose p, VertexConsumer vc, float[] b, int light) {
         float x0 = b[0], y0 = b[1], z0 = b[2], x1 = b[3], y1 = b[4], z1 = b[5];
-        sQuad(p, vc, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, light);
-        sQuad(p, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, light);
-        sQuad(p, vc, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, light);
-        sQuad(p, vc, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, light);
-        sQuad(p, vc, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, light);
-        sQuad(p, vc, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, light);
+        org.joml.Matrix4f m = p.pose();
+        float[] c = BOX_CORNERS;
+        int k = 0;
+        for (int i = 0; i < 8; i++) {
+            float x = (i & 1) == 0 ? x0 : x1;
+            float y = (i & 2) == 0 ? y0 : y1;
+            float z = (i & 4) == 0 ? z0 : z1;
+            c[k++] = m.m00() * x + m.m10() * y + m.m20() * z + m.m30();
+            c[k++] = m.m01() * x + m.m11() * y + m.m21() * z + m.m31();
+            c[k++] = m.m02() * x + m.m12() * y + m.m22() * z + m.m32();
+        }
+        org.joml.Matrix3f n = p.normal();
+        float[] ns = BOX_NORMALS;
+        ns[0] = n.m02(); ns[1] = n.m12(); ns[2] = n.m22();
+        ns[3] = -n.m02(); ns[4] = -n.m12(); ns[5] = -n.m22();
+        ns[6] = n.m00(); ns[7] = n.m10(); ns[8] = n.m20();
+        ns[9] = -n.m00(); ns[10] = -n.m10(); ns[11] = -n.m20();
+        ns[12] = n.m01(); ns[13] = n.m11(); ns[14] = n.m21();
+        ns[15] = -n.m01(); ns[16] = -n.m11(); ns[17] = -n.m21();
+        quad(c, vc, 4, 5, 7, 6, ns, 0, light);
+        quad(c, vc, 1, 0, 2, 3, ns, 3, light);
+        quad(c, vc, 0, 4, 6, 2, ns, 6, light);
+        quad(c, vc, 5, 1, 3, 7, ns, 9, light);
+        quad(c, vc, 6, 7, 3, 2, ns, 12, light);
+        quad(c, vc, 0, 1, 5, 4, ns, 15, light);
     }
 
-    private static void sQuad(PoseStack.Pose p, VertexConsumer vc,
-                              float ax, float ay, float az, float bx, float by, float bz,
-                              float cx, float cy, float cz, float dx, float dy, float dz,
-                              float nx, float ny, float nz, int light) {
-        svtx(p, vc, ax, ay, az, 0f, 0f, nx, ny, nz, light);
-        svtx(p, vc, bx, by, bz, 1f, 0f, nx, ny, nz, light);
-        svtx(p, vc, cx, cy, cz, 1f, 1f, nx, ny, nz, light);
-        svtx(p, vc, dx, dy, dz, 0f, 1f, nx, ny, nz, light);
+    private static void quad(float[] c, VertexConsumer vc, int a, int b, int d, int e,
+                             float[] ns, int no, int light) {
+        float nx = ns[no], ny = ns[no + 1], nz = ns[no + 2];
+        svtx(vc, c[a * 3], c[a * 3 + 1], c[a * 3 + 2], 0f, 0f, nx, ny, nz, light);
+        svtx(vc, c[b * 3], c[b * 3 + 1], c[b * 3 + 2], 1f, 0f, nx, ny, nz, light);
+        svtx(vc, c[d * 3], c[d * 3 + 1], c[d * 3 + 2], 1f, 1f, nx, ny, nz, light);
+        svtx(vc, c[e * 3], c[e * 3 + 1], c[e * 3 + 2], 0f, 1f, nx, ny, nz, light);
     }
 
-    private static void svtx(PoseStack.Pose p, VertexConsumer vc, float x, float y, float z,
+    private static void svtx(VertexConsumer vc, float x, float y, float z,
                              float u, float v, float nx, float ny, float nz, int light) {
-        vc.vertex(p.pose(), x, y, z).color(1f, 1f, 1f, 1f).uv(u, v)
+        vc.vertex(x, y, z).color(1f, 1f, 1f, 1f).uv(u, v)
                 .overlayCoords(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
-                .uv2(light).normal(p.normal(), nx, ny, nz).endVertex();
+                .uv2(light).normal(nx, ny, nz).endVertex();
     }
 }

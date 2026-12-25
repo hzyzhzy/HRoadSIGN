@@ -8,6 +8,8 @@ import com.hzy.lupai.block.DecorBlockEntity;
 import com.hzy.lupai.block.FestivalPoleBlock;
 import com.hzy.lupai.block.FestivalPoleBlockEntity;
 import com.hzy.lupai.block.RoadStudBlock;
+import com.hzy.lupai.block.CopperTextBlock;
+import com.hzy.lupai.block.CopperTextBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,8 +27,8 @@ import java.util.List;
 import java.util.Map;
 
 /** 装饰方块的远景索引，独立于可被剔除的方块实体缓存。 */
-final class DecorLodIndex {
-    record Entry(int x, int y, int z, String id, int facing, float angle, int face, int rot, String dim) {
+public final class DecorLodIndex {
+    record Entry(int x, int y, int z, String id, int facing, float angle, int face, int rot, String dim, String extra) {
         BlockPos pos() { return new BlockPos(x, y, z); }
     }
 
@@ -77,7 +79,7 @@ final class DecorLodIndex {
         if (old != null && old.facing == facing && old.angle == angle && old.face == face
                 && old.rot == rot && old.id.equals(id)) return;
         String dim = level.dimension().location().toString();
-        MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, angle, face, rot, dim));
+        MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, angle, face, rot, dim, ""));
         dirty = true;
     }
 
@@ -93,7 +95,7 @@ final class DecorLodIndex {
         Entry old = MAP.get(key);
         if (old != null && old.facing == facing && "festival_pole".equals(old.id)) return;
         MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), "festival_pole", facing, 0f, -1, 0,
-                level.dimension().location().toString()));
+                level.dimension().location().toString(), ""));
         dirty = true;
     }
 
@@ -115,11 +117,31 @@ final class DecorLodIndex {
         if (old != null && old.facing == facing && old.angle == 0f && old.face == -1
                 && old.rot == hidden && id.equals(old.id)) return;
         MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, 0f, -1, hidden,
-                level.dimension().location().toString()));
+                level.dimension().location().toString(), ""));
         dirty = true;
     }
 
-    static void forget(BlockPos p) {
+    /** 铜字的远景索引：每个配置哈希与完整文字配置随索引落盘，BE 卸载后仍能恢复对应低清图。 */
+    static void rememberCopper(CopperTextBlockEntity be) {
+        var level = be.getLevel();
+        if (level == null || level != Minecraft.getInstance().level) return;
+        bind();
+        BlockState st = be.getBlockState();
+        if (!(st.getBlock() instanceof CopperTextBlock)) return;
+        int facing = st.getValue(CopperTextBlock.FACING).ordinal();
+        String hash = be.config().hash();
+        String id = "copper_text:" + hash;
+        String extra = be.config().extra();
+        BlockPos p = be.getBlockPos();
+        long key = p.asLong();
+        Entry old = MAP.get(key);
+        if (old != null && old.facing == facing && id.equals(old.id) && extra.equals(old.extra)) return;
+        MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, 0f, -1, 0,
+                level.dimension().location().toString(), extra));
+        dirty = true;
+    }
+
+    public static void forget(BlockPos p) {
         if (boundKey == null) return;
         if (MAP.remove(p.asLong()) != null) dirty = true;
     }
@@ -171,7 +193,10 @@ final class DecorLodIndex {
             BlockState st = level.getBlockState(p);
             Block block = st.getBlock();
             boolean valid;
-            if (CityLampSpec.isLamp(e.id)) {
+            if (e.id.startsWith("copper_text:")) {
+                valid = block instanceof CopperTextBlock && level.getBlockEntity(p) instanceof CopperTextBlockEntity cbe
+                        && e.id.equals("copper_text:" + cbe.config().hash());
+            } else if (CityLampSpec.isLamp(e.id)) {
                 valid = block instanceof CityLampBlock lamp && e.id.equals(lamp.lampId());
             } else {
                 valid = e.id.equals("festival_pole")
@@ -203,9 +228,10 @@ final class DecorLodIndex {
                     int face = Integer.parseInt(a[6].trim());
                     int rot = Integer.parseInt(a[7].trim());
                     String dim = a[8].trim();
+                    String extra = a.length >= 10 ? a[9].trim() : "";
                     if (id.isEmpty() || dim.isEmpty()) continue;
                     if (facing < -1 || facing > 5 || face < -1 || face > 5 || rot < 0 || rot > 3) continue;
-                    MAP.put(BlockPos.asLong(x, y, z), new Entry(x, y, z, id, facing, angle, face, rot, dim));
+                    MAP.put(BlockPos.asLong(x, y, z), new Entry(x, y, z, id, facing, angle, face, rot, dim, extra));
                 } catch (NumberFormatException ignored) {
                 }
             }
@@ -219,10 +245,10 @@ final class DecorLodIndex {
         try {
             Files.createDirectories(file.getParent());
             List<String> out = new ArrayList<>(MAP.size() + 1);
-            out.add("# lupai decor index: x,y,z,id,facing,angle,face,rot,dimension");
+            out.add("# lupai decor index: x,y,z,id,facing,angle,face,rot,dimension,extra");
             for (Entry e : MAP.values()) {
                 out.add(e.x + "," + e.y + "," + e.z + "," + e.id + "," + e.facing + ","
-                        + e.angle + "," + e.face + "," + e.rot + "," + e.dim);
+                        + e.angle + "," + e.face + "," + e.rot + "," + e.dim + "," + e.extra);
             }
             Files.write(file, out, StandardCharsets.UTF_8);
             dirty = false;

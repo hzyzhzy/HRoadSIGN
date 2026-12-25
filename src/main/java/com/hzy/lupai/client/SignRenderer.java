@@ -17,8 +17,10 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.Direction;
+import net.minecraft.core.BlockPos;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -59,6 +61,24 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     private static final Map<net.minecraft.core.BlockPos, String> SIG_R = new HashMap<>();
     private static final Map<net.minecraft.core.BlockPos, ResourceLocation> LOC_R = new HashMap<>();
     private static int texSeq = 0;
+
+    /** 实时预览牌面：按方块坐标 + 槽位（0=左/单面，1=右侧镜像牌面）索引。 */
+    private record LiveKey(long pos, int slot) { }
+
+    private static final class LiveTex {
+        final ResourceLocation location;
+        final int width, height;
+
+        LiveTex(ResourceLocation location, int width, int height) {
+            this.location = location;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static final Map<LiveKey, LiveTex> LIVE_POSTERS = new HashMap<>();
+    private static int livePosterSeq;
+    private static Object liveLevel;
 
     public SignRenderer(BlockEntityRendererProvider.Context ctx) {
     }
@@ -115,6 +135,46 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         return s;
     }
 
+    /** 整块转换到 NativeImage 的 ABGR 像素，避开逐像素 ColorModel 转换。 */
+    static void copyPixels(BufferedImage img, NativeImage ni) {
+        int w = img.getWidth(), h = img.getHeight();
+        int type = img.getType();
+        if (type == BufferedImage.TYPE_4BYTE_ABGR
+                && img.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferByte db) {
+            byte[] data = db.getData();
+            if (data.length == w * h * 4) {
+                int[] pos = {0};
+                ni.applyToAllPixels(p -> {
+                    int i = pos[0];
+                    pos[0] = i + 4;
+                    return (data[i] & 255) << 24 | (data[i + 1] & 255) << 16
+                            | (data[i + 2] & 255) << 8 | (data[i + 3] & 255);
+                });
+                return;
+            }
+        }
+        if ((type == BufferedImage.TYPE_INT_ARGB || type == BufferedImage.TYPE_INT_RGB)
+                && img.getRaster().getDataBuffer() instanceof java.awt.image.DataBufferInt db) {
+            int[] data = db.getData();
+            if (data.length == w * h) {
+                boolean alpha = type == BufferedImage.TYPE_INT_ARGB;
+                int[] pos = {0};
+                ni.applyToAllPixels(p -> {
+                    int c = data[pos[0]++];
+                    if (!alpha) c |= 0xFF000000;
+                    return (c & 0xFF00FF00) | ((c & 0xFF) << 16) | ((c >>> 16) & 0xFF);
+                });
+                return;
+            }
+        }
+        int[] src = img.getRGB(0, 0, w, h, null, 0, w);
+        int[] pos = {0};
+        ni.applyToAllPixels(p -> {
+            int c = src[pos[0]++];
+            return (c & 0xFF00FF00) | ((c & 0xFF) << 16) | ((c >>> 16) & 0xFF);
+        });
+    }
+
     /** BufferedImage -> 注册为动态纹理，返回 ResourceLocation */
     private static ResourceLocation upload(String key, BufferedImage img) {
         ResourceLocation cached = TEX.get(key);
@@ -123,17 +183,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         try {
             int w = img.getWidth(), h = img.getHeight();
             NativeImage ni = new NativeImage(NativeImage.Format.RGBA, w, h, false);
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int argb = img.getRGB(x, y);
-                    int a = (argb >>> 24) & 0xFF;
-                    int r = (argb >> 16) & 0xFF;
-                    int g = (argb >> 8) & 0xFF;
-                    int b = argb & 0xFF;
-                    // NativeImage 用 ABGR 打包
-                    ni.setPixelRGBA(x, y, (a << 24) | (b << 16) | (g << 8) | r);
-                }
-            }
+            copyPixels(img, ni);
             ResourceLocation loc = new ResourceLocation(Lupai.MOD_ID, "dynamic/sign_" + (texSeq++));
             TextureManager tm = Minecraft.getInstance().getTextureManager();
             tm.register(loc, new DynamicTexture(ni));
@@ -149,6 +199,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     public void render(SignBlockEntity be, float partialTick, PoseStack pose,
                        MultiBufferSource buf, int light, int overlay) {
         ensureModels();
+        syncLiveLevel();
         NearLodTracker.mark(NearLodTracker.Kind.SIGN, be.getBlockPos());
         // 记进远景索引：区块卸载后 afterEntities 那边还要靠它画低模
         SignLodIndex.remember(be);
@@ -248,69 +299,81 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 每块牌只生成/上传一次：之后直接复用 ResourceLocation，不再走 bigTexture
         // 海报牌换图时前面几项都不变（路名固定"自定义图片"、cacheKey 空），
         // 所以图片序号/文件名必须进签名，否则换了图也不会重画。
-        String sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
-                + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
-                + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
-                + "|p2" + be.getPosterIndex2() + "|" + be.getPosterName2()
-                // 牌面比例也进签名：改了比例 → 模型和贴图尺寸都变，必须重画
-                + "|r" + be.getPosterRatio() + "|r2" + be.getPosterRatio2()
-                // 出口编号小牌：编号/位置变了要重画（贴图 key 里也带了）
-                + "|x" + be.getExitCode() + "|x2" + be.getExitCode2()
-                + "|xc" + be.getExitCorner() + "|xc2" + be.getExitCorner2()
-                + "|m" + be.isManualEdit() + "|" + be.getCustomText().hashCode()
-                // 字体也必须进签名：换字体后要重新画贴图、重新上传，否则牌面还是旧字体
-                + "|f" + be.getFontFamily()
-                // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
-                // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
-                + "|i" + System.identityHashCode(be)
-                // 逻辑版本必须进签名。sig 里前面那几项（路名/cacheKey/朝向…）
-                // 在「取数逻辑改了但 BE 内容还没更新」时是完全不变的，
-                // 于是 sig 命中、LOC 里还是旧贴图，bigTexture() 本次会话一次都不会再调 ——
-                // 表现就是「改了逻辑、重启进游戏，牌面一个像素都没变」。
-                // 加上版本号后，换代即重画。
-                //
-                // 这里用 BUILD_VER（代码版本）而不是 cacheTag()（含 dataRev）：
-                // 玩家改一个路名会让 dataRev+1，若 sig 跟着变，视野里每一块牌
-                // 都要重新走 bigTexture → 重绘 2268×1513 → 重新上传 GPU —— 那正是
-                // 「改完路名又卡一次」的来源。改名只需要让被波及的那几块重画，
-                // 而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
-                + "|v" + SignContent.BUILD_VER;
-        // 海报牌：把本地图库版本号拼进签名。
-        // 其他玩家从服务端拿到的图落盘后，PosterLibrary.rescan() 会让 revision 自增，
-        // 签名随之变化 → 之前停在「把 png/jpg 放进 posters/」占位图的牌会重新走
-        // bigTexture 画成真图。没有这一段的话，BE 里的 posterName 早就同步过来了、
-        // 签名一直不变，占位图会一直挂到重启游戏（这就是跨玩家换图不刷新的直接原因）。
-        // 只对海报牌加：普通路牌的贴图不依赖本地图片库，不该被无关的上传/下载牵动重画。
-        if (be.getPosterIndex() >= 0 || !be.getPosterName().isEmpty()
+        boolean usesPoster = (be.getPosterIndex() >= 0 || !be.getPosterName().isEmpty()
                 || be.getPosterIndex2() >= 0 || !be.getPosterName2().isEmpty()
                 || (state.getBlock() instanceof SignBlock sbk
-                    && (sbk.kind() == SignBlock.Kind.POSTER || sbk.kind() == SignBlock.Kind.POSTER2))) {
-            sig = sig + "|pr" + com.hzy.lupai.poster.PosterLibrary.revision();
+                    && (sbk.kind() == SignBlock.Kind.POSTER || sbk.kind() == SignBlock.Kind.POSTER2)));
+        long revision = usesPoster ? com.hzy.lupai.poster.PosterLibrary.revision() : -1L;
+        int textHash = be.getCustomText().hashCode();
+        String sig = be.textureSignature(revision, textHash);
+        if (sig == null) {
+            sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
+                    + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
+                    + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
+                    + "|p2" + be.getPosterIndex2() + "|" + be.getPosterName2()
+                    // 牌面比例也进签名：改了比例 → 模型和贴图尺寸都变，必须重画
+                    + "|r" + be.getPosterRatio() + "|r2" + be.getPosterRatio2()
+                    // 出口编号小牌：编号/位置变了要重画（贴图 key 里也带了）
+                    + "|x" + be.getExitCode() + "|x2" + be.getExitCode2()
+                    + "|xc" + be.getExitCorner() + "|xc2" + be.getExitCorner2()
+                    + "|m" + be.isManualEdit() + "|" + textHash
+                    // 字体也必须进签名：换字体后要重新画贴图、重新上传，否则牌面还是旧字体
+                    + "|f" + be.getFontFamily()
+                    // 打烂再放的牌子，BlockPos 没变但 BE 是新的；把 BE 身份也放进签名，
+                    // 否则会命中上一块牌留下的贴图缓存（表现为"还是上次改的内容"）
+                    + "|i" + System.identityHashCode(be)
+                    // 逻辑版本必须进签名。sig 里前面那几项（路名/cacheKey/朝向…）
+                    // 在「取数逻辑改了但 BE 内容还没更新」时是完全不变的，
+                    // 于是 sig 命中、LOC 里还是旧贴图，bigTexture() 本次会话一次都不会再调 ——
+                    // 表现就是「改了逻辑、重启进游戏，牌面一个像素都没变」。
+                    // 加上版本号后，换代即重画。
+                    //
+                    // 这里用 BUILD_VER（代码版本）而不是 cacheTag()（含 dataRev）：
+                    // 玩家改一个路名会让 dataRev+1，若 sig 跟着变，视野里每一块牌
+                    // 都要重新走 bigTexture → 重绘 2268×1513 → 重新上传 GPU —— 那正是
+                    // 「改完路名又卡一次」的来源。改名只需要让被波及的那几块重画，
+                    // 而它们的路名（be.getRoadName() 就在 sig 里）本身已经变了，sig 自然会变。
+                    + "|v" + SignContent.BUILD_VER;
+            if (usesPoster) sig += "|pr" + revision;
+            be.rememberTextureSignature(revision, textHash, sig);
         }
-        net.minecraft.core.BlockPos bp = be.getBlockPos();
-        ResourceLocation loc = null;
-        if (sig.equals(SIG.get(bp))) {
-            loc = LOC.get(bp);
-        }
+        BlockPos bp = be.getBlockPos();
+        // live 命中时直接使用实时纹理，不写普通 SIG/LOC/TEX 缓存与 SignCache，
+        // 退出清理后原牌面按原签名恢复或按新内容重画。
+        ResourceLocation loc = livePanel(bp, poster2Kind, 0);
         if (loc == null) {
-            BufferedImage tex = big ? SignDataProvider.bigTexture(be, theme)
-                                    : SignDataProvider.smallTexture(be, theme);
-            if (tex == null) {
-                // 没内容（howtogo 路网里找不到这个路口、或者牌还没配内容）：
-                // 不能直接 return —— 粗模是无条件画的，那样就成了「远处有牌子、走近整块消失」。
-                // 给一张占位牌面，至少让人看见这一格上确实有块牌。
-                loc = placeholderFace();
-                if (loc == null) return;
-            } else {
-                // texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
-                // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
-                // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
-                String texKey = sig;
-                loc = upload(texKey, tex);
-                if (loc == null) return;
-                SIG.put(bp, sig);
-                LOC.put(bp, loc);
-                SignCache.releaseLast();   // 已上传 GPU，丢掉 13MB 的 CPU 副本
+            if (sig.equals(SIG.get(bp))) {
+                loc = LOC.get(bp);
+            }
+            String contentKey = null;
+            if (loc == null) {
+                int idAt = sig.lastIndexOf("|i");
+                contentKey = idAt > 0 ? sig.substring(0, idAt) : sig;
+                loc = TEX.get(contentKey);
+                if (loc != null) {
+                    SIG.put(bp, sig);
+                    LOC.put(bp, loc);
+                }
+            }
+            if (loc == null) {
+                BufferedImage tex = big ? SignDataProvider.bigTexture(be, theme)
+                                        : SignDataProvider.smallTexture(be, theme);
+                if (tex == null) {
+                    // 没内容（howtogo 路网里找不到这个路口、或者牌还没配内容）：
+                    // 不能直接 return —— 粗模是无条件画的，那样就成了「远处有牌子、走近整块消失」。
+                    // 给一张占位牌面，至少让人看见这一格上确实有块牌。
+                    loc = placeholderFace();
+                    if (loc == null) return;
+                } else {
+                    // texKey 必须把「内容」也带上，否则编辑文字之后新画好的图会被 upload() 的
+                    // TEX 缓存直接丢掉、继续复用第一次上传的旧纹理 —— 表现就是"改了不生效，
+                    // 重启游戏又生效了"（TEX 是静态 Map，只有重启才清空）。
+                    loc = upload(contentKey, tex);
+                    if (loc == null) return;
+                    SIG.put(bp, sig);
+                    LOC.put(bp, loc);
+                    SignCache.releaseLast();   // 已上传 GPU，丢掉 13MB 的 CPU 副本
+                }
             }
         }
 
@@ -319,21 +382,24 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // 必须带 sig 缓存判断 —— 否则每帧都调 bigTexture（会刷「POSTER 诊断」日志、白算）
         ResourceLocation locR = null;
         if (poster2Kind) {
-            if (sig.equals(SIG_R.get(bp))) {
-                locR = LOC_R.get(bp);
-            }
+            locR = livePanel(bp, true, 1);
             if (locR == null) {
-                try {
-                    BufferedImage texR = SignDataProvider.bigTexture(be, theme, 1);
-                    if (texR != null) {
-                        locR = upload(sig + "|R", texR);
-                        if (locR != null) {
-                            SIG_R.put(bp, sig);
-                            LOC_R.put(bp, locR);
+                if (sig.equals(SIG_R.get(bp))) {
+                    locR = LOC_R.get(bp);
+                }
+                if (locR == null) {
+                    try {
+                        BufferedImage texR = SignDataProvider.bigTexture(be, theme, 1);
+                        if (texR != null) {
+                            locR = upload(sig + "|R", texR);
+                            if (locR != null) {
+                                SIG_R.put(bp, sig);
+                                LOC_R.put(bp, locR);
+                            }
                         }
+                    } catch (Throwable t) {
+                        Lupai.LOG.warn("海报右侧贴图失败: {}", t.toString());
                     }
-                } catch (Throwable t) {
-                    Lupai.LOG.warn("海报右侧贴图失败: {}", t.toString());
                 }
             }
         }
@@ -360,9 +426,14 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // m_metal 用金属灰贴图（大小牌都一样，小牌的柱/抱箍/底座已拆成 m_metal）；
         // m_panel 用动态绘制的牌面。
         // light 用真实世界光照（不要 FULL_BRIGHT，否则阴天/夜里也发亮）
-        model.render(pose, buf, 1.0f, light,
-                mat -> (mat != null && mat.contains("metal")) ? METAL_TEX
-                        : ((mat != null && mat.contains("panel_r")) ? panelLocR : panelLoc));
+        ObjModel geometry = model;
+        java.util.function.Function<String, ResourceLocation> texture = mat ->
+                mat != null && mat.contains("metal") ? METAL_TEX :
+                mat != null && mat.contains("panel_r") ? panelLocR : panelLoc;
+        if (!TrafficLightRenderer.shadowPassNow() || !StaticObjMesh.draw(geometry, pose, light, false, panelLoc, panelLocR,
+                target -> geometry.render(new PoseStack(), target, 1f, light, texture))) {
+            geometry.render(pose, buf, 1f, light, texture);
+        }
 
         // 出口编号小牌（立在牌顶上方，独立小牌 + 竖杆延伸 + 扣件）
         if (poster2Kind) {
@@ -631,6 +702,108 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             return mc.options.fov().get() <= 45;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /**
+     * 实时预览牌面：同尺寸直接复用纹理对象并原地刷新像素（ResourceLocation 不变，SignVbo 不重烘）；
+     * 尺寸变化时换新 ResourceLocation 注册，使 SignVbo 的签名失效并重新烘焙，同时释放旧纹理。
+     * 当前 pos 只保留本次设置的槽位，另一侧自动清理，避免编辑器滑动切换槽位后残留旧预览。
+     * 只在客户端渲染线程调用；img 为 null 等价于清除该槽位。
+     */
+    public static void setLivePoster(BlockPos pos, int slot, BufferedImage img) {
+        if (pos == null) return;
+        if (img == null) {
+            clearLivePoster(pos, slot);
+            return;
+        }
+        int w = img.getWidth(), h = img.getHeight();
+        if (w <= 0 || h <= 0) return;
+        int s = slot == 1 ? 1 : 0;
+        LiveKey key = new LiveKey(pos.asLong(), s);
+        NativeImage ni = null;
+        try {
+            syncLiveLevel();
+            TextureManager tm = Minecraft.getInstance().getTextureManager();
+            LiveTex cur = LIVE_POSTERS.get(key);
+            if (cur != null && cur.width == w && cur.height == h
+                    && tm.getTexture(cur.location) instanceof DynamicTexture dt) {
+                NativeImage pixels = dt.getPixels();
+                if (pixels != null && pixels.getWidth() == w && pixels.getHeight() == h) {
+                    copyPixels(img, pixels);
+                    dt.upload();
+                    clearLivePoster(pos, 1 - s);
+                    return;
+                }
+            }
+            ni = new NativeImage(NativeImage.Format.RGBA, w, h, false);
+            copyPixels(img, ni);
+            ResourceLocation loc = new ResourceLocation(Lupai.MOD_ID, "sign_live_" + (livePosterSeq++));
+            tm.register(loc, new DynamicTexture(ni));
+            ni = null; // 像素所有权交给 DynamicTexture
+            LiveTex old = LIVE_POSTERS.put(key, new LiveTex(loc, w, h));
+            if (old != null) releaseLive(old.location);
+            clearLivePoster(pos, 1 - s);
+        } catch (Throwable t) {
+            Lupai.LOG.warn("[lupai] 路牌实时预览贴图更新失败: {}", t.toString());
+        } finally {
+            if (ni != null) ni.close();
+        }
+    }
+
+    /** 清除指定方块一侧的实时预览（0=左侧/单面，1=右侧牌面），并释放其动态纹理。 */
+    public static void clearLivePoster(BlockPos pos, int slot) {
+        if (pos == null) return;
+        LiveTex old = LIVE_POSTERS.remove(new LiveKey(pos.asLong(), slot == 1 ? 1 : 0));
+        if (old != null) releaseLive(old.location);
+    }
+
+    /** 清除该方块两侧的实时预览；编辑器退出时可直接调用，不必关心当前槽位。 */
+    public static void clearLivePosters(BlockPos pos) {
+        if (pos == null) return;
+        clearLivePoster(pos, 0);
+        clearLivePoster(pos, 1);
+    }
+
+    /** 世界切换 / 登出时释放全部实时预览纹理。 */
+    public static void clearAllLivePosters() {
+        if (LIVE_POSTERS.isEmpty()) return;
+        for (LiveTex t : LIVE_POSTERS.values()) releaseLive(t.location);
+        LIVE_POSTERS.clear();
+    }
+
+    /** 当前槽位的实时预览纹理；没有覆盖时返回 null。 */
+    public static ResourceLocation livePoster(BlockPos pos, int slot) {
+        if (pos == null) return null;
+        LiveTex e = LIVE_POSTERS.get(new LiveKey(pos.asLong(), slot == 1 ? 1 : 0));
+        return e == null ? null : e.location;
+    }
+
+    private static ResourceLocation livePanel(BlockPos pos, boolean poster2, int slot) {
+        int s = slot == 1 ? 1 : 0;
+        ResourceLocation loc = livePoster(pos, s);
+        // 单面牌只有一块牌面：无论调用方传 0 还是 1 都取当前唯一覆盖。
+        if (loc == null && !poster2) loc = livePoster(pos, 1 - s);
+        return loc;
+    }
+
+    private static void releaseLive(ResourceLocation loc) {
+        if (loc == null) return;
+        try {
+            Minecraft.getInstance().getTextureManager().release(loc);
+        } catch (Throwable t) {
+            Lupai.LOG.warn("[lupai] 释放路牌实时预览贴图失败: {}", t.toString());
+        }
+    }
+
+    private static void syncLiveLevel() {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) return;
+        if (liveLevel == null) {
+            liveLevel = level;
+        } else if (liveLevel != level) {
+            clearAllLivePosters();
+            liveLevel = level;
         }
     }
 }

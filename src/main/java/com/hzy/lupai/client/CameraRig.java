@@ -35,7 +35,7 @@ public final class CameraRig {
     public static final float PREVIEW_FOV = 80f;
 
     /** 进入 / 退出编辑的缓动时长 */
-    private static final long ENTER_MS = 750L;
+    public static final long ENTER_MS = 1000L;
     private static final long LEAVE_MS = 500L;
     /** 增减横杆后重新取景的缓动时长（短一些，操作要跟手） */
     private static final long RETARGET_MS = 420L;
@@ -94,21 +94,20 @@ public final class CameraRig {
         Minecraft mc = Minecraft.getInstance();
         Camera cam = mc.gameRenderer.getMainCamera();
         if (origFov < 0) origFov = mc.options.fov().get();
-        // 起点不能无脑用 cam.getPosition()：上一次退出编辑的缓动要 500ms，
-        // 如果玩家在这段时间里又打开了另一根杆的编辑界面，相机此刻还停在旧杆那里 ——
-        // 新预览从旧杆位置滑过来，看起来就是「一进去对着另一根杆，动下鼠标才回来」。
-        // 只要还在退出缓动里，起点就改用玩家真实眼位。
-        Vec3 from;
-        if (leaving || !active) {
-            Entity e = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
-            from = e != null ? e.getEyePosition(1f) : cam.getPosition();
+        if (active && curPos != null) {
+            // 界面切换时旧界面的 removed() 会先调 leave()；这里接着当前预览机位飞，
+            // 退回到玩家真实眼位会让镜头先瞬移到脚下再重新飞向新的预览目标。
+            fromPos = curPos;
+            fromYaw = curYaw;
+            fromPitch = curPitch;
+            fromFov = curFov;
         } else {
-            from = cam.getPosition();
+            Entity e = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+            fromPos = e != null ? e.getEyePosition(1f) : cam.getPosition();
+            fromYaw = cam.getYRot();
+            fromPitch = cam.getXRot();
+            fromFov = mc.options.fov().get();
         }
-        fromPos = from;
-        fromYaw = cam.getYRot();
-        fromPitch = cam.getXRot();
-        fromFov = mc.options.fov().get();
         curPos = fromPos;
         curYaw = fromYaw;
         curPitch = fromPitch;
@@ -130,6 +129,11 @@ public final class CameraRig {
 
     /** 换取景并指定目标 FOV（希区柯克变焦） */
     public static void retarget(Vec3 eye, float yaw, float pitch, float fov) {
+        retarget(eye, yaw, pitch, fov, RETARGET_MS);
+    }
+
+    /** 换取景并指定缓动时长；编辑器首次进入时用 ENTER_MS 与窗口滑入保持同起同止 */
+    public static void retarget(Vec3 eye, float yaw, float pitch, float fov, long durationMs) {
         if (!active) {
             enter(eye, yaw, pitch, fov);
             return;
@@ -143,7 +147,7 @@ public final class CameraRig {
         toPitch = pitch;
         toFov = fov;
         t0 = now();
-        durMs = RETARGET_MS;
+        durMs = durationMs > 0L ? durationMs : RETARGET_MS;
         leaving = false;
     }
 

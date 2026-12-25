@@ -55,8 +55,17 @@ public class CityLampBlockEntity extends BlockEntity {
         }
     }
 
+    private AABB renderBounds;
+
     @Override
     public AABB getRenderBoundingBox() {
+        if (renderBounds == null) {
+            renderBounds = computeRenderBounds();
+        }
+        return renderBounds;
+    }
+
+    private AABB computeRenderBounds() {
         return new AABB(worldPosition).inflate(5.1, 20.5, 5.1);
     }
 
