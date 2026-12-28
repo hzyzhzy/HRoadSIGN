@@ -318,6 +318,12 @@ public final class RoadSignShapes {
 
     public static void renderPlate(PoseStack pose, MultiBufferSource buf, int light, int shape, int icon,
                                    float cy, float zFront, float half) {
+        renderPlate(pose, buf, light, shape, icon, cy, zFront, half, null, 0);
+    }
+
+    public static void renderPlate(PoseStack pose, MultiBufferSource buf, int light, int shape, int icon,
+                                   float cy, float zFront, float half,
+                                   net.minecraft.world.level.block.entity.BlockEntity be, int slot) {
         ResourceLocation rl;
         float[][] o;
         boolean useIcon = icon >= 0 && SignFlagLibrary.at(icon) != null && iconOutline(icon) != null;
@@ -329,6 +335,7 @@ public final class RoadSignShapes {
             o = defaultOutline(shape);
         }
         if (rl == null || o == null) return;
+        if (be != null) rl = PlateFinish.face(be, slot, rl);
         int n = o.length;
         VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(rl));
         Matrix4f m = pose.last().pose();
@@ -408,12 +415,19 @@ public final class RoadSignShapes {
      */
     public static void renderRectPlate(PoseStack pose, MultiBufferSource buf, int light, ResourceLocation face,
                                        int icon, float cy, float halfW, float halfH, float zFront) {
+        renderRectPlate(pose, buf, light, face, icon, cy, halfW, halfH, zFront, null, 0);
+    }
+
+    public static void renderRectPlate(PoseStack pose, MultiBufferSource buf, int light, ResourceLocation face,
+                                       int icon, float cy, float halfW, float halfH, float zFront,
+                                   net.minecraft.world.level.block.entity.BlockEntity be, int slot) {
         float x0 = -halfW, x1 = halfW, y0 = cy - halfH, y1 = cy + halfH;
         float zf = zFront + THICK, zb = zFront;
         Matrix4f m = pose.last().pose();
         Matrix3f nm = pose.last().normal();
         ResourceLocation frontTex = face != null ? face : blankRect();
         if (frontTex != null) {
+            if (be != null) frontTex = PlateFinish.face(be, slot, frontTex);
             VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(frontTex));
             vert(vc, m, nm, x0, y0, zf, 0f, 1f, 0f, 0f, 1f, light);
             vert(vc, m, nm, x1, y0, zf, 1f, 1f, 0f, 0f, 1f, light);
@@ -422,6 +436,7 @@ public final class RoadSignShapes {
             if (face == null && icon >= 0 && GantryIconLibrary.at(icon) != null) {
                 ResourceLocation overlay = RoadSignTextures.getIcon(icon);
                 if (overlay != null) {
+                    if (be != null) overlay = PlateFinish.face(be, slot + 100, overlay);
                     float side = Math.min(halfW * 2f, halfH * 2f) * 0.94f;
                     float sideHalf = side * 0.5f, zi = zf + 0.0004f;
                     VertexConsumer vo = buf.getBuffer(RenderType.entityCutoutNoCull(overlay));

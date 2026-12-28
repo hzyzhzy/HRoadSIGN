@@ -67,7 +67,7 @@ public final class IvrCompat {
         BlockPos p = be.getBlockPos();
         boolean big = be.getBlockState().getBlock() instanceof SignBlock sb
                 && sb.kind() != SignBlock.Kind.SMALL;
-        if (big) {
+        if (big || be.getBlockState().getBlock() instanceof com.hzy.lupai.block.RegionalSignBlock) {
             return be.getRenderBoundingBox();
         }
         return new AABB(p.getX() - 2.0, p.getY() - 1.0, p.getZ() - 2.0,

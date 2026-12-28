@@ -216,12 +216,42 @@ public final class RoadSurfaces {
         return BlockPos.containing(cellCenter(curve,c,t,tile,count).position());
     }
 
+    private record Slot(long id,Vec3 center) {}
+    private static BlockPos makeRoom(BlockPos start,Vec3 center, RoadData.Segment segment, Set<BlockPos> reserved,
+            Map<BlockPos,Slot> movable,Map<Long,BlockPos> carriers,Map<BlockPos,BlockState> states,Map<BlockPos,VoxelShape> shapes) {
+        var queue=new ArrayDeque<BlockPos>();var parent=new HashMap<BlockPos,BlockPos>();
+        // 起点是请求者，不占用实际格；只有普通格可以参加换位。
+        var root=segment.a();queue.add(root);parent.put(root,root);
+        while(!queue.isEmpty() && parent.size()<=512) {
+            var src=queue.removeFirst();var origin=src.equals(root)?center:movable.get(src).center();
+            var p=src.equals(root)?start:BlockPos.containing(origin);
+            BlockPos free=null;double nearest=2.26;
+            for(var q:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(1,1,1))) {
+                double d=q.distToCenterSqr(origin);
+                if(d>=2.26 || reserved.contains(q) || q.equals(root) || q.equals(segment.b()) || parent.containsKey(q))continue;
+                if(!states.containsKey(q)) {if(d<nearest){free=q.immutable();nearest=d;}}
+                else if(movable.containsKey(q)) {var next=q.immutable();parent.put(next,src);queue.addLast(next);}
+            }
+            if(free==null)continue;
+            while(!src.equals(root)) {
+                var moved=movable.remove(src);movable.put(free,moved);carriers.put(moved.id(),free);
+                states.put(free,states.remove(src));shapes.put(free,shapes.remove(src));
+                free=src;src=parent.get(src);
+            }
+            return free;
+        }
+        return null;
+    }
+
     private static Section singleCells(RoadData.Segment segment, RoadData.Template t, RoadCurve curve, int count, boolean server) {
         Map<BlockPos, BlockState> states = new LinkedHashMap<>(), real = new HashMap<>();
         Map<Long, BlockPos> carriers = new HashMap<>();
         Map<BlockPos, VoxelShape> shapes = new HashMap<>();
         Set<BlockPos> air = new HashSet<>(), reserved = new HashSet<>(segment.reserved());
+        boolean collectAir = server && segment.replace() == RoadReplaceMode.ALL;
+        Set<BlockPos> coverage = collectAir ? new HashSet<>() : null;
         var view = new RoadTemplateView(t);
+        var movable=new HashMap<BlockPos,Slot>();
         // 双格门和容器先占位，普通格只能在曲面中心附近寻找空位。
         for (int pass = 0; pass < 3; pass++) for (var c : t.cells()) {
             var state = c.state();
@@ -231,7 +261,10 @@ public final class RoadSurfaces {
             for (int tile = 0; tile < count; tile++) {
                 Vec3 center = cellCenter(curve,c,t,tile,count).position();
                 BlockPos p = BlockPos.containing(center);
-                if (state.isAir()) { if (server && segment.replace() == RoadReplaceMode.ALL) air.add(p); continue; }
+                // 范围替换要覆盖模板格的整个变形体积，只处理中心落点会在弯曲和模板边界处漏格，
+                // 残留的旧方块还会让曲面按“邻格非空气”错误剔面。
+                if (collectAir) coverCells(curve, c, t, tile, count, coverage::add);
+                if (state.isAir()) { if (collectAir) air.add(p); continue; }
                 if (door && state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.DOUBLE_BLOCK_HALF)
                         == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER)
                     p = BlockPos.containing(vertex(curve,c,t,.5,-.5,.5,tile,count)).above();
@@ -245,19 +278,95 @@ public final class RoadSurfaces {
                             best = q.immutable(); distance = d;
                         }
                     }
+                    if(best==null)best=makeRoom(p,center,segment,reserved,movable,carriers,states,shapes);
                     if (best == null) throw new IllegalArgumentException("弯道内侧过密，无法独立放置方块：" + p.toShortString());
                     p = best;
                 }
                 if (state.getBlock() instanceof ChestBlock && view.getBlockState(view.pos(c).above()).isAir()) reserved.add(p.above());
                 states.put(p,state);
                 if (pass < 2) real.put(p,state);
-                carriers.put(key(c,t,tile),p);
+                long id=key(c,t,tile);
+                carriers.put(id,p);
+                if(pass==2)movable.put(p,new Slot(id,center));
                 shapes.put(p,Shapes.block());
             }
         }
         RoadDeckCover.match(segment,t,curve,count,view,carriers,states,shapes,reserved);
+        if (collectAir) air.addAll(coverage);
         air.removeAll(states.keySet());
         return new Section(shapes, air, real, states, carriers);
+    }
+
+    /** 模板格经曲线变形后的凸六面体体积覆盖到的全部方块格（贴边不算，避免清掉范围外邻格）。 */
+    private static void coverCells(RoadCurve curve, RoadData.Cell cell, RoadData.Template t,
+                                   int tile, int count, java.util.function.Consumer<BlockPos> out) {
+        Vec3[] v = new Vec3[8];
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        BlockPos first = null;
+        boolean same = true;
+        for (int i = 0; i < 8; i++) {
+            v[i] = vertex(curve, cell, t, (i & 1), ((i >> 1) & 1), ((i >> 2) & 1), tile, count);
+            minX = Math.min(minX, v[i].x); maxX = Math.max(maxX, v[i].x);
+            minY = Math.min(minY, v[i].y); maxY = Math.max(maxY, v[i].y);
+            minZ = Math.min(minZ, v[i].z); maxZ = Math.max(maxZ, v[i].z);
+            BlockPos bp = BlockPos.containing(v[i]);
+            if (i == 0) first = bp;
+            else if (!bp.equals(first)) same = false;
+        }
+        if (same && maxX - minX <= 1.0001 && maxY - minY <= 1.0001 && maxZ - minZ <= 1.0001) {
+            out.accept(first);
+            return;
+        }
+        int x0 = (int) Math.floor(minX), x1 = (int) Math.ceil(maxX) - 1;
+        int y0 = (int) Math.floor(minY), y1 = (int) Math.ceil(maxY) - 1;
+        int z0 = (int) Math.floor(minZ), z1 = (int) Math.ceil(maxZ) - 1;
+        if (x1 < x0) x1 = x0;
+        if (y1 < y0) y1 = y0;
+        if (z1 < z0) z1 = z0;
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++)
+            if (hexTouchesCell(v, x, y, z)) out.accept(new BlockPos(x, y, z));
+    }
+
+    /** 分离轴测试：凸六面体（模板格的 8 个变形顶点）是否与方块格 AABB 有正体积重叠。 */
+    private static boolean hexTouchesCell(Vec3[] v, int bx, int by, int bz) {
+        double cx = bx + .5, cy = by + .5, cz = bz + .5;
+        if (!overlapAxis(v, 1, 0, 0, cx, cy, cz)
+                || !overlapAxis(v, 0, 1, 0, cx, cy, cz)
+                || !overlapAxis(v, 0, 0, 1, cx, cy, cz)) return false;
+        int[][] faces = {{0, 2, 4}, {1, 3, 5}, {0, 1, 4}, {2, 3, 6}, {0, 1, 2}, {4, 5, 6}};
+        for (int[] f : faces) {
+            Vec3 a = v[f[0]], b = v[f[1]], c = v[f[2]];
+            double ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+            double wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z;
+            double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+            if (nx * nx + ny * ny + nz * nz > 1e-18 && !overlapAxis(v, nx, ny, nz, cx, cy, cz)) return false;
+        }
+        for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1) {
+            int j = i ^ bit;
+            if (j < i) continue;
+            double ex = v[j].x - v[i].x, ey = v[j].y - v[i].y, ez = v[j].z - v[i].z;
+            if (ex * ex + ey * ey + ez * ez < 1e-18) continue;
+            if (!overlapAxis(v, 0, -ez, ey, cx, cy, cz)
+                    || !overlapAxis(v, ez, 0, -ex, cx, cy, cz)
+                    || !overlapAxis(v, -ey, ex, 0, cx, cy, cz)) return false;
+        }
+        return true;
+    }
+
+    private static boolean overlapAxis(Vec3[] v, double ax, double ay, double az, double cx, double cy, double cz) {
+        double len = Math.sqrt(ax * ax + ay * ay + az * az);
+        if (len < 1e-12) return true;
+        ax /= len; ay /= len; az /= len;
+        double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+        for (Vec3 p : v) {
+            double d = p.x * ax + p.y * ay + p.z * az;
+            if (d < min) min = d;
+            if (d > max) max = d;
+        }
+        double c = cx * ax + cy * ay + cz * az;
+        double r = .5 * (Math.abs(ax) + Math.abs(ay) + Math.abs(az));
+        return Math.min(max, c + r) - Math.max(min, c - r) > 1e-6;
     }
 
     static Index installed(ServerLevel level) { return INDEX.get(level); }

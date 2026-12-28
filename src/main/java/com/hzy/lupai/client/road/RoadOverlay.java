@@ -33,32 +33,35 @@ public final class RoadOverlay {
     private static final Matrix4f clip = new Matrix4f();
     private static final Map<Segment, RoadCurve> paths = new IdentityHashMap<>();
     private static Snapshot cached;
-    private static Vec3 eye;
     private static boolean ready;
 
     @SubscribeEvent public static void camera(RenderLevelStageEvent e) {
         if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
+        // 光影的 shadow pass 也走 AFTER_LEVEL，投影是正交阴影矩阵，不能拿来当主画面投影。
+        if (com.hzy.lupai.client.TrafficLightRenderer.shadowPassNow()) return;
+        // 只缓存主画面投影。相机位置与旋转在 GUI 阶段实时读取，避免光影下镜头与选框差一帧。
+        clip.set(e.getProjectionMatrix());
         ready = RoadClient.held(Minecraft.getInstance());
         if (!ready) {
             paths.clear(); cached = null;
-            return;
         }
-        var camera = e.getCamera();
-        eye = camera.getPosition();
-        // Forge 1.20.1 AFTER_LEVEL 的 PoseStack 是投影栈，不是视图栈，不能再乘一次投影。
-        clip.set(e.getProjectionMatrix()).rotateX((float)Math.toRadians(camera.getXRot()))
-                .rotateY((float)Math.toRadians(camera.getYRot() + 180));
     }
 
     @SubscribeEvent public static void render(RenderGuiEvent.Post e) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.options.hideGui) return;
+        GuiGraphics g = e.getGuiGraphics();
+        net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
+        Vec3 eye = camera.getPosition();
+        Matrix4f liveClip = new Matrix4f(clip)
+                .rotateX((float)Math.toRadians(camera.getXRot()))
+                .rotateY((float)Math.toRadians(camera.getYRot() + 180));
+        renderRailHighlights(mc, g, eye, liveClip);
         if (!RoadClient.held(mc)) {
             BlockPos p=RoadClient.target(mc);
             if(mc.level!=null && mc.screen==null && p!=null && mc.level.getBlockState(p).getBlock() instanceof RoadNodeBlock) {
                 int angle=mc.level.getBlockState(p).getValue(RoadNodeBlock.DIRECTION)*15;
-                var gui=e.getGuiGraphics();
-                gui.drawCenteredString(mc.font,"节点 "+angle+"°  ·  右键 +15°  ·  空手潜行右键 −15°",gui.guiWidth()/2,gui.guiHeight()/2+16,GOLD);
+                g.drawCenteredString(mc.font,"节点 "+angle+"°  ·  右键 +15°  ·  空手潜行右键 −15°",g.guiWidth()/2,g.guiHeight()/2+16,GOLD);
             }
             return;
         }
@@ -66,9 +69,8 @@ public final class RoadOverlay {
         ready = false;
         RoadEditScreen editor = mc.screen instanceof RoadEditScreen r ? r : null;
         if (mc.screen != null && editor == null) return;
-        GuiGraphics g = e.getGuiGraphics();
         if (cached != RoadClient.data) { paths.clear(); cached = RoadClient.data; }
-        Pen pen = new Pen(g);
+        Pen pen = new Pen(g, eye, liveClip);
         var marked = new java.util.HashSet<BlockPos>();
         for (Segment s : cached.segments()) {
             if (editor != null && editor.original().equals(s)) continue;
@@ -88,14 +90,14 @@ public final class RoadOverlay {
             g.flush();
             return;
         }
-        var beam=RoadBeams.pick(mc);
+        var beam=draft.first == null ? RoadBeams.pick(mc) : null;
         for (var p:RoadBeams.columns()) pen.beam(p,mc.level.getMaxBuildHeight(),AQUA,false);
         if(draft.start!=null) pen.beam(draft.start,mc.level.getMaxBuildHeight(),0xFF65FF91,true);
         if(beam!=null) {
             pen.beam(beam,mc.level.getMaxBuildHeight(),GOLD,true);
             pen.box(beam,beam,GOLD);
         }
-        BlockPos hit = beam!=null?beam:RoadClient.target(mc);
+        BlockPos hit = draft.first != null ? RoadClient.selectionTarget(mc) : beam!=null?beam:RoadClient.target(mc);
         var state = hit == null ? null : mc.level.getBlockState(hit);
         boolean node = state != null && state.getBlock() instanceof RoadNodeBlock;
         String hint;
@@ -108,10 +110,12 @@ public final class RoadOverlay {
             int x = hi.getX() - lo.getX() + 1, z = hi.getZ() - lo.getZ() + 1;
             boolean alongX = draft.forward.getAxis() == Direction.Axis.X;
             String size = (alongX ? z : x) + "×" + (hi.getY() - lo.getY() + 1) + "×" + (alongX ? x : z);
-            Vec3 arrowStart = new Vec3((lo.getX() + hi.getX() + 1) * .5, hi.getY() + 1.15, (lo.getZ() + hi.getZ() + 1) * .5);
+            Vec3 arrowStart = new Vec3((lo.getX() + hi.getX() + 1) * .5, hi.getY() + 1.9, (lo.getZ() + hi.getZ() + 1) * .5);
             Vec3 forward = new Vec3(draft.forward.getStepX(), 0, draft.forward.getStepZ());
-            pen.arrow(arrowStart, forward);
-            pen.arrow(arrowStart.add(0, 0, 0), new Vec3(draft.forward.getClockWise().getStepX(), 0, draft.forward.getClockWise().getStepZ()).scale(.45));
+            // 主方向箭头放大加亮，右侧方向箭头稍小但仍保持清晰可辨。
+            pen.arrow(arrowStart, forward, 6.5, 9.0f);
+            Vec3 rightDir = new Vec3(draft.forward.getClockWise().getStepX(), 0, draft.forward.getClockWise().getStepZ());
+            pen.arrow(arrowStart.add(0, -.25, 0), rightDir, 3.8, 6.0f);
             String pick = mc.options.keyPickItem.getTranslatedKeyMessage().getString();
             hint = "保存朝向 " + RoadClient.directionName(draft.forward)
                     + "  右→" + RoadClient.directionName(draft.forward.getClockWise()) + "  宽高长 " + size
@@ -149,6 +153,55 @@ public final class RoadOverlay {
         g.drawString(mc.font, hint, x, 10, 0xF1FAFF);
     }
 
+    private static void renderRailHighlights(Minecraft mc, GuiGraphics g, Vec3 eye, Matrix4f liveClip) {
+        if (mc.level == null) return;
+        var highlights = RoadClient.railHighlights();
+        if (highlights.isEmpty()) return;
+        net.minecraft.resources.ResourceLocation dim = RoadClient.railHighlightDim();
+        if (dim != null && !dim.equals(mc.level.dimension().location())) return;
+        long now = System.currentTimeMillis();
+        Pen pen = new Pen(g, eye, liveClip);
+        boolean drew = false;
+        for (var entry : highlights.entrySet()) {
+            long remain = entry.getValue() - now;
+            if (remain <= 0) continue;
+            float pulse = (float)(0.5 + 0.5 * Math.sin(now * 0.011));
+            int color = pulse > .5f ? 0xFFFF3B30 : 0xFFFFB020;
+            float width = 4.4f + pulse * 1.8f;
+            pen.alertBox(entry.getKey(), color, width);
+            pen.alertPillar(entry.getKey(), color, width * .8f);
+            drew = true;
+        }
+        if (drew) g.flush();
+        int labels = 0;
+        java.util.List<int[]> placed = new java.util.ArrayList<>();
+        for (var entry : highlights.entrySet()) {
+            if (labels >= 16) break;
+            long remain = entry.getValue() - now;
+            if (remain <= 0) continue;
+            BlockPos p = entry.getKey();
+            float[] xy = pen.project(new Vec3(p.getX() + .5, p.getY() + 1.8, p.getZ() + .5));
+            if (xy == null || xy[0] < -80 || xy[0] > g.guiWidth() + 80 || xy[1] < -40 || xy[1] > g.guiHeight() + 40) continue;
+            String label = "MTR 轨道节点 · 高亮 " + Math.max(1, (int) Math.ceil(remain / 1000.0)) + "s";
+            int lw = mc.font.width(label);
+            int tx = (int) xy[0], ty = (int) xy[1];
+            int lx = tx - lw / 2 - 5, rx = tx + lw / 2 + 5, y0 = ty - 11, y1 = ty + 4;
+            // 相邻节点投影位置接近时纵向错开，避免文字重叠看不清。
+            for (int guard = 0; guard < 8; guard++) {
+                boolean hit = false;
+                for (int[] b : placed) {
+                    if (lx < b[2] && rx > b[0] && y0 < b[3] && y1 > b[1]) { hit = true; break; }
+                }
+                if (!hit) break;
+                ty += 16; y0 = ty - 11; y1 = ty + 4;
+            }
+            placed.add(new int[]{lx, y0, rx, y1});
+            g.fill(lx, y0, rx, y1, 0xC0120808);
+            g.drawCenteredString(mc.font, label, tx, ty - 8, 0xFFFF6B5E);
+            labels++;
+        }
+    }
+
     private static double grade(BlockPos p) {
         for (Segment s : cached.segments()) {
             if (p.equals(s.a())) return s.gradeA();
@@ -160,23 +213,55 @@ public final class RoadOverlay {
     private static final class Pen {
         final VertexConsumer out;
         final Matrix4f pose;
+        final Vec3 eye;
+        final Matrix4f clip;
         final float hw, hh;
         final Vector4f a = new Vector4f(), b = new Vector4f();
-        Pen(GuiGraphics g) {
+        Pen(GuiGraphics g, Vec3 eye, Matrix4f clip) {
             out = g.bufferSource().getBuffer(RenderType.gui());
             pose = g.pose().last().pose();
+            this.eye = eye;
+            this.clip = clip;
             hw = g.guiWidth() * .5f; hh = g.guiHeight() * .5f;
         }
         void beam(BlockPos p,int top,int tint,boolean active) {
             Vec3 base=Vec3.atBottomCenterOf(p).add(0,1,0);
             line(base,new Vec3(base.x,top,base.z),tint,active?4f:2f,true);
         }
-        void arrow(Vec3 p, Vec3 d) {
-            Vec3 tip = p.add(d.scale(1.5));
-            Vec3 base = tip.subtract(d.scale(.36));
-            line(p, tip, GOLD, 2);
-            line(tip, base.add(-d.z * .18, 0, d.x * .18), GOLD, 2);
-            line(tip, base.add(d.z * .18, 0, -d.x * .18), GOLD, 2);
+        void arrow(Vec3 p, Vec3 d) { arrow(p, d, 4.2, 5.0f); }
+        void arrow(Vec3 p, Vec3 d, double length, float width) {
+            if (d.lengthSqr() < 1e-9) return;
+            Vec3 dir = d.normalize();
+            Vec3 tip = p.add(dir.scale(length));
+            double head = length * .34;
+            Vec3 base = tip.subtract(dir.scale(head));
+            Vec3 side = new Vec3(-dir.z, 0, dir.x).normalize().scale(head * .48);
+            // 用与路桩柱同样的外发光/白芯描边，远处和明亮背景上也能一眼看到。
+            line(p, tip, GOLD, width, true);
+            line(tip, base.add(side), GOLD, width, true);
+            line(tip, base.subtract(side), GOLD, width, true);
+        }
+        float[] project(Vec3 p) {
+            Vector4f v = new Vector4f((float)(p.x - eye.x), (float)(p.y - eye.y), (float)(p.z - eye.z), 1);
+            clip.transform(v);
+            if (v.w <= .001f) return null;
+            return new float[]{hw * (1 + v.x / v.w), hh * (1 - v.y / v.w)};
+        }
+        void alertBox(BlockPos p, int color, float width) {
+            Vec3[] c = new Vec3[8];
+            for (int i = 0; i < 8; i++) c[i] = new Vec3(
+                    p.getX() + ((i & 1) == 0 ? -.08 : 1.08),
+                    p.getY() + ((i & 2) == 0 ? -.08 : 1.08),
+                    p.getZ() + ((i & 4) == 0 ? -.08 : 1.08));
+            for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1)
+                if ((i & bit) != 0) line(c[i ^ bit], c[i], color, width, true);
+        }
+        void alertPillar(BlockPos p, int color, float width) {
+            Vec3 a = new Vec3(p.getX() + .5, p.getY() + 1.12, p.getZ() + .5);
+            Vec3 b = new Vec3(p.getX() + .5, p.getY() + 5.0, p.getZ() + .5);
+            line(a, b, color, width, true);
+            line(b.add(-.55, 0, 0), b.add(.55, 0, 0), color, width, true);
+            line(b.add(0, 0, -.55), b.add(0, 0, .55), color, width, true);
         }
         void box(BlockPos lo, BlockPos hi, int color) {
             Vec3[] corners = new Vec3[8];
@@ -189,12 +274,13 @@ public final class RoadOverlay {
         void road(RoadCurve c, String template, boolean active) {
             var t = RoadClient.template(template);
             double half = t == null ? 1.5 : t.width() * .5;
+            double offset = t == null ? 0 : c.deckOffset(t.width());
             int n = Math.max(8, Math.min(active ? 128 : 64, (int)Math.ceil(c.length() / (active ? 1.25 : 3))));
             int edge = active ? AQUA : 0xA27CB9C5;
-            Vec3 l = c.frame(0, -half, 0).position(), r = c.frame(0, half, 0).position(), m = c.point(0, 0);
+            Vec3 l = c.frame(0, offset-half, 0).position(), r = c.frame(0, offset+half, 0).position(), m = c.point(0, 0);
             for (int i = 1; i <= n; i++) {
                 double f = (double)i / n;
-                Vec3 nl = c.frame(f, -half, 0).position(), nr = c.frame(f, half, 0).position(), nm = c.point(f, 0);
+                Vec3 nl = c.frame(f, offset-half, 0).position(), nr = c.frame(f, offset+half, 0).position(), nm = c.point(f, 0);
                 line(l, nl, edge, active ? 1.45f : .9f);
                 line(r, nr, edge, active ? 1.45f : .9f);
                 if (active && (i & 1) == 1) line(m, nm, GOLD, 1.25f);

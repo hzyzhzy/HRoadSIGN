@@ -1,306 +1,127 @@
 package com.hzy.lupai.mtr;
 
+import com.hzy.lupai.block.TrafficLightBlockEntity;
+import com.hzy.lupai.config.LupaiConfig;
+import com.hzy.lupai.data.SignContent;
+import com.hzy.lupai.mtr.MtrSignalRegistry.Head;
 import mtr.path.PathData;
-import net.minecraft.core.BlockPos;
-
-import java.util.ArrayList;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import java.util.List;
+import static com.hzy.lupai.block.TrafficLightBlockEntity.*;
 
-/**
-  * 列车侧「停止线」几何。这里可以出现 mtr.* 类型 —— 只有 mixin 会碰它，
-  * 而 mixin 只在装了 MTR 时才存在。
-  * <p>
-  * 两种口径（互斥，由 mtr.precise_stop 选）：
-  * <ul>
-  * <li>{@link #stopProgressAhead} —— 精停。注入 mtr.data.Train#simulateTrain，
-  * 沿 path 逐段把灯杆投影到轨道上，得到「停止线在弧长坐标上的位置」，再由调用方限速/夹位。</li>
-  * <li>{@link #blockAhead} —— 老口径（TrainServer#isRailBlocked）。那个方法拿到的
-  * index 天生是「车头前方一个 spacing」的段，所以只能做到「停在那段之前」，
-  * 精度受铺轨节点间距限制。它现在只在 precise_stop=false 时启用。</li>
-  * </ul>
-  * 共同点：都不再用「灯杆为圆心的大圆」。旧版 radius=40 是「车离道口四十格就停」的元凶；
-  * 现在改成「灯到轨道中心线的垂距」+「沿轨道方向的区间」，方向判掉「车过了道口还被拦」，
-  * 垂距判掉「隔壁平行线路的灯」。
- */
 public final class MtrStopLine {
+    private MtrStopLine() {}
+    private static final double CLEARANCE = 1.5;
+    private static final int[] DX = {0,-1,0,1}, DZ = {1,0,-1,0};
+    private record Hit(Head head, double line, double lane, int kind, double score) {}
 
-    /** 每线程一块复用缓冲，避免每 tick 每列车都 new 一个 ArrayList。 */
-    private static final ThreadLocal<ArrayList<BlockPos>> SCRATCH =
-            ThreadLocal.withInitial(ArrayList::new);
-    private static final ThreadLocal<ArrayList<Integer>> FACINGS =
-            ThreadLocal.withInitial(ArrayList::new);
-
-    private MtrStopLine() {
-    }
-
-    // 精停
-
-    /**
-      * 沿 path 从 railProgress 往前走，找最近的「红灯停止线」。
-      *
-      * @param perpTol   灯杆到轨道中心线的水平垂距上限（格）
-      * @param lookahead 沿轨道往前看多远（格）
-      * @param trainKey  这列车的身份对象（做「一条停止线同时只停一辆车」和超时兜底的键）
-      * @param timeoutMs 连续被拦多久就放行一次；≤0 关掉兜底
-      * @return 停止线在 distances 那套弧长坐标上的位置；没有则 {@link Double#NaN}
-     */
-    public static double stopProgressAhead(List<PathData> path, List<Double> distances,
-                                           double railProgress, double perpTol, double lookahead,
-                                           double maxDy, Object trainKey, long timeoutMs) {
-        try {
-            MtrSignalRegistry.noteStopCall();
-            if (path == null || distances == null) return Double.NaN;
-            int n = Math.min(path.size(), distances.size());
-            if (n < 2 || railProgress < 0) return Double.NaN;
-            if (MtrSignalRegistry.size() == 0) {
-                MtrSignalRegistry.noteStopNoLight();
-                MtrSignalRegistry.clearHold(trainKey);
-                return Double.NaN;
-            }
-            if (MtrSignalRegistry.holdTimedOut(trainKey, timeoutMs)) {
-                // 兜底：已经连拦太久，这一 tick 放行
-                MtrSignalRegistry.noteStopTimeout();
-                return Double.NaN;
-            }
-
-            int i0 = indexAt(distances, railProgress, n);
-            if (i0 < 0) return Double.NaN;
-
-            // 第一遍：把 lookahead 窗口内的轨道包围盒算出来（只读 path，不碰灯表）
-            double minX = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
-            double maxX = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
-            for (int j = i0; j < n; j++) {
-                double s0 = distances.get(j);
-                if (s0 - railProgress > lookahead) break;
-                PathData pd = path.get(j);
-                if (pd == null) continue;
-                BlockPos a = pd.startingPos;
-                BlockPos b = endingPos(pd);
-                if (a == null) continue;
-                double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
-                double bx = b == null ? ax : b.getX() + 0.5;
-                double bz = b == null ? az : b.getZ() + 0.5;
-                if (ax < minX) minX = ax;
-                if (bx < minX) minX = bx;
-                if (ax > maxX) maxX = ax;
-                if (bx > maxX) maxX = bx;
-                if (az < minZ) minZ = az;
-                if (bz < minZ) minZ = bz;
-                if (az > maxZ) maxZ = az;
-                if (bz > maxZ) maxZ = bz;
-            }
-            if (minX > maxX) {
-                MtrSignalRegistry.clearHold(trainKey);
-                return Double.NaN;
-            }
-
-            ArrayList<BlockPos> lights = SCRATCH.get();
-            lights.clear();
-            ArrayList<Integer> facings = FACINGS.get();
-            facings.clear();
-            int found = MtrSignalRegistry.redLightsIn(
-                    minX - perpTol, minZ - perpTol, maxX + perpTol, maxZ + perpTol, lights, facings);
-            if (found == 0) {
-                MtrSignalRegistry.noteStopNoLight();
-                MtrSignalRegistry.clearHold(trainKey);
-                return Double.NaN;
-            }
-
-            // 第二遍：逐段把「与行车方向相反的红绿灯」投影到轨道上（它们正好在停止线位置），取最近的在车头之前的那个点；
-            // 找不到朝向匹配的灯时退一步用全部红灯，避免漏拦。
-            double bestP = Double.NaN;
-            long bestKey = 0L;
-            for (int pass = 0; pass < 2 && Double.isNaN(bestP); pass++) {
-                boolean useFacing = pass == 0;
-                for (int j = i0; j < n; j++) {
-                    double s0 = distances.get(j);
-                    if (s0 - railProgress > lookahead) break;
-                    PathData pd = path.get(j);
-                    if (pd == null) continue;
-                    BlockPos a = pd.startingPos;
-                    if (a == null) continue;
-                    BlockPos b = endingPos(pd);
-                    double ax = a.getX() + 0.5, az = a.getZ() + 0.5;
-                    double bx = b == null ? ax : b.getX() + 0.5;
-                    double bz = b == null ? az : b.getZ() + 0.5;
-                    double ddx = bx - ax, ddz = bz - az;
-                    double len2 = ddx * ddx + ddz * ddz;
-                    double segLen = (j + 1 < n) ? distances.get(j + 1) - s0 : 0.0;
-                    if (!(segLen > 0.0)) segLen = Math.sqrt(len2);
-                    if (!(segLen >= 0.0)) segLen = 0.0;
-
-                    // 停止线 = 行车方向反向那根灯杆（facing = 行进方向 + 2）
-                    int opp = -1;
-                    if (Math.abs(ddx) > 1.0e-9 || Math.abs(ddz) > 1.0e-9) {
-                        int dir = Math.abs(ddx) >= Math.abs(ddz) ? (ddx > 0 ? 1 : 3) : (ddz > 0 ? 2 : 0);
-                        opp = (dir + 2) & 3;
-                    }
-
-                    for (int k = 0; k < lights.size(); k++) {
-                        if (useFacing && opp >= 0 && (facings.get(k) & 3) != opp) continue;
-                        BlockPos lp = lights.get(k);
-                        double lx = lp.getX() + 0.5, lz = lp.getZ() + 0.5;
-                        double t;
-                        if (len2 < 1.0e-6) {
-                            t = 0.0;
-                        } else {
-                            t = ((lx - ax) * ddx + (lz - az) * ddz) / len2;
-                            if (t < 0.0) t = 0.0;
-                            else if (t > 1.0) t = 1.0;
-                        }
-                        double px = ax + ddx * t, pz = az + ddz * t;
-                        double ex = lx - px, ez = lz - pz;
-                        if (ex * ex + ez * ez > perpTol * perpTol) continue;
-                        double segMidY = (a.getY() + (b == null ? a.getY() : b.getY())) * 0.5;
-                        if (Math.abs(lp.getY() - segMidY) > maxDy) {
-                            MtrSignalRegistry.noteHeightSkip();
-                            continue;
-                        }
-
-                        double cand = s0 + segLen * t;
-                        if (cand < railProgress - 0.3) continue;
-                        if (Double.isNaN(bestP) || cand < bestP) {
-                            bestP = cand;
-                            bestKey = lp.asLong();
-                        }
-                    }
-                    if (!Double.isNaN(bestP)) break;
-                }
-            }
-            if (Double.isNaN(bestP)) {
-                MtrSignalRegistry.noteStopNoGeom();
-                MtrSignalRegistry.clearHold(trainKey);
-                return Double.NaN;
-            }
-            if (!MtrSignalRegistry.claimStop(bestKey, trainKey, railProgress)) {
-                // 这条停止线已经被更靠前的那列车占了 —— 交给 MTR 自己的闭塞去保车距
-                MtrSignalRegistry.noteStopClaimRejected();
-                MtrSignalRegistry.clearHold(trainKey);
-                return Double.NaN;
-            }
-            MtrSignalRegistry.touchHold(trainKey);
-            MtrSignalRegistry.noteStopFound();
-            return bestP;
-        } catch (Throwable ignored) {
-            // 结构变了就安静放行，绝不影响列车本身
-            return Double.NaN;
+    // MTR distances[i] 是第 i 段终点；Rail.getPosition 接收从本段起点量起的弧长。
+    static int index(List<Double> ends, double s) {
+        int lo = 0, hi = ends.size()-1;
+        while (lo < hi) {
+            int mid = (lo+hi) >>> 1;
+            if (ends.get(mid) <= s) lo = mid+1; else hi = mid;
         }
+        return lo;
     }
-
-    // 老口径（isRailBlocked）
-
-    /**
-      * TrainServer#isRailBlocked(int) 的口径：给定「车头前方一个 spacing」那一段轨道的
-      * 起终点，判断该不该在这里硬停。
-      * <p>
-      * index 天生早一个 spacing，所以这里做不到精确；它的作用只是 precise_stop=false 时的兜底。
-     */
-    public static boolean blockAhead(BlockPos from, BlockPos to, double perpTol, double lead,
-                                     double maxDy, Object trainKey, long timeoutMs) {
-        try {
-            if (from == null) return false;
-            if (MtrSignalRegistry.size() == 0) {
-                MtrSignalRegistry.clearHold(trainKey);
-                return false;
-            }
-            if (MtrSignalRegistry.holdTimedOut(trainKey, timeoutMs)) return false;
-
-            double fx = from.getX() + 0.5, fz = from.getZ() + 0.5;
-            double tx = fx, tz = fz;
-            if (to != null) {
-                tx = to.getX() + 0.5;
-                tz = to.getZ() + 0.5;
-            }
-            double ddx = tx - fx, ddz = tz - fz;
-            double len = Math.sqrt(ddx * ddx + ddz * ddz);
-            double ux = 0.0, uz = 0.0;
-            if (len > 1.0e-6) {
-                ux = ddx / len;
-                uz = ddz / len;
-            }
-
-            double pad = perpTol + lead;
-            ArrayList<BlockPos> lights = SCRATCH.get();
-            lights.clear();
-            int found = MtrSignalRegistry.redLightsIn(
-                    Math.min(fx, tx) - pad, Math.min(fz, tz) - pad,
-                    Math.max(fx, tx) + pad, Math.max(fz, tz) + pad, lights);
-            if (found == 0) {
-                MtrSignalRegistry.clearHold(trainKey);
-                return false;
-            }
-
-            long bestKey = 0L;
-            double bestAlong = Double.MAX_VALUE;
-            boolean hit = false;
-            for (int k = 0; k < lights.size(); k++) {
-                BlockPos lp = lights.get(k);
-                double vx = lp.getX() + 0.5 - fx;
-                double vz = lp.getZ() + 0.5 - fz;
-                double along;
-                double perp;
-                if (ux == 0.0 && uz == 0.0) {
-                    // 段长为 0（单节点段）：没有方向可用，退化成距离判定
-                    along = 0.0;
-                    perp = Math.sqrt(vx * vx + vz * vz);
-                } else {
-                    along = vx * ux + vz * uz;
-                    perp = Math.abs(vx * uz - vz * ux);
-                }
-                if (perp > perpTol) continue;
-                // ② 高度差兜底：判断这段轨道是不是「这个路口的高度」
-                double segMidY = (from.getY() + (to == null ? from.getY() : to.getY())) * 0.5;
-                if (Math.abs(lp.getY() - segMidY) > maxDy) {
-                    MtrSignalRegistry.noteHeightSkip();
-                    continue;
-                }
-                if (along < -lead || along > lead) continue;
-                double abs = Math.abs(along);
-                if (!hit || abs < bestAlong) {
-                    hit = true;
-                    bestAlong = abs;
-                    bestKey = lp.asLong();
-                }
-            }
-            if (!hit) {
-                MtrSignalRegistry.clearHold(trainKey);
-                return false;
-            }
-            if (!MtrSignalRegistry.claimStop(bestKey, trainKey, -bestAlong)) {
-                MtrSignalRegistry.clearHold(trainKey);
-                return false;
-            }
-            MtrSignalRegistry.touchHold(trainKey);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
+    static Vec3 point(List<PathData> path, List<Double> ends, double s) {
+        s = Math.max(0, Math.min(s, ends.get(ends.size()-1)));
+        int i = index(ends, s);
+        return path.get(i).rail.getPosition(s - (i == 0 ? 0 : ends.get(i-1)));
     }
-
-    // 小工具
-
-    /** 最后一个满足 {@code distances[i] <= railProgress} 的 i；找不到返回 0。 */
-    private static int indexAt(List<Double> distances, double railProgress, int n) {
-        int lo = 0, hi = n - 1, ans = 0;
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            Double d = distances.get(mid);
-            double v = d == null ? 0.0 : d;
-            if (v <= railProgress) {
-                ans = mid;
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
+    static double setback(Head h, List<Head> heads) {
+        int f = h.facing(), dx = DX[f], dz = DZ[f];
+        double best = Double.POSITIVE_INFINITY;
+        for (Head other : heads) {
+            if (other.facing() != (f^2) || Math.abs(h.y()-other.y()) > LupaiConfig.mtrMaxDy()) continue;
+            double x = h.x()-other.x(), z = h.z()-other.z();
+            double depth = x*dx+z*dz, width = z*dx-x*dz;
+            if (depth >= 5 && depth <= 36 && width >= 2 && width <= h.arm()+other.arm()+5)
+                best = Math.min(best, depth);
         }
-        return ans;
+        if (Double.isFinite(best)) return best;
+        double[] j = SignContent.nearestJunction(h.x(), h.z(), f, h.y());
+        if (j == null) return 0;
+        double depth = (h.x()-j[0])*dx+(h.z()-j[1])*dz;
+        double side = (h.z()-j[1])*dx-(h.x()-j[0])*dz;
+        return depth >= 2 && depth <= 18 && side >= -1 && side <= h.arm()+3 ? depth*2 : 0;
     }
-
-    private static BlockPos endingPos(PathData pd) {
-        try {
-            return pd.getEndingPos();
-        } catch (Throwable t) {
-            return null;
+    private static Hit find(List<PathData> path, List<Double> ends, List<Head> heads, double front, double range) {
+        double end = Math.min(ends.get(ends.size()-1), front+range);
+        double s = Math.max(0,front), tol = LupaiConfig.mtrPerp();
+        Vec3 a = point(path,ends,s);
+        List<Head> nearby = new java.util.ArrayList<>();
+        for (Head h : heads) {
+            double radius = range + tol + h.back() + 2;
+            if (Math.abs(h.x()-a.x) <= radius && Math.abs(h.z()-a.z) <= radius) nearby.add(h);
         }
+        if (nearby.isEmpty()) return null;
+        heads = nearby;
+        Hit best = null;
+        while (s < end && (best == null || s <= best.line+0.5)) {
+            double next = Math.min(Math.min(s+1,end), ends.get(index(ends,s)));
+            if (next <= s) break;
+            Vec3 b = point(path,ends,next);
+            double vx = b.x-a.x, vz = b.z-a.z, len = Math.hypot(vx,vz);
+            for (Head h : heads) {
+                int f = h.facing(), dx = DX[f], dz = DZ[f];
+                double along = vx*dx+vz*dz;
+                if (along <= 0 || along < len*.71) continue;
+                double ahead = (h.x()-a.x)*dx+(h.z()-a.z)*dz-h.back();
+                if (ahead < 0 || ahead > along) continue;
+                double t = ahead/along, line = s+t*(next-s);
+                double lane = (a.x+t*vx-h.x())*dz-(a.z+t*vz-h.z())*dx;
+                if (lane < -1 || lane > Math.min(tol,h.arm()+2)) continue;
+                if (Math.abs(h.y()-(a.y+t*(b.y-a.y))) > LupaiConfig.mtrMaxDy()) {
+                    MtrSignalRegistry.heightSkip(); continue;
+                }
+                Vec3 out = point(path,ends,line+Math.max(8,h.back()+3));
+                double cross = dx*(out.z-a.z)-dz*(out.x-a.x);
+                double forward = dx*(out.x-a.x)+dz*(out.z-a.z);
+                int kind = Math.abs(cross) < Math.max(2,forward*.35) ? SLOT_LIGHT_STRAIGHT
+                        : cross < 0 ? SLOT_LIGHT_LEFT : SLOT_LIGHT_RIGHT;
+                if (!h.has(kind)) {
+                    if (!h.has(SLOT_LIGHT_FULL)) continue;
+                    kind = SLOT_LIGHT_FULL;
+                }
+                double score = Double.POSITIVE_INFINITY;
+                TrafficLightBlockEntity be = h.light();
+                for (int i=0; i<be.getArmLength(); i++) if (be.getSlot(i) == kind) {
+                    double[] c = be.slotCenterXZ(i);
+                    score = Math.min(score,Math.abs(lane-((c[0]-h.x())*dz-(c[1]-h.z())*dx)));
+                }
+                if (score > 5) continue;
+                if (best == null || line < best.line-.5 || (Math.abs(line-best.line)<=.5 && score < best.score))
+                    best = new Hit(h,line,lane,kind,score);
+            }
+            a = b; s = next;
+        }
+        return best;
+    }
+    static double brake(double remaining, double decel, double delta, double margin) {
+        if (remaining <= .001) return 0;
+        double reserve = decel * (delta + margin);
+        return Math.min(remaining/delta, Math.sqrt(reserve*reserve+2*decel*remaining)-reserve);
+    }
+    public static double speedLimit(Level level, Object train, List<PathData> path, List<Double> ends,
+                                    double progress, double offset, double speed, double delta, double decel,
+                                    double nativeStop, double length) {
+        List<Head> heads = MtrSignalRegistry.heads(level);
+        if (heads.isEmpty() || path.isEmpty() || path.size()!=ends.size() || !(decel > 0)
+                || !Double.isFinite(progress+offset+speed+delta+decel)) return speed;
+        double front = progress-offset, margin = LupaiConfig.mtrBrakeTicks();
+        double needed = speed*speed/(2*decel)+speed*(delta+margin);
+        double range = Math.max(LupaiConfig.mtrLookahead(),needed+CLEARANCE+2);
+        Hit hit = find(path,ends,heads,front,range);
+        if (hit == null) { MtrSignalRegistry.clear(level,train); return speed; }
+        double remaining = hit.line-front-CLEARANCE;
+        String color = hit.head.light().activeColorFor(hit.kind);
+        boolean pass = !"g".equals(color) && (MtrSignalRegistry.passing(level,train,hit.head)
+                || ("y".equals(color) && speed > .01 && needed > remaining));
+        boolean stop = !pass && ("r".equals(color) || "y".equals(color));
+        double target = MtrSignalRegistry.queue(level,train,hit.head,hit.lane,remaining,length,pass,stop);
+        if (!Double.isFinite(target) || nativeStop <= progress+target+.01) return speed;
+        return Math.min(speed,brake(target,decel,delta,margin));
     }
 }

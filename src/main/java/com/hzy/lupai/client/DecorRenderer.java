@@ -95,6 +95,14 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
     private static final Map<String, ObjModel> MODELS = new HashMap<>();
     private static final Map<String, ResourceLocation> TEX = new HashMap<>();
     private static final Map<String, float[]> SHADOW_BOUNDS = new HashMap<>();
+    /** 阴影盒用的全不透明贴图：原贴图的透明背景会把 cutout 阴影盒裁成碎片。 */
+    private static final ResourceLocation SHADOW_BOX_TEX =
+            new ResourceLocation(Lupai.MOD_ID, "textures/decor/langan2.png");
+
+    /** 护栏 / 隔离栏 / 高速隔离带：shadow pass 直接用真实模型，投出梁、立柱与镂空对应的轮廓。 */
+    private static boolean preciseShadow(String id) {
+        return id.startsWith("guardrail_") || id.startsWith("divider_barrier_") || "highway_median".equals(id);
+    }
 
     private static boolean inShadowPass() {
         try {
@@ -173,11 +181,16 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         // VBO 优化：与红绿灯灯箱同一套（静态 VertexBuffer + 帧末 drawWithShader）。
         // 返回 true = 已登记到 VBO 队列，本帧不再逐顶点提交；失败/不可用时自动走下面原来的逐顶点路径。
         if (DecorVbo.trySubmit(be, light, pose)) return;
-        renderModel(be.getBlockState(), be.getAngle(), pose, buf, light, inShadowPass());
+        renderModel(be.getBlockState(), be.getAngle(), pose, buf, light, inShadowPass(), PlateFinish.mix(be.getBlockPos().asLong()+1));
     }
 
     public static void renderModel(BlockState st, float angle, PoseStack pose, MultiBufferSource buf,
                                    int light, boolean shadow) {
+        renderModel(st, angle, pose, buf, light, shadow, 0);
+    }
+
+    private static void renderModel(BlockState st, float angle, PoseStack pose, MultiBufferSource buf,
+                                    int light, boolean shadow, long seed) {
         if (st.getBlock() instanceof com.hzy.lupai.block.RoadStudBlock) {
             // 发光道钉：按 FACING（贴着的面）摆正——上/下/东南西北 6 向
             ObjModel m0 = model("road_stud");
@@ -221,11 +234,10 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
             // 这里 translate(0.5,0,0.5) 之后原点就在方块中心 (0.5,0,0.5) = 杆脚固定点
             pose.mulPose(Axis.YP.rotationDegrees(angle));
         }
-        // shadow pass：用模型 AABB 盒（24 顶点）代替整模型（数百~数千顶点，逐顶点提交）——
-        // 上百个实例时 shadow pass 的顶点提交是帧率主瓶颈；盒子沿用同一套朝向/缩放/角度变换，
-        // 影子仍是护栏/隔离栏/诱导标的条状轮廓（略粗一点），主画面仍用完整模型。
-        if (shadow && !"road_stud".equals(id)) {
-            drawShadowBox(pose.last(), buf.getBuffer(cut(tex(id))), SHADOW_BOUNDS.computeIfAbsent(id, key -> m0.bounds()), light);
+        // shadow pass：护栏/隔离栏外形镂空，必须按真实模型投影；其余小件仍用 AABB 盒省顶点，
+        // 但盒子改用不透明贴图，不能再让原贴图的透明背景把阴影裁碎。
+        if (shadow && !preciseShadow(id) && !"road_stud".equals(id)) {
+            drawShadowBox(pose.last(), buf.getBuffer(cut(SHADOW_BOX_TEX)), SHADOW_BOUNDS.computeIfAbsent(id, key -> m0.bounds()), light);
             pose.popPose();
             return;
         }
@@ -241,17 +253,17 @@ public class DecorRenderer implements BlockEntityRenderer<DecorBlockEntity> {
         } else if ("divider_barrier_miku".equals(id)) {
             // 初音式隔离栏：本体 + 自发光叠加层（中间的青绿色发光）
             m.render(pose, buf, 1.0f, light, mat -> tex(id));
-            m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> MIKU_E);
+            if (!shadow) m.renderEmissiveOverlay(pose, buf, 1.0f, mat -> MIKU_E);
         } else if ("guardrail_double_wave".equals(id) || "guardrail_triple_wave".equals(id)
                 || "highway_median".equals(id)) {
             // 波形护栏/高速隔离带：本体正常光照 + 只有金色小灯像素的自发光层
             m.render(pose, buf, 1.0f, light, mat -> tex(id));
-            emissiveLampModel(id).renderEmissiveOverlay(pose, buf, 1.0f, mat -> LAMP_E);
+            if (!shadow) emissiveLampModel(id).renderEmissiveOverlay(pose, buf, 1.0f, mat -> LAMP_E);
         } else if (db.isChevron()) {
             // 诱导标：原本体（原牌面颜色）+ 正面叠一层透明反光膜（film 材质，带法线/PBR）
             m.renderTranslucentOverlay(pose, buf, 1.0f, light,
                     mat -> "film".equals(mat) ? FILM_OVERLAY : tex(id),
-                    mat -> "film".equals(mat));
+                    mat -> "film".equals(mat), seed);
         } else {
             m.render(pose, buf, 1.0f, light, mat -> "arrow".equals(mat) ? arrowTex(id) : tex(id));
         }

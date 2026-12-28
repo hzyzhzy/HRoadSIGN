@@ -47,7 +47,7 @@ import java.util.function.Supplier;
  */
 public final class RoadNet {
 
-    private static final String PROTOCOL = "5";
+    private static final String PROTOCOL = "7";
     private static final Logger LOG = Lupai.LOG;
 
     /** 与 data 对齐：路段两端欧氏距离上限（格）。 */
@@ -73,6 +73,8 @@ public final class RoadNet {
     private static final int ID_UNDO = 5;
     private static final int ID_REMOVE = 6;
     private static final int ID_INSTALL_TEMPLATE = 7;
+    private static final int ID_HIGHLIGHT = 8;
+    private static final int MAX_HIGHLIGHT_NODES = 4096;
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(Lupai.MOD_ID, "road"),
@@ -115,6 +117,9 @@ public final class RoadNet {
         CHANNEL.messageBuilder(InstallTemplateMsg.class, ID_INSTALL_TEMPLATE, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(InstallTemplateMsg::encode).decoder(InstallTemplateMsg::new)
                 .consumerMainThread(InstallTemplateMsg::handle).add();
+        CHANNEL.messageBuilder(HighlightMsg.class, ID_HIGHLIGHT, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(HighlightMsg::encode).decoder(HighlightMsg::new)
+                .consumerMainThread(HighlightMsg::handle).add();
     }
 
     // 客户端出口
@@ -713,6 +718,17 @@ public final class RoadNet {
         reportChange(level, actor, RoadStore.get(level).snapshot(), construction ? "build" : "sync", "");
     }
 
+    /** 建造因范围内有 MTR 轨道节点失败时，把这些节点发给请求者做 30 秒高亮。 */
+    static void highlightRailNodes(ServerLevel level, ServerPlayer target, List<BlockPos> nodes) {
+        if (level == null || target == null || nodes == null || nodes.isEmpty()) return;
+        try {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> target),
+                    new HighlightMsg(level.dimension().location(), nodes));
+        } catch (RuntimeException e) {
+            LOG.warn("[lupai:road] 发送轨道节点高亮失败: {}", e.toString());
+        }
+    }
+
     private static boolean sendChecked(ServerPlayer target, ReplyMsg message) {
         if (target == null) {
             return false;
@@ -1092,6 +1108,50 @@ public final class RoadNet {
                 return;
             }
             c.enqueueWork(() -> processInstallTemplate(player, m));
+        }
+    }
+
+    /** S2C：建造被范围内的 MTR 轨道节点拒绝时，客户端把这些节点高亮 30 秒。 */
+    static final class HighlightMsg {
+        final ResourceLocation dimension;
+        final List<BlockPos> nodes;
+
+        HighlightMsg(ResourceLocation dimension, List<BlockPos> nodes) {
+            this.dimension = dimension;
+            this.nodes = List.copyOf(nodes);
+        }
+
+        HighlightMsg(FriendlyByteBuf buf) {
+            this.dimension = buf.readResourceLocation();
+            int n = Math.max(0, Math.min(buf.readVarInt(), MAX_HIGHLIGHT_NODES));
+            List<BlockPos> list = new java.util.ArrayList<>(n);
+            for (int i = 0; i < n; i++) list.add(buf.readBlockPos());
+            this.nodes = List.copyOf(list);
+        }
+
+        static void encode(HighlightMsg m, FriendlyByteBuf buf) {
+            buf.writeResourceLocation(m.dimension);
+            int n = Math.min(m.nodes.size(), MAX_HIGHLIGHT_NODES);
+            buf.writeVarInt(n);
+            for (int i = 0; i < n; i++) buf.writeBlockPos(m.nodes.get(i));
+        }
+
+        static void handle(HighlightMsg m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            c.setPacketHandled(true);
+            if (c.getDirection() != NetworkDirection.PLAY_TO_CLIENT) return;
+            try {
+                c.enqueueWork(() -> {
+                    try {
+                        DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                                () -> () -> RoadNetClient.highlight(m));
+                    } catch (RuntimeException e) {
+                        LOG.warn("[lupai:road] 派发轨道节点高亮失败: {}", e.toString());
+                    }
+                });
+            } catch (RuntimeException e) {
+                LOG.warn("[lupai:road] 排队轨道节点高亮失败: {}", e.toString());
+            }
         }
     }
 

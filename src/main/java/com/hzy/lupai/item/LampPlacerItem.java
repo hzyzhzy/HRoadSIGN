@@ -28,7 +28,8 @@ public class LampPlacerItem extends Item {
         if (player == null || player.isSpectator()) return InteractionResult.PASS;
         if (level.isClientSide) {
             var slot=com.hzy.lupai.road.RoadGeometry.target(level,ctx.getClickedPos());
-            BlockPos anchor = slot==null ? ctx.getClickedPos().relative(ctx.getClickedFace()) : slot;
+            BlockPos anchor = slot != null || com.hzy.lupai.road.RoadSurfaces.originalState(level,ctx.getClickedPos()) != null
+                    ? ctx.getClickedPos() : ctx.getClickedPos().relative(ctx.getClickedFace());
             Direction travel = player.getDirection();
             net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(net.minecraftforge.api.distmarker.Dist.CLIENT,
                     () -> () -> com.hzy.lupai.client.LampPlacerScreen.open(anchor, travel));

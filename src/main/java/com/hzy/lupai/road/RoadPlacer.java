@@ -150,7 +150,7 @@ public final class RoadPlacer {
             if(!a && !b){updated.add(s);continue;}
             connected=true;
             updated.add(new RoadData.Segment(s.a(),s.b(),a?dir:s.dirA(),b?dir:s.dirB(),s.template(),
-                    s.bank(),s.radius(),s.gradeA(),s.gradeB(),s.singleCells(),s.reserved(),s.rail(),s.replace(),s.projectedDeck()));
+                    s.bank(),s.radius(),s.gradeA(),s.gradeB(),s.singleCells(),s.reserved(),s.rail(),s.replace(),s.projectedDeck(),s.gridAligned()));
         }
         var target=state.setValue(RoadNodeBlock.DIRECTION,dir);
         if(!connected) {
@@ -177,6 +177,7 @@ public final class RoadPlacer {
         var air = new Saved(Blocks.AIR.defaultBlockState(), null);
         var surface = new Saved(ModBlocks.ROAD_SURFACE.get().defaultBlockState(), null);
         List<Change> changes = new ArrayList<>();
+        List<BlockPos> railNodes = new ArrayList<>();
         Map<BlockPos, Boolean> deferred = new LinkedHashMap<>();
         Map<BlockPos, Saved> unchanged = new HashMap<>();
         BlockPos min = null, max = null;
@@ -198,8 +199,10 @@ public final class RoadPlacer {
                 throw new IllegalArgumentException("转向会覆盖已有方块："+p.toShortString());
             var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
             if (RoadRail.node(state) && !solid) continue;
-            if (now && (RoadRail.node(state) || id.getNamespace().equals("mtr") && id.getPath().contains("node")))
-                throw new IllegalArgumentException("道路范围内有轨道节点：" + p.toShortString());
+            if (now && (RoadRail.node(state) || id.getNamespace().equals("mtr") && id.getPath().contains("node"))) {
+                railNodes.add(p.immutable());
+                continue;
+            }
             if (was && !owned(old, p, state)) {
                 if (actor == null || !now) continue;
                 throw new IllegalArgumentException("原路段范围内的方块已被修改：" + p.toShortString());
@@ -219,6 +222,12 @@ public final class RoadPlacer {
             if (was && level.getBlockEntity(p) instanceof net.minecraft.world.Container container && !container.isEmpty())
                 throw new IllegalArgumentException("请先清空道路上的容器：" + p.toShortString());
             changes.add(new Change(p, read(level, p), target));
+        }
+        if (!railNodes.isEmpty()) {
+            if (actor != null) RoadNet.highlightRailNodes(level, actor, railNodes);
+            throw new IllegalArgumentException("道路范围内有轨道节点：" + railNodes.get(0).toShortString()
+                    + (railNodes.size() > 1 ? " 等共 " + railNodes.size() + " 个" : "")
+                    + "，已高亮 30 秒；请移开节点或改用不覆盖它的范围");
         }
         if(rotation!=null)changes.add(rotation);
         Preview result = new Preview(min, max, positions.size(), changes.size(), changes.hashCode());

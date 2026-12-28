@@ -72,7 +72,7 @@ public final class SignContent {
   * getBuildVer() < BUILD_VER —— 不改就会一直判定「已是最新」，
   * 卡顿恢复后牌面还是旧名字（实测就是这个现象）。
  */
-public static final int BUILD_VER = 69;   // 69: 海报牌双面（整块牌外移 + 镜像另一侧 + 左右分别选图）
+public static final int BUILD_VER = 71;
 
     /**
       * 路网数据版本 —— 和 {@link #BUILD_VER} 完全是两回事，别混。

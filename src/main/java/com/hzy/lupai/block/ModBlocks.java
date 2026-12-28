@@ -40,6 +40,11 @@ public final class ModBlocks {
                     .lightLevel(s -> 0),
                     SignBlock.Kind.SMALL));
 
+    public static final RegistryObject<Block> SMALL_JP = BLOCKS.register("sign_small_jp", () -> new RegionalSignBlock(RegionalSignBlock.Style.JP));
+    public static final RegistryObject<Block> SMALL_HK = BLOCKS.register("sign_small_hk", () -> new RegionalSignBlock(RegionalSignBlock.Style.HK));
+    public static final RegistryObject<Block> SMALL_US = BLOCKS.register("sign_small_us", () -> new RegionalSignBlock(RegionalSignBlock.Style.US));
+    public static final RegistryObject<Block> SMALL_SH = BLOCKS.register("sign_small_sh", () -> new RegionalSignBlock(RegionalSignBlock.Style.SH));
+
     /** 大牌（门架式路口指路牌 6×4） */
     public static final RegistryObject<Block> BIG_SIGN = BLOCKS.register("sign_big",
             () -> new SignBlock(BlockBehaviour.Properties.of()
@@ -87,6 +92,11 @@ public final class ModBlocks {
 
     public static final RegistryObject<Item> SMALL_SIGN_ITEM = ITEMS.register("sign_small",
             () -> new BlockItem(SMALL_SIGN.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> SMALL_JP_ITEM = ITEMS.register("sign_small_jp", () -> new BlockItem(SMALL_JP.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SMALL_HK_ITEM = ITEMS.register("sign_small_hk", () -> new BlockItem(SMALL_HK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SMALL_US_ITEM = ITEMS.register("sign_small_us", () -> new BlockItem(SMALL_US.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SMALL_SH_ITEM = ITEMS.register("sign_small_sh", () -> new BlockItem(SMALL_SH.get(), new Item.Properties()));
 
     public static final RegistryObject<Item> BIG_SIGN_ITEM = ITEMS.register("sign_big",
             () -> new BlockItem(BIG_SIGN.get(), new Item.Properties()));
@@ -153,7 +163,8 @@ public final class ModBlocks {
     public static final RegistryObject<BlockEntityType<SignBlockEntity>> SIGN_BE =
             BLOCK_ENTITIES.register("sign",
                     () -> BlockEntityType.Builder.of(SignBlockEntity::new,
-                            SMALL_SIGN.get(), BIG_SIGN.get(), POSTER_SIGN.get(), POSTER_SIGN2.get()).build(null));
+                            SMALL_SIGN.get(), SMALL_JP.get(), SMALL_HK.get(), SMALL_US.get(), SMALL_SH.get(),
+                            BIG_SIGN.get(), POSTER_SIGN.get(), POSTER_SIGN2.get()).build(null));
 
     /**
       * 交通信号杆（红绿灯）。
@@ -345,6 +356,10 @@ public final class ModBlocks {
                     .icon(() -> new ItemStack(SMALL_SIGN_ITEM.get()))
                     .displayItems((params, output) -> {
                         output.accept(SMALL_SIGN_ITEM.get());
+                        output.accept(SMALL_JP_ITEM.get());
+                        output.accept(SMALL_HK_ITEM.get());
+                        output.accept(SMALL_US_ITEM.get());
+                        output.accept(SMALL_SH_ITEM.get());
                         output.accept(BIG_SIGN_ITEM.get());
                         output.accept(POSTER_SIGN_ITEM.get());
                         output.accept(POSTER_SIGN2_ITEM.get());

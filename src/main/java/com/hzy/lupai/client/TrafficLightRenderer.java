@@ -381,7 +381,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         // 标志牌走自己那条：它不是灯箱，没有 lamp_* 模型，固定方式复用下面的竖杆+扣件
         // （牌面贴图是运行时生成/可编辑的，不进静态池，所以只在 liveOnly 里画）
         if (kind == TrafficLightBlockEntity.SLOT_SIGN) {
-            if (liveOnly) drawSignPlate(pose, buf, i, len, light);
+            if (liveOnly) drawSignPlate(pose, buf, be, i, len, light);
             return;
         }
         // 路名牌（宽 2.7 / 高 1 格）：同一条挂法，内容是一张动态生成的牌面贴图
@@ -1158,7 +1158,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
       * 不能只靠投影 m00：没有开光影时 RenderSystem 的投影可能取到 0（或未设置），
       * 会被误判成 shadow pass —— 装饰会走进简化影子盒分支、VBO 也不会绘制（关光影后整片变成白盒子）。
      */
-    static boolean shadowPassNow() {
+    public static boolean shadowPassNow() {
         if (!irisInUse()) return false;
         try {
             return Math.abs(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m00()) < 0.1f;
@@ -1671,7 +1671,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         pose.popPose();
         pose.pushPose();
         pose.translate(cx, 0f, 0f);
-        RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zBack, halfW);
+        RoadSignShapes.renderPlate(pose, buf, light, shape, icon, centerY, zBack, halfW, be, i);
         pose.popPose();
     }
 
@@ -1686,7 +1686,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         return -((i - start) - (n - 1) * .5f) * extra;
     }
 
-    private static void drawSignPlate(PoseStack pose, MultiBufferSource buf,
+    private static void drawSignPlate(PoseStack pose, MultiBufferSource buf, TrafficLightBlockEntity be,
                                       int i, int len, int light) {
         float cx = -(TrafficLightBlockEntity.SLOT_X_BASE + i);
         float scaledH = TrafficLightBlockEntity.LAMP_HEIGHT * TrafficLightBlockEntity.LAMP_SCALE;
@@ -1740,7 +1740,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
                 plateW * 0.5f, plateH * 0.5f, halfT,
                 light);
 
-        VertexConsumer vcP = buf.getBuffer(RenderType.entityCutoutNoCull(PLATE_TEX));
+        VertexConsumer vcP = buf.getBuffer(RenderType.entityCutoutNoCull(PlateFinish.face(be, i, PLATE_TEX)));
         float zFace = halfT;                        // 正好补在盒子缺掉的那个面上，不重合
         float x0 = -plateW * 0.5f, x1 = plateW * 0.5f;
         float y0 = -plateH * 0.5f, y1 = plateH * 0.5f;
@@ -1831,7 +1831,7 @@ public class TrafficLightRenderer implements BlockEntityRenderer<TrafficLightBlo
         pose.popPose();
 
         // 牌体 + 正面贴图
-        ResourceLocation tex = roadNameTexture(be);
+        ResourceLocation tex = PlateFinish.face(be, i, roadNameTexture(be));
         pose.pushPose();
         // 同上：牌背面让开扣件外径，避免扣件从牌面穿出
         pose.translate(cx, centerY,

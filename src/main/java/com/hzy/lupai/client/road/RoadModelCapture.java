@@ -67,7 +67,9 @@ final class RoadModelCapture implements MultiBufferSource, VertexConsumer {
             var modelData = model.getModelData(view, view.pos(cell), state, ModelData.EMPTY);
             var types = model.getRenderTypes(state, random, modelData);
             for (RenderType type : types) {
-                RenderType layer = type == RenderType.translucent() ? RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS)
+                RenderType layer = type == RenderType.solid() || type == RenderType.cutout() || type == RenderType.cutoutMipped()
+                        ? type
+                        : type == RenderType.translucent() ? RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS)
                         : RenderType.entityCutout(TextureAtlas.LOCATION_BLOCKS);
                 for (int side = 0; side <= 6; side++) {
                     Direction dir = side == 6 ? null : Direction.values()[side];

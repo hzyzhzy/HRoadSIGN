@@ -22,7 +22,7 @@ public class RoadSignEditScreen extends Screen {
     private final BlockPos pos;
     private int slot;
     private EditBox widthBox, heightBox;
-    private Button bTop, bBot, bIcon, bOn, bApply, bEditor, bClearPoster;
+    private Button bTop, bBot, bIcon, bOn, bApply, bEditor, bFont, bClearPoster;
     private final Button[] bShapes = new Button[RoadSignBlockEntity.SHAPE_COUNT];
     private int pvX, pvY, pvW, pvH;
     private int panelX, panelY, panelW;
@@ -123,8 +123,11 @@ public class RoadSignEditScreen extends Screen {
                 .bounds(applyX, boxY - 1, Math.max(40, panelX + panelW - applyX), 20).build());
         y += 40;
 
-        bEditor = addRenderableWidget(Button.builder(Component.literal("使用路牌编辑器"), b -> openEditor())
-                .bounds(panelX, y, panelW, 20).build());
+        int fontWidth = Math.min(78, panelW / 3);
+        bEditor = addRenderableWidget(Button.builder(Component.literal("使用路牌编辑器"), b -> openEditor(false))
+                .bounds(panelX, y, panelW-fontWidth-5, 20).build());
+        bFont = addRenderableWidget(Button.builder(Component.literal("选择字体"), b -> openEditor(true))
+                .bounds(panelX+panelW-fontWidth, y, fontWidth, 20).build());
         y += 24;
         bClearPoster = addRenderableWidget(Button.builder(Component.literal("清除自定义牌面"), b -> {
             RoadSignBlockEntity e = be();
@@ -190,7 +193,7 @@ public class RoadSignEditScreen extends Screen {
         }
     }
 
-    private void openEditor() {
+    private void openEditor(boolean fonts) {
         RoadSignBlockEntity e = be();
         if (e == null) return;
         if (e.getShape(slot) != RoadSignLayout.RECT_SHAPE) {
@@ -202,13 +205,14 @@ public class RoadSignEditScreen extends Screen {
         float aspect = e.getRectW(slot) / e.getRectH(slot);
         String current = e.getPosterName(slot);
         final int editingSlot = slot;
-        Minecraft.getInstance().setScreen(GantrySignEditorScreen.forRoadSign(pos, editingSlot, aspect, current, name -> {
+        var editor = GantrySignEditorScreen.forRoadSign(pos, editingSlot, aspect, current, name -> {
             RoadSignBlockEntity b = be();
             if (b == null) return;
             b.setShape(editingSlot, RoadSignLayout.RECT_SHAPE);
             b.setPosterName(editingSlot, name);
             send();
-        }));
+        });
+        Minecraft.getInstance().setScreen(fonts ? editor.fontPicker() : editor);
     }
 
     private void refreshLabels() {
@@ -224,6 +228,7 @@ public class RoadSignEditScreen extends Screen {
         for (int i = 0; i < bShapes.length; i++) {
             if (bShapes[i] != null) bShapes[i].setMessage(Component.literal((e.getShape(slot) == i ? "▶ " : "") + RoadSignBlockEntity.SHAPE_NAMES[i]));
         }
+        bFont.active = rect;
         if (bOn != null) bOn.setMessage(Component.literal("本槽显示：" + (e.isEnabled(slot) ? "开" : "关")));
         if (bIcon != null) {
             int ic = e.getIcon(slot);

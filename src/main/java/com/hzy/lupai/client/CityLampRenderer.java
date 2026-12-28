@@ -67,6 +67,7 @@ public final class CityLampRenderer implements BlockEntityRenderer<CityLampBlock
                 // 同尺寸沿用同一 ResourceLocation，已烘焙的 VBO / 渲染批次不用换纹理。
                 writePixels(dt.getPixels(), img, w, h);
                 dt.upload();
+                PlateFinish.changed(cur.location);
                 return;
             }
             ni = toNative(img, w, h);
@@ -214,7 +215,13 @@ public final class CityLampRenderer implements BlockEntityRenderer<CityLampBlock
         pose.popPose();
     }
 
-    @Override public int getViewDistance() { return 256; }
+    @Override public int getViewDistance() {
+        try {
+            return (int) Math.max(512.0, SignRenderer.viewDistanceBlocks() * 2.0);
+        } catch (Throwable t) {
+            return 512;
+        }
+    }
     @Override public boolean shouldRenderOffScreen(CityLampBlockEntity be) { return false; }
 
     @Override
@@ -264,6 +271,7 @@ public final class CityLampRenderer implements BlockEntityRenderer<CityLampBlock
                 screen = poster(be.getPosterName(), p.aspect());
             }
             if (screen == null) screen = screens.computeIfAbsent(fallback, CityLampRenderer::texture);
+            screen = PlateFinish.face(be, 0, screen);
             display(pose.last(), buf.getBuffer(RenderType.entityCutout(screen)), p);
         }
         pose.popPose();

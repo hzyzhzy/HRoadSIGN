@@ -122,13 +122,6 @@ public final class PosterCommand {
                 + "§r 盏（此刻红: §c" + reds + "§r，正被拦的列车: §b" + holding + "§r）"), false);
         src.sendSuccess(() -> Component.literal("  相位来源: §b"
                 + com.hzy.lupai.data.TrafficPhaseCache.describe()), false);
-        src.sendSuccess(() -> Component.literal("  因§b车厢数§r跳过: §b"
-                + com.hzy.lupai.mtr.MtrSignalRegistry.multiCarSkipped() + "§r 辆（多节 = 轻轨/列车，不拦）"), false);
-        src.sendSuccess(() -> Component.literal("  因§b高度差§r跳过: §b"
-                + com.hzy.lupai.mtr.MtrSignalRegistry.heightSkipped() + "§r 次（|轨道Y-灯Y| > "
-                + com.hzy.lupai.config.LupaiConfig.mtrMaxDy() + " 格）"), false);
-        src.sendSuccess(() -> Component.literal("  占位表: §b"
-                + com.hzy.lupai.mtr.MtrSignalRegistry.claimCount() + "§r 条（每条最长 10s 无条件释放）"), false);
         src.sendSuccess(() -> Component.literal("  精停链路(累计): §7"
                 + com.hzy.lupai.mtr.MtrSignalRegistry.stopStats()), false);
 

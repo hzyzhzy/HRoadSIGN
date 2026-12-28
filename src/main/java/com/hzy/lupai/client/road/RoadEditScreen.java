@@ -127,7 +127,7 @@ final class RoadEditScreen extends Screen {
         double g = number(grade, -360, 360);
         return new Segment(s.a(), s.b(), s.dirA(), s.dirB(), name(), number(bank, -360, 360),
                 number(radius, 0, 10000), atStart() ? g : s.gradeA(), atStart() ? s.gradeB() : g,
-                s.singleCells(),s.reserved(),s.rail(),replace,s.projectedDeck());
+                s.singleCells(),s.reserved(),s.rail(),replace,s.projectedDeck(),s.gridAligned());
     }
     Segment original() { return road(); }
     private void enable() {

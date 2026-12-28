@@ -166,7 +166,7 @@ public final class SignVbo {
         base.rotateY((float) Math.toRadians(180f - facing * 90f));
 
         // 主模型：m_metal → metal.png；m_panel_r → 右面板贴图；其余（m_panel）→ 左面板贴图
-        model.feedWorldFiltered(bb(bufs, SignRenderer.METAL_TEX), base, light, 1f, 1f, 1f, 1f,
+        model.feedWorldFiltered(bb(bufs, SignRenderer.metalFor(be)), base, light, 1f, 1f, 1f, 1f,
                 mat -> mat != null && mat.contains("metal"));
         model.feedWorldFiltered(bb(bufs, panelLoc), base, light, 1f, 1f, 1f, 1f,
                 mat -> mat == null || (!mat.contains("metal") && !mat.contains("panel_r")));

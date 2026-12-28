@@ -26,6 +26,15 @@ final class RoadNetClient {
         return minecraft.level.dimension().location();
     }
 
+    /** 建造被 MTR 轨道节点拦下：交给客户端道路状态记录 30 秒世界高亮。 */
+    static void highlight(RoadNet.HighlightMsg msg) {
+        try {
+            RoadClient.highlightRailNodes(msg.dimension, msg.nodes);
+        } catch (RuntimeException e) {
+            Lupai.LOG.warn("[lupai:road] 处理轨道节点高亮失败: {}", e.toString());
+        }
+    }
+
     /** 客户端主线程收到回执：解码权威快照并交给客户端道路状态。 */
     static void deliver(RoadNet.ReplyMsg msg) {
         try {

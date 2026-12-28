@@ -6,7 +6,11 @@ import java.util.Base64;
 
 /** 铜字方块的纯配置，客户端近景贴图、服务端存盘与远景低清图共用。 */
 public record CopperTextConfig(String text, String font, int color, float thickness, float size, boolean glow,
-                               float reflection, float highlightWidth, float brightness) {
+                               float reflection, float highlightWidth, float brightness, boolean vertical) {
+    public CopperTextConfig(String text, String font, int color, float thickness, float size, boolean glow,
+                            float reflection, float highlightWidth, float brightness) {
+        this(text, font, color, thickness, size, glow, reflection, highlightWidth, brightness, false);
+    }
     public static final int MAX_TEXT = 32;
 
     public CopperTextConfig {
@@ -31,7 +35,7 @@ public record CopperTextConfig(String text, String font, int color, float thickn
         try {
             // 三个光照参数只影响动态合成，不改变静态贴图槽，避免拖滑杆时不断淘汰重建纹理。
             String key = text + "\u0001" + font + "\u0001" + color + "\u0001" + thickness
-                    + "\u0001" + size + "\u0001" + (glow ? 1 : 0);
+                    + "\u0001" + size + "\u0001" + (glow ? 1 : 0) + "\u0001" + (vertical ? 1 : 0);
             byte[] d = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i] & 255));
@@ -42,14 +46,15 @@ public record CopperTextConfig(String text, String font, int color, float thickn
     }
 
     private int keyHash() {
-        return (text + font + color + thickness + size + glow).hashCode();
+        return (text + font + color + thickness + size + glow + vertical).hashCode();
     }
 
     public String extra() {
         Base64.Encoder b = Base64.getUrlEncoder().withoutPadding();
         return b.encodeToString(text.getBytes(StandardCharsets.UTF_8)) + ";"
                 + b.encodeToString(font.getBytes(StandardCharsets.UTF_8)) + ";" + color + ";" + thickness
-                + ";" + size + ";" + (glow ? 1 : 0) + ";" + reflection + ";" + highlightWidth + ";" + brightness;
+                + ";" + size + ";" + (glow ? 1 : 0) + ";" + reflection + ";" + highlightWidth + ";" + brightness
+                + ";" + (vertical ? 1 : 0);
     }
 
     public static CopperTextConfig fromExtra(String extra) {
@@ -65,7 +70,8 @@ public record CopperTextConfig(String text, String font, int color, float thickn
             float reflection = a.length > 6 ? Float.parseFloat(a[6]) : 1f;
             float highlightWidth = a.length > 7 ? Float.parseFloat(a[7]) : 1f;
             float brightness = a.length > 8 ? Float.parseFloat(a[8]) : 1f;
-            return new CopperTextConfig(text, font, color, thickness, size, glow, reflection, highlightWidth, brightness);
+            boolean vertical = a.length > 9 && ("1".equals(a[9]) || "true".equalsIgnoreCase(a[9]));
+            return new CopperTextConfig(text, font, color, thickness, size, glow, reflection, highlightWidth, brightness, vertical);
         } catch (Throwable t) {
             return new CopperTextConfig("铜字", "", 0xB87333, 1f, 1.5f, false, 1f, 1f, 1f);
         }

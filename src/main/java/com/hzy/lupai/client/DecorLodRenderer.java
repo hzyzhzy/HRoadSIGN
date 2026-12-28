@@ -44,7 +44,6 @@ final class DecorLodRenderer {
                         : "festival_pole".equals(e.id())
                         ? NearLodTracker.Kind.FESTIVAL : NearLodTracker.Kind.DECOR;
                 if (NearLodTracker.active(nearKind, pos)) continue;
-                if (d2 < from * from && mc.level.getBlockEntity(pos) != null) continue;
                 if (e.id().startsWith("copper_text:")) {
                     CopperTextConfig cfg = CopperTextConfig.fromExtra(e.extra());
                     AABB cullBox = CopperTextBlockEntity.renderBounds(pos, cfg);
@@ -53,7 +52,7 @@ final class DecorLodRenderer {
                     Direction d = Direction.from3DDataValue(e.facing());
                     stack.pushPose();
                     try {
-                        lod.beginAt(stack, eye, e.x(), e.y(), e.z(), -d.toYRot());
+                        lod.beginCopper(stack, eye, e.x(), e.y(), e.z(), d, e.rot());
                         lod.copper(cfg);
                     } finally {
                         stack.popPose();
@@ -144,7 +143,7 @@ final class DecorLodRenderer {
                     } else {
                         stack.translate(dx, e.y() - eye.y, dz);
                         applyLocal(stack, e);
-                        drawModel(model, stack, buf, light, e.id());
+                        drawModel(model, stack, buf, light, e.id(), e);
                         bufUsed = true;
                     }
                 } finally {
@@ -258,7 +257,7 @@ final class DecorLodRenderer {
         if (chevron) pose.mulPose(Axis.YP.rotationDegrees(e.angle()));
     }
 
-    private static void drawModel(ObjModel m, PoseStack pose, MultiBufferSource buf, int light, String id) {
+    private static void drawModel(ObjModel m, PoseStack pose, MultiBufferSource buf, int light, String id, DecorLodIndex.Entry e) {
         switch (id) {
             case "road_stud" -> {
                 m.render(pose, buf, 1f, light, mat -> "m_lens".equals(mat)
@@ -280,7 +279,7 @@ final class DecorLodRenderer {
                 if (id.startsWith("chevron")) {
                     m.renderTranslucentOverlay(pose, buf, 1f, light,
                             mat -> "film".equals(mat) ? DecorRenderer.FILM_OVERLAY : DecorRenderer.tex(id),
-                            mat -> "film".equals(mat));
+                            mat -> "film".equals(mat), PlateFinish.mix(net.minecraft.core.BlockPos.asLong(e.x(), e.y(), e.z())+1));
                 } else {
                     m.render(pose, buf, 1f, light,
                             mat -> "arrow".equals(mat) ? DecorRenderer.arrowTex(id) : DecorRenderer.tex(id));

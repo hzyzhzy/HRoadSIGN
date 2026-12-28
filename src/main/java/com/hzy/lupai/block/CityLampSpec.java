@@ -59,13 +59,46 @@ public final class CityLampSpec {
     }
 
     public static int[][] lightOffsets(String id) {
-        return switch (id) {
-            case "lamp_crescent" -> new int[][]{{-3, 0, 0}, {-1, 0, 0}};
-            case "lamp_solar", "lamp_knot", "lamp_ribbon" -> new int[][]{{3, 0, 0}, {1, 0, 0}};
-            case "lamp_magnolia" -> new int[][]{{-2, 0, 0}, {2, 0, 0}, {0, 0, -2}, {0, 0, 2}};
-            case "lamp_weather" -> new int[][]{{2, 0, 0}};
-            case "lamp_ink" -> new int[][]{{-2, 0, 0}};
+        return switch (id == null ? "" : id) {
+            case "lamp_crescent" -> forwardFan(-2.8f, -1);
+            case "lamp_solar" -> forwardFan(2.8f, 1);
+            case "lamp_magnolia" -> magnoliaFan();
+            case "lamp_weather" -> forwardFan(2.4f, 1);
+            case "lamp_knot" -> forwardFan(2.9f, 1);
+            case "lamp_ribbon" -> forwardFan(3.1f, 1);
+            case "lamp_ink" -> forwardFan(-2.5f, -1);
             default -> new int[0][];
         };
+    }
+
+    /** 单臂灯：从灯头投影开始，沿灯头指向向前铺开并在远处横向扩散的光锥。 */
+    private static int[][] forwardFan(float headX, int side) {
+        java.util.ArrayList<int[]> out = new java.util.ArrayList<>();
+        out.add(new int[]{Math.round(headX), 0, 0});
+        for (int d : new int[]{3, 6, 9, 12}) {
+            int x = Math.round(headX + side * d);
+            out.add(new int[]{x, 0, 0});
+            if (d >= 6) {
+                int lat = d >= 12 ? 3 : d >= 9 ? 2 : 1;
+                out.add(new int[]{x, 0, lat});
+                out.add(new int[]{x, 0, -lat});
+            }
+        }
+        return out.toArray(new int[0][]);
+    }
+
+    /** 玉兰灯四向灯头：沿四个灯头指向分别向前铺开，覆盖四周更大范围。 */
+    private static int[][] magnoliaFan() {
+        java.util.ArrayList<int[]> out = new java.util.ArrayList<>();
+        int[] ds = {3, 6, 9, 12};
+        for (int dir = 0; dir < 4; dir++) {
+            int dx = dir == 0 ? 1 : dir == 1 ? -1 : 0;
+            int dz = dir == 2 ? 1 : dir == 3 ? -1 : 0;
+            for (int d : ds) {
+                int dist = 2 + d;
+                out.add(new int[]{dx * dist, 0, dz * dist});
+            }
+        }
+        return out.toArray(new int[0][]);
     }
 }

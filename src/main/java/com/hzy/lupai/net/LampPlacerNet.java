@@ -10,6 +10,7 @@ import com.hzy.lupai.block.ModBlocks;
 import com.hzy.lupai.item.LampPlacerItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
@@ -26,16 +28,21 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.UUID;
 
 /** 路灯批量摆放工具的客户端配置提交与服务端成排施工。 */
 public final class LampPlacerNet {
     private LampPlacerNet() {}
 
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(Lupai.MOD_ID, "lamp_placer"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     public static final int MAX_BATCH = 32;
     private static final double MAX_DISTANCE = 64.0;
+    private record SavedBlock(BlockState state, CompoundTag tag) {}
+    private record UndoRecord(String dimension, Map<BlockPos, SavedBlock> originals) {}
+    private static final Map<UUID, UndoRecord> LAST_BATCH = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 本地模型坐标包围盒：xmin,ymin,zmin,xmax,ymax,zmax（格）。 */
     private static final Map<String, float[]> BOUNDS = Map.ofEntries(
@@ -54,6 +61,19 @@ public final class LampPlacerNet {
         CHANNEL.messageBuilder(PlaceRow.class, 0, net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
                 .encoder(PlaceRow::encode).decoder(PlaceRow::new)
                 .consumerMainThread(PlaceRow::handle).add();
+        CHANNEL.messageBuilder(UndoLast.class, 1, net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder((m, buf) -> {}).decoder(UndoLast::new)
+                .consumerMainThread(UndoLast::handle).add();
+    }
+
+    public static final class UndoLast {
+        public UndoLast() {}
+        UndoLast(FriendlyByteBuf buf) {}
+        static void handle(UndoLast m, java.util.function.Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get(); ServerPlayer sp = c.getSender();
+            c.enqueueWork(() -> undoLast(sp));
+            c.setPacketHandled(true);
+        }
     }
 
     public static float[] localBounds(String id) { return BOUNDS.get(id); }
@@ -99,17 +119,18 @@ public final class LampPlacerNet {
         final BlockPos anchor;
         final String lampId;
         final Direction facing, travel;
-        final int spacing;
+        final int spacing, count;
         final boolean clearBox, hideAd;
         final String poster;
 
-        public PlaceRow(BlockPos anchor, String lampId, Direction facing, Direction travel, int spacing,
+        public PlaceRow(BlockPos anchor, String lampId, Direction facing, Direction travel, int spacing, int count,
                         boolean clearBox, String poster, boolean hideAd) {
             this.anchor = anchor;
             this.lampId = lampId == null ? "" : lampId;
             this.facing = facing == null ? Direction.SOUTH : facing;
             this.travel = travel == null ? Direction.NORTH : travel;
             this.spacing = spacing;
+            this.count = count;
             this.clearBox = clearBox;
             this.poster = poster == null ? "" : poster;
             this.hideAd = hideAd;
@@ -117,7 +138,7 @@ public final class LampPlacerNet {
 
         PlaceRow(FriendlyByteBuf buf) {
             this(buf.readBlockPos(), buf.readUtf(64), Direction.from3DDataValue(buf.readUnsignedByte()),
-                    Direction.from3DDataValue(buf.readUnsignedByte()), buf.readUnsignedByte(),
+                    Direction.from3DDataValue(buf.readUnsignedByte()), buf.readUnsignedByte(), buf.readUnsignedByte(),
                     buf.readBoolean(), buf.readUtf(200), buf.readBoolean());
         }
 
@@ -127,6 +148,7 @@ public final class LampPlacerNet {
             buf.writeByte(facing.get3DDataValue());
             buf.writeByte(travel.get3DDataValue());
             buf.writeByte(spacing);
+            buf.writeByte(count);
             buf.writeBoolean(clearBox);
             buf.writeUtf(poster, 200);
             buf.writeBoolean(hideAd);
@@ -153,13 +175,24 @@ public final class LampPlacerNet {
     }
 
     /** 只清当前方块、不触发掉落物；保护其他路灯/灯珠与不可破坏方块，避免整排施工互拆。 */
-    private static void clearBoundingBox(Level level, String id, BlockPos base, Direction facing) {
+    private static void record(Level level, BlockPos pos, Map<BlockPos, SavedBlock> originals) {
+        if (originals.containsKey(pos)) return;
+        BlockState old = level.getBlockState(pos);
+        CompoundTag tag = null;
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be != null) tag = be.saveWithFullMetadata();
+        originals.put(pos.immutable(), new SavedBlock(old, tag));
+    }
+
+    private static void clearBoundingBox(Level level, String id, BlockPos base, Direction facing,
+                                         Map<BlockPos, SavedBlock> originals) {
         int[] r = worldBlockBounds(id, base, facing);
         for (int x = r[0]; x <= r[3]; x++) for (int z = r[2]; z <= r[5]; z++) for (int y = r[1]; y <= r[4]; y++) {
             BlockPos p = new BlockPos(x, y, z);
             if (!level.isInWorldBounds(p) || !level.isLoaded(p)) continue;
             BlockState st = level.getBlockState(p);
             if (st.isAir() || isLampBlock(st) || st.getDestroySpeed(level, p) < 0f) continue;
+            record(level, p, originals);
             level.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
         }
     }
@@ -174,22 +207,24 @@ public final class LampPlacerNet {
                 || !level.getWorldBorder().isWithinBounds(m.anchor)
                 || sp.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(m.anchor)) > MAX_DISTANCE * MAX_DISTANCE) return;
         int spacing = Math.max(1, Math.min(64, m.spacing));
+        int count = Math.max(1, Math.min(MAX_BATCH, m.count));
         boolean ad = CityLampSpec.isAd(m.lampId);
         String poster = ad && m.poster.equals(PosterNet.sanitize(m.poster)) ? m.poster : "";
         boolean hide = ad && m.hideAd;
         Block cityBlock = ForgeRegistries.BLOCKS.getValue(new ResourceLocation(Lupai.MOD_ID, m.lampId));
         if (cityBlock == null) return;
         ItemStack held = sp.getMainHandItem().getItem() instanceof LampPlacerItem ? sp.getMainHandItem() : sp.getOffhandItem();
-        var row=com.hzy.lupai.road.RoadGeometry.lamps(level,m.anchor,m.travel,m.facing,spacing,MAX_BATCH);
+        var row=com.hzy.lupai.road.RoadGeometry.lamps(level,m.anchor,m.travel,m.facing,spacing,count);
         Direction head=row==null?m.facing:row.facing();
         int placed = 0;
-        for (int i = 0; i < MAX_BATCH; i++) {
+        Map<BlockPos, SavedBlock> originals = new LinkedHashMap<>();
+        for (int i = 0; i < count; i++) {
             if(row!=null && i>=row.positions().size()) break;
             BlockPos pos = row!=null ? row.positions().get(i) : m.anchor.offset(m.travel.getStepX() * spacing * i, 0, m.travel.getStepZ() * spacing * i);
             if (!level.isInWorldBounds(pos) || !level.isLoaded(pos) || !level.getWorldBorder().isWithinBounds(pos)) break;
             if (!sp.mayInteract(level, pos)) break;
             if (m.clearBox && row==null) {
-                clearBoundingBox(level, m.lampId, pos, m.facing);
+                clearBoundingBox(level, m.lampId, pos, m.facing, originals);
             } else if (!level.getBlockState(pos).canBeReplaced()) {
                 break;
             }
@@ -197,6 +232,7 @@ public final class LampPlacerNet {
             if (state.hasProperty(CityLampBlock.FACING)) state = state.setValue(CityLampBlock.FACING, head);
             else if (state.hasProperty(HorizontalDirectionalBlock.FACING))
                 state = state.setValue(HorizontalDirectionalBlock.FACING, head);
+            record(level, pos, originals);
             if (!level.setBlock(pos, state, 3)) break;
             state.getBlock().setPlacedBy(level, pos, state, sp, held);
             if (ad && level.getBlockEntity(pos) instanceof CityLampBlockEntity be) {
@@ -206,7 +242,46 @@ public final class LampPlacerNet {
             }
             placed++;
         }
-        if (placed == 0) sp.displayClientMessage(Component.literal("§e没有可摆放的位置（被阻挡、未加载或超出保护区）"), true);
-        else sp.displayClientMessage(Component.literal("§b已批量摆放 " + placed + " 盏路灯" + (row!=null ? "（沿道路，保留既有方块）" : m.clearBox ? "（已清理各自包围盒）" : "")), true);
+        if (placed == 0) {
+            if (!originals.isEmpty()) LAST_BATCH.put(sp.getUUID(), new UndoRecord(level.dimension().location().toString(), originals));
+            sp.displayClientMessage(Component.literal("§e没有可摆放的位置（被阻挡、未加载或超出保护区）"), true);
+        } else {
+            LAST_BATCH.put(sp.getUUID(), new UndoRecord(level.dimension().location().toString(), originals));
+            sp.displayClientMessage(Component.literal("§b已批量摆放 " + placed + " 盏路灯" + (row!=null ? "（沿道路，保留既有方块）" : m.clearBox ? "（已清理各自包围盒）" : "") + "，可用路灯工具撤销"), true);
+        }
+    }
+
+    private static void undoLast(ServerPlayer sp) {
+        if (sp == null || sp.isSpectator() || !sp.mayBuild() || !holdsPlacer(sp)) return;
+        UndoRecord rec = LAST_BATCH.get(sp.getUUID());
+        if (rec == null) { sp.displayClientMessage(Component.literal("§e没有可撤销的批量摆放记录"), true); return; }
+        Level level = sp.serverLevel();
+        if (!rec.dimension.equals(level.dimension().location().toString())) {
+            sp.displayClientMessage(Component.literal("§e上次批量摆放在其他维度，请回到原维度撤销"), true);
+            return;
+        }
+        LAST_BATCH.remove(sp.getUUID());
+        int restored = 0, skipped = 0;
+        for (Map.Entry<BlockPos, SavedBlock> en : rec.originals.entrySet()) {
+            BlockPos pos = en.getKey();
+            if (!level.isInWorldBounds(pos) || !level.isLoaded(pos) || !level.getWorldBorder().isWithinBounds(pos)) { skipped++; continue; }
+            SavedBlock sb = en.getValue();
+            try {
+                level.setBlock(pos, sb.state, 3);
+                if (sb.tag != null) {
+                    BlockEntity be = level.getBlockEntity(pos);
+                    if (be != null) { be.load(sb.tag); be.setChanged(); }
+                    else {
+                        BlockEntity created = BlockEntity.loadStatic(pos, sb.state, sb.tag);
+                        if (created != null) level.setBlockEntity(created);
+                    }
+                }
+                restored++;
+            } catch (Throwable t) {
+                skipped++;
+                Lupai.LOG.warn("[lupai] 撤销路灯批次方块失败 {}: {}", pos, t.toString());
+            }
+        }
+        sp.displayClientMessage(Component.literal("§a已撤销上次批量摆放：恢复 " + restored + " 个方块" + (skipped > 0 ? "，跳过 " + skipped + " 个未加载/不可恢复位置" : "")), true);
     }
 }

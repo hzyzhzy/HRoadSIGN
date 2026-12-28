@@ -435,9 +435,12 @@ public class HighwayInfoScreenRenderer implements BlockEntityRenderer<HighwayInf
 
         String cur = be.pageText(pageIdx);
         String prev = be.pageText(pageIdx - 1);
-        ResourceLocation texCur = ledTexture(cur, be.getColor(), aspect);
-        if (texCur == null) return;
-        ResourceLocation texPrev = ledTexture(prev, be.getColor(), aspect);
+        ResourceLocation baseCur = ledTexture(cur, be.getColor(), aspect);
+        if (baseCur == null) return;
+        ResourceLocation basePrev = ledTexture(prev, be.getColor(), aspect);
+        // 当前页与上一页共用同一槽位种子，翻页动画期间磨损不跳变。
+        ResourceLocation texCur = PlateFinish.face(be, 0, baseCur);
+        ResourceLocation texPrev = basePrev == null ? null : PlateFinish.face(be, 0, basePrev);
 
         pose.pushPose();
         pose.translate(0f, 0f, zf);

@@ -89,6 +89,11 @@ public class SignBlockEntity extends BlockEntity {
 
     private net.minecraft.world.phys.AABB computeRenderBounds() {
         BlockPos p = getBlockPos();
+        if (getBlockState().getBlock() instanceof RegionalSignBlock r) {
+            double span = r.style.x + r.style.width / 2 + .12;
+            return new net.minecraft.world.phys.AABB(p.getX()+.5-span, p.getY()-.05, p.getZ()+.5-span,
+                    p.getX()+.5+span, p.getY()+2.8, p.getZ()+.5+span);
+        }
         return new net.minecraft.world.phys.AABB(
                 p.getX() - 7.0, p.getY() - 1.0, p.getZ() - 7.0,
                 p.getX() + 8.0, p.getY() + 12.0, p.getZ() + 8.0);

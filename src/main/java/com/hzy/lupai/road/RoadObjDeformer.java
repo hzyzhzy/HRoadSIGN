@@ -38,7 +38,7 @@ public final class RoadObjDeformer {
 
     public static Placement vertexPlacement(RoadCurve curve, RoadData.Cell cell, RoadData.Template template,
                                             double vx, double vy, double vz, int tile, int tiles) {
-        double right = (cell.x() + vx) - template.width() * 0.5;
+        double right = (cell.x() + vx) - template.width() * 0.5 + curve.deckOffset(template.width());
         double t = (tile + (cell.z() + vz) / template.length()) / tiles;
         var frame=at(curve,t,right,cell.y()+vy);
         if (!curve.extendA && !curve.extendB) return frame;
@@ -77,9 +77,11 @@ public final class RoadObjDeformer {
     public static boolean sameEnds(RoadCurve a,RoadCurve b) {return a.extendA==b.extendA && a.extendB==b.extendB;}
     public static RoadCurve curve(RoadData.Segment s) {
         if(s.rail()!=null)return RoadCurve.follow(s.rail());
-        return RoadCurve.between(Vec3.atBottomCenterOf(s.a()).add(0, 1.0, 0),
+        var result = RoadCurve.between(Vec3.atBottomCenterOf(s.a()).add(0, 1.0, 0),
                 Vec3.atBottomCenterOf(s.b()).add(0, 1.0, 0), s.dirA(), s.dirB(),
                 s.bank(), s.radius(), s.gradeA(), s.gradeB());
+        result.gridAligned = s.gridAligned();
+        return result;
     }
 
     /** 沿路平铺数量。 */

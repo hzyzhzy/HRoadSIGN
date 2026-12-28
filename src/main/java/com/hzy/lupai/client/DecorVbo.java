@@ -263,6 +263,7 @@ public final class DecorVbo {
             } else {
                 return false;
             }
+            if (db != null && db.isChevron()) return false;
             BlockPos pos = be.getBlockPos();
             long key = pos.asLong();
             if (!SEEN.add(key)) return true;
@@ -425,6 +426,9 @@ public final class DecorVbo {
                 }
                 int l = sp.fullBright ? LightTexture.FULL_BRIGHT : ins.light;
                 if (sp.kind == KIND_BEAM) model.feedWorldFilteredBlock(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat);
+                else if (sp.kind == KIND_TRANSLUCENT && DecorRenderer.FILM_OVERLAY.equals(sp.tex)) {
+                    model.feedFilm(bb, w, l, sp.mat, PlateFinish.mix(BlockPos.asLong(ins.posX, ins.posY, ins.posZ)+1));
+                }
                 else { ObjModel fm = (sp.kind == KIND_EMISSIVE && DecorRenderer.LAMP_E.equals(sp.tex)) ? DecorRenderer.emissiveLampModel(ins.id) : model; if (fm == null) fm = model; fm.feedWorldFiltered(bb, w, l, sp.r, sp.g, sp.b, 1f, sp.mat); }
             }
         }

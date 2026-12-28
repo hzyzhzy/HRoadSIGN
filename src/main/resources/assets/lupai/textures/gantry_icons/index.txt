@@ -111,3 +111,18 @@ daobiao_unlimited	256	256	不限速道路（道标）
 daobiao_unlimited_blank	256	256	不限速道路·无数字（道标）
 desk_arrow_up_1	700	949	上行导向箭头（宽）
 desk_arrow_up_2	243	247	上行导向箭头
+jp_doudo_305	256	256	日本 · 都道305（都道府县道）
+jp_parking	256	256	日本 · 日式停车场（P 駐車場）
+jp_oneway	256	256	日本 · 蓝色单行（一方通行）
+hk_route_1	256	256	香港 · 干线1号（黄盾）
+hk_route_2	256	256	香港 · 干线2号（黄盾）
+hk_route_3	256	256	香港 · 干线3号（黄盾）
+hk_tunnel	256	256	香港 · 隧道（TUNNEL）
+hk_parking	256	256	香港 · 停车场（P）
+us_interstate_95	256	256	美国 · 州际公路95号盾
+us_us_route_66	256	256	美国 · 国道66号盾（US Route）
+us_speed_limit_65	256	256	美国 · 限速矩形（SPEED LIMIT 65）
+us_diamond_curve	256	256	美国 · 黄菱形弯道警示
+us_diamond_road_work	256	256	美国 · 橙菱形施工警示（ROAD WORK）
+cn_old_national_104	256	256	中国上世纪 · 老式国道104
+cn_old_provincial_203	256	256	中国上世纪 · 老式省道203

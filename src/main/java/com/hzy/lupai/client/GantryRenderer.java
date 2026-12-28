@@ -97,6 +97,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                     && tm.getTexture(cur.location, null) instanceof DynamicTexture dt && dt.getPixels() != null) {
                 writePixels(dt.getPixels(), img, w, h);
                 dt.upload();
+                PlateFinish.changed(cur.location);
                 return;
             }
             ni = toNative(img, w, h);
@@ -693,8 +694,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 if (model != null && TrafficLightRenderer.shadowPassNow()) model = shadowSub(model);
                 if (model != null) {
                     String name = be.getPosterName(i);
-                    ResourceLocation ptex = livePoster(be.getBlockPos(), i);
-                    if (ptex == null) ptex = posterTex(name, w, h);
+                    ResourceLocation ptex = posterFaceTex(be, i, name, w, h);
                     if (ptex == null) ptex = pendingPosterFallback();
                     final ResourceLocation tex = ptex;
                     pose.pushPose();
@@ -707,7 +707,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
                 }
                 // 出口编号小牌（右上 / 左上）
                 if (kind == GantryBlockEntity.KIND_POSTER_EXIT) {
-                    renderExit(pose, sink, light, be.getExitCode(i), be.getExitCorner(i), xc, w, h);
+                    renderExit(pose, sink, light, be, i, be.getExitCode(i), be.getExitCorner(i), xc, w, h);
                 }
             }
         }
@@ -724,7 +724,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     }
 
     /** 出口编号小牌：照 SignRenderer.renderExitSide（exit_badge.obj + exit_rib.obj + 牌宽×0.378，立牌顶） */
-    private static void renderExit(PoseStack pose, Sink sink, int light,
+    private static void renderExit(PoseStack pose, Sink sink, int light, GantryBlockEntity be, int slot,
                                    String codeRaw, int corner, float xc, float w, float h) {
         if (codeRaw == null) return;
         String code = codeRaw.trim();
@@ -735,7 +735,7 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
         float bh = bw * 0.5f;
         float topY = ARM_Y + h * 0.5f;
         float x0 = corner == 1 ? (xc - w * 0.5f) : (xc + w * 0.5f - bw);
-        ResourceLocation tex = exitTex(code);
+        ResourceLocation tex = exitFaceTex(be, slot, codeRaw);
         if (tex != null) {
             pose.pushPose();
             pose.translate(x0, topY, 0.20f + POSTER_Z_SHIFT);
@@ -766,6 +766,20 @@ public class GantryRenderer implements BlockEntityRenderer<GantryBlockEntity> {
     }
 
     /** 海报牌面贴图：按文件名 + 物理宽高生成/缓存（与路牌海报牌共用 SignDataProvider） */
+    static ResourceLocation posterFaceTex(GantryBlockEntity be, int slot, String name, float w, float h) {
+        ResourceLocation base = livePoster(be.getBlockPos(), slot);
+        if (base == null) base = posterTex(name, w, h);
+        return base == null ? null : PlateFinish.face(be, slot, base);
+    }
+
+    static ResourceLocation exitFaceTex(GantryBlockEntity be, int slot, String codeRaw) {
+        if (codeRaw == null) return null;
+        String code = codeRaw.trim();
+        if (code.isEmpty()) return null;
+        ResourceLocation base = exitTex(code);
+        return base == null ? null : PlateFinish.face(be, 100 + slot, base);
+    }
+
     static ResourceLocation posterTex(String name, float w, float h) {
         String key = "gantry|poster|" + com.hzy.lupai.poster.PosterLibrary.revision() + "|" + (name == null ? "" : name)
                 + "|" + w + "x" + h;

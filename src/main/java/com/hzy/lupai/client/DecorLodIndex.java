@@ -129,14 +129,15 @@ public final class DecorLodIndex {
         BlockState st = be.getBlockState();
         if (!(st.getBlock() instanceof CopperTextBlock)) return;
         int facing = st.getValue(CopperTextBlock.FACING).ordinal();
+        int rot = st.hasProperty(CopperTextBlock.ROT) ? st.getValue(CopperTextBlock.ROT) : 0;
         String hash = be.config().hash();
         String id = "copper_text:" + hash;
         String extra = be.config().extra();
         BlockPos p = be.getBlockPos();
         long key = p.asLong();
         Entry old = MAP.get(key);
-        if (old != null && old.facing == facing && id.equals(old.id) && extra.equals(old.extra)) return;
-        MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, 0f, -1, 0,
+        if (old != null && old.facing == facing && old.rot == rot && id.equals(old.id) && extra.equals(old.extra)) return;
+        MAP.put(key, new Entry(p.getX(), p.getY(), p.getZ(), id, facing, 0f, -1, rot,
                 level.dimension().location().toString(), extra));
         dirty = true;
     }

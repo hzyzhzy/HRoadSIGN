@@ -13,7 +13,7 @@ public final class RoadGeometry {
     private record Frame(RoadCurve curve, Template t, Cell c, int tile, int count, double seat, RoadSurfaces.Section section) {
         Placement at(double z) { return vertexPlacement(curve,c,t,.5,seat,z,tile,count); }
     }
-    private record Piece(BlockPos owner, BlockState state, Map<BlockPos,VoxelShape> slices, VoxelShape full) {}
+    private record Piece(BlockPos owner, BlockState state, Map<BlockPos,VoxelShape> slices, VoxelShape full, VoxelShape source, double lift) {}
     private static final Map<Level,RoadGeometry> levels = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<BlockPos,Frame> frames = new LinkedHashMap<>();
     private final Map<BlockPos,BlockPos> targets=new HashMap<>(), bases=new HashMap<>();
@@ -146,28 +146,57 @@ public final class RoadGeometry {
         return q==null?null:g.targets.get(q);
     }
     public record LampRow(List<BlockPos> positions, Direction facing) {}
+    private final Map<RoadSurfaces.Section,Segment> roads = new IdentityHashMap<>();
+    private final Map<Segment,Frame> roadFrames = new HashMap<>();
+
+    private Frame continuation(Frame frame, int sign) {
+        Segment segment = roads.get(frame.section);
+        if (segment == null) return null;
+        BlockPos end = sign > 0 ? segment.b() : segment.a();
+        Frame next = null;
+        for (var e : roadFrames.entrySet()) {
+            Segment s = e.getKey();
+            if (!(sign > 0 ? s.a() : s.b()).equals(end)) continue;
+            if (next != null || !s.template().equals(segment.template())) return null;
+            next = e.getValue();
+        }
+        return next;
+    }
+
     public static LampRow lamps(Level level, BlockPos anchor, Direction travel, Direction facing, int spacing, int limit) {
-        var g=levels.get(level); if(g==null) return null;
-        var start=g.bases.get(anchor);var f=g.frames.get(start);if(f==null) return null;
-        var tangent=f.at(.5).forward();
-        int sign=tangent.x*travel.getStepX()+tangent.z*travel.getStepZ()<0?-1:1;
-        Direction local=sign>0?f.t.forward():f.t.forward().getOpposite();
-        int turns=Math.floorMod(facing.get2DDataValue()-travel.get2DDataValue(),4);
-        Direction head=Direction.from2DDataValue(local.get2DDataValue()+turns);
-        int length=f.t.length(), first=f.tile*length+f.c.z();
-        double perCell=f.curve.length()/(f.count*length);
-        List<BlockPos> result=new ArrayList<>();
-        int previous=-1;
-        for(int i=0;i<limit;i++) {
-            int station=first+sign*(int)Math.round(i*spacing/perCell);
-            if(station<0 || station>=f.count*length) break;
-            if(station==previous) continue;
-            previous=station;
-            var base=f.section.carriers().get(BlockPos.asLong(f.c.x(),f.c.y(),station));
-            if(base==null || !level.hasChunkAt(base) || !level.getBlockState(base).is(g.frames.get(base).c.state().getBlock())) break;
-            var pos=g.targets.get(base);
-            if(pos==null || !level.hasChunkAt(pos) || !level.getBlockState(pos).isAir()) break;
-            result.add(pos);
+        if (level instanceof net.minecraft.server.level.ServerLevel server) RoadSurfaces.current(server);
+        var g = levels.get(level);
+        var empty = new LampRow(List.of(), facing);
+        if (g == null) return RoadSurfaces.originalState(level,anchor.below()) == null ? null : empty;
+        BlockPos start = g.frames.containsKey(anchor) ? anchor : g.bases.get(anchor);
+        if (start == null && g.frames.containsKey(anchor.below())) start = anchor.below();
+        Frame f = g.frames.get(start);
+        if (f == null) return RoadSurfaces.originalState(level,anchor.below()) == null ? null : empty;
+        var tangent = f.at(.5).forward();
+        int sign = tangent.x * travel.getStepX() + tangent.z * travel.getStepZ() < 0 ? -1 : 1;
+        Direction local = sign > 0 ? f.t.forward() : f.t.forward().getOpposite();
+        int turns = Math.floorMod(facing.get2DDataValue() - travel.get2DDataValue(), 4);
+        Direction head = Direction.from2DDataValue(local.get2DDataValue() + turns);
+        int x = f.c.x(), y = f.c.y(), length = f.t.length();
+        double step = f.curve.length() / (f.count * length);
+        double station = (f.tile * length + f.c.z() + .5) * step;
+        Set<BlockPos> result = new LinkedHashSet<>();
+        Set<RoadSurfaces.Section> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(f.section);
+        for (int i = 0; i < limit; i++, station += sign * spacing) {
+            while (station < 0 || station >= f.curve.length()) {
+                if (sign > 0) station -= f.curve.length();
+                f = g.continuation(f,sign);
+                if (f == null || !seen.add(f.section)) return new LampRow(List.copyOf(result),head);
+                if (sign < 0) station += f.curve.length();
+                step = f.curve.length() / (f.count * length);
+            }
+            var base = f.section.carriers().get(BlockPos.asLong(x,y,(int)Math.floor(station / step)));
+            var support = g.frames.get(base);
+            if (support == null || support.section != f.section || !level.isLoaded(base)
+                    || !level.getBlockState(base).is(support.c.state().getBlock())) break;
+            var pos = g.targets.get(base);
+            if (pos == null || !level.isLoaded(pos) || !level.isEmptyBlock(pos) || !result.add(pos)) break;
         }
         return new LampRow(List.copyOf(result),head);
     }
@@ -194,6 +223,7 @@ public final class RoadGeometry {
                     if(p==null) continue;
                     var f=new Frame(curve,t,c,i,count,seat,section);
                     g.frames.put(p,f);
+                    if (g.roadFrames.putIfAbsent(s,f)==null) g.roads.put(section,s);
                     var center=BlockPos.containing(f.at(.5).position().add(f.at(.5).up().scale(.5)));
                     for(var q:BlockPos.betweenClosed(center.offset(-1,-1,-1),center.offset(1,2,1)))
                         g.nearby.computeIfAbsent(q.immutable(),k->new ArrayList<>()).add(p);
@@ -253,12 +283,12 @@ public final class RoadGeometry {
             lift+=extra(level,owner);
         }
         var raw=outline?state.getShape(level,owner):state.getCollisionShape(level,owner);
+        // 带方块实体的轮廓仍需逐次询问；形状和支撑未变时才省去体素化。
+        if (outline && prev != null && prev.state == state && prev.source == raw && prev.lift == lift) return prev;
         int station=f.tile*f.t.length()+f.c.z();
-        boolean wall=!outline && !added && f.c.y()>=1 && raw==Shapes.block()
-                && solid(level,f,f.c.x(),1,station) && solid(level,f,f.c.x(),2,station)
-                && (solid(level,f,f.c.x(),f.c.y(),station-1) || solid(level,f,f.c.x(),f.c.y(),station+1));
-        boolean left=wall && !solid(level,f,f.c.x()-1,f.c.y(),station);
-        boolean rightEdge=wall && !solid(level,f,f.c.x()+1,f.c.y(),station);
+        // 顶板下缘向外取整会吃掉斜向通道的头部净空；墙体保持全厚。
+        boolean roof=!outline && !added && f.c.y()>=3 && raw==Shapes.block()
+                && !solid(level,f,f.c.x(),f.c.y()-1,station);
         var masks=new HashMap<BlockPos,long[]>();
         Direction forward=f.t.forward(), right=forward.getClockWise();
         int n=RoadSurfaces.N;
@@ -274,9 +304,8 @@ public final class RoadGeometry {
                 var a=f.at(z+((k+.5)/nz-.5)*d);
                 for(int i=0;i<nx;i++) {
                     double side=x+((i+.5)/nx-.5)*w;
-                    if ((left && side < -.34) || (rightEdge && side > .34)) continue;
                     var v=a.position().add(a.right().scale(side));
-                    for(int j=0;j<ny;j++) {
+                    for(int j=roof?1:0;j<ny;j++) {
                         var pt=v.add(a.up().scale(lift+b.minY+(j+.5)*b.getYsize()/ny));
                         var q=BlockPos.containing(pt);
                         int ix=(int)((pt.x-q.getX())*n),iy=(int)((pt.y-q.getY())*n),iz=(int)((pt.z-q.getZ())*n);
@@ -290,7 +319,7 @@ public final class RoadGeometry {
             var shape=new RoadSmoothShape(e.getValue());slices.put(e.getKey(),shape);
             if(outline) {var delta=e.getKey().subtract(owner);full=Shapes.joinUnoptimized(full,shape.move(delta.getX(),delta.getY(),delta.getZ()),BooleanOp.OR);}
         }
-        var result=new Piece(owner,state,slices,full);cache.put(owner,result);return result;
+        var result=new Piece(owner,state,slices,full,outline ? raw : null,lift);cache.put(owner,result);return result;
     }
     public static BlockHitResult pick(BlockGetter world, ClipContext context, BlockHitResult original) {
         if (!(world instanceof Level level) || busy.get() || level instanceof net.minecraft.server.level.ServerLevel server && !server.getServer().isSameThread()) return original;
@@ -312,6 +341,9 @@ public final class RoadGeometry {
                     var raw=ctx.getBlockShape(state,level,p);
                     if(raw.isEmpty()) continue;
                     var piece=g.piece(level,p,true); if(piece==null) continue;
+                    if (piece.full.isEmpty()) continue;
+                    var bounds=piece.full.bounds().move(p).inflate(1e-6);
+                    if (!bounds.contains(from) && bounds.clip(from,to).isEmpty()) continue;
                     var hit=piece.full.clip(from,to,p);
                     if(hit!=null && (best[0].getType()==HitResult.Type.MISS || hit.getLocation().distanceToSqr(from)<best[0].getLocation().distanceToSqr(from))) best[0]=hit;
                 }
@@ -320,6 +352,20 @@ public final class RoadGeometry {
             return best[0];
         } finally {busy.set(false);}
     }
+    public static boolean vehicleAir(Level level, BlockPos pos) {
+        if (!level.isEmptyBlock(pos)) return false;
+        var g = levels.get(level);
+        return g == null || !g.nearby.containsKey(pos) || level.getBlockState(pos).getCollisionShape(level,pos,net.minecraft.world.phys.shapes.CollisionContext.empty()).isEmpty();
+    }
+
+    public static VoxelShape vehicleShape(BlockState state, BlockGetter level, BlockPos pos, net.minecraft.world.phys.AABB box) {
+        var g = levels.get(level);
+        if (g == null || !g.nearby.containsKey(pos)) return state.getCollisionShape(level,pos);
+        var shape = state.getCollisionShape(level,pos,net.minecraft.world.phys.shapes.CollisionContext.empty());
+        if (box == null || !(shape instanceof RoadSmoothShape road)) return shape;
+        return road.contact(box.move(-pos.getX(),-pos.getY(),-pos.getZ()));
+    }
+
     public static VoxelShape shape(BlockGetter world,BlockPos p,BlockState state,boolean outline,VoxelShape original) {
         if(!(world instanceof Level level) || busy.get() || level instanceof net.minecraft.server.level.ServerLevel server && !server.getServer().isSameThread()) return null;
         var g=levels.get(level); if(g==null) return null;

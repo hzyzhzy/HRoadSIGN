@@ -83,7 +83,12 @@ public final class RoadData {
     /** a 的朝向/坡度为 dirA/gradeA，b 的朝向/坡度为 dirB/gradeB；template 空串表示无模板。 */
     public record Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
                           double bank, double radius, double gradeA, double gradeB, boolean singleCells,
-                          java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace, boolean projectedDeck) {
+                          java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace, boolean projectedDeck, boolean gridAligned) {
+        public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
+                       double bank, double radius, double gradeA, double gradeB, boolean singleCells,
+                       java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace, boolean projectedDeck) {
+            this(a,b,dirA,dirB,template,bank,radius,gradeA,gradeB,singleCells,reserved,rail,replace,projectedDeck,true);
+        }
         public Segment(BlockPos a, BlockPos b, int dirA, int dirB, String template,
                        double bank, double radius, double gradeA, double gradeB, boolean singleCells,
                        java.util.Set<BlockPos> reserved, RoadCurve.RailPath rail, RoadReplaceMode replace) {
@@ -357,6 +362,7 @@ public final class RoadData {
             if (segment.replace() != RoadReplaceMode.ALL) segmentTag.putString("replace", segment.replace().name());
             if (segment.singleCells()) segmentTag.putBoolean("singleCells", true);
             if (segment.projectedDeck()) segmentTag.putBoolean("projectedDeck",true);
+            if (segment.gridAligned()) segmentTag.putBoolean("gridAligned",true);
             if (!segment.reserved().isEmpty()) segmentTag.putLongArray("reserved", segment.reserved().stream().mapToLong(BlockPos::asLong).sorted().toArray());
             if(segment.rail()!=null) {
                 var rail=segment.rail();long[] values=new long[rail.samples().size()*4];int k=0;
@@ -509,7 +515,7 @@ public final class RoadData {
             }
             segments.add(new Segment(a, b, dirA, dirB, ref, bank, radius, gradeA, gradeB, segmentTag.getBoolean("singleCells"),
                     java.util.Arrays.stream(segmentTag.getLongArray("reserved")).mapToObj(BlockPos::of).collect(java.util.stream.Collectors.toSet()),
-                    rail, RoadReplaceMode.parse(segmentTag.contains("replace") ? segmentTag.getString("replace") : null),segmentTag.getBoolean("projectedDeck")));
+                    rail, RoadReplaceMode.parse(segmentTag.contains("replace") ? segmentTag.getString("replace") : null),segmentTag.getBoolean("projectedDeck"),segmentTag.getBoolean("gridAligned")));
         }
         return new Snapshot(version, List.copyOf(templates), List.copyOf(segments));
     }

@@ -46,7 +46,13 @@ public final class ClientSetup {
       * 这样「工具里有没有货」看一眼图标就知道。
      */
     @SubscribeEvent
+    public static void reloadPlateTextures(net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager -> PlateFinish.reset());
+    }
+
+    @SubscribeEvent
     public static void clientSetup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
+        SignDataProvider.ensureAssets();
         event.enqueueWork(() -> net.minecraft.client.renderer.item.ItemProperties.register(
                 ModBlocks.TRAFFIC_LIGHT_COPIER.get(),
                 new net.minecraft.resources.ResourceLocation(Lupai.MOD_ID, "loaded"),

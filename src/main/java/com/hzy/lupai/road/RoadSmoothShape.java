@@ -73,12 +73,16 @@ final class RoadSmoothShape extends ArrayVoxelShape {
         return a * (1 - tz) + b * tz;
     }
 
+    VoxelShape contact(AABB box) {
+        if (height.length == 0 || box.maxY <= oy || box.minY >= oy + 1) return this;
+        // 载具只读碰撞盒，不调用 collide。用相同的轮迹覆盖范围求最高接触点。
+        double top = 1 + collide(Direction.Axis.Y, box.move(0, oy + 1 - box.minY, 0), -1);
+        if (top <= EPS) return net.minecraft.world.phys.shapes.Shapes.empty();
+        if (top >= 1 - EPS && grid.isFull(0, N-1, 0) && grid.isFull(N-1, N-1, N-1)) return this;
+        return net.minecraft.world.phys.shapes.Shapes.box(0, 0, 0, 1, top, 1).move(ox,oy,oz);
+    }
+
     @Override public double collide(Direction.Axis axis, AABB box, double distance) {
-        // 斜墙量化后会在肩部多出一层台阶，不缩小脚底承重范围。
-        if (axis == Direction.Axis.Y && distance > 0 && box.getXsize() > .5 && box.getZsize() > .5)
-            box = box.deflate(.125, 0, .125);
-        if (axis != Direction.Axis.Y && box.getYsize() > 1.5 && oy > box.minY + 1)
-            box = box.contract(0, .085, 0);
         if (height.length == 0 || distance == 0 || (axis == Direction.Axis.Y && distance > 0))
             return super.collide(axis, box, distance);
         if (axis != Direction.Axis.Y) return slide(axis == Direction.Axis.X, box, distance);
@@ -95,7 +99,8 @@ final class RoadSmoothShape extends ArrayVoxelShape {
                 if (z >= z0 && z <= z1) h = Math.max(h, heightAt(x, z));
             }
         }
-        if (h == 0 || box.minY < oy + h - EPS) return distance;
+        if (h == 0 || box.minY < oy + h - .125 - EPS) return distance;
+        if (box.minY < oy + h) return 0;
         return Math.max(distance, Math.min(0, oy + h - box.minY));
     }
 

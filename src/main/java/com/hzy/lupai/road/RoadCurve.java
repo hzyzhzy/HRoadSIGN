@@ -92,6 +92,12 @@ public final class RoadCurve {
     }
     private RailPath rail;
     boolean extendA,extendB;
+    boolean gridAligned = true;
+
+    /** 旧路段沿用格缝中线，避免重载后模型与已写入的承载格错位。 */
+    public double deckOffset(int width) {
+        return gridAligned && rail == null && (width & 1) == 0 ? -.5 : 0;
+    }
     public static RoadCurve follow(RailPath path) {
         Vec3 a=path.samples.get(0).pos,b=path.samples.get(path.samples.size()-1).pos;
         var curve=new RoadCurve(true,a.x,a.z,b.x-a.x,b.z-a.z,a.y,b.y,0,1,0,0,0,0,0,0);

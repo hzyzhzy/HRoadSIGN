@@ -26,6 +26,37 @@ public final class FontLibrary {
     /** 空串表示用模组自带的 sign.ttf；界面上给它一个好认的名字 */
     public static final String BUILTIN = "内置（随模组）";
 
+    public static final String USA = "美国 · Roadgeek Series D";
+    public static final String HK = "香港 · Transport Medium";
+    public static final String JP = "日本 · GD 高速道路";
+    public static final String CN = "交通 B 型";
+    private static final Map<String, Font> PINNED = pinned();
+    private static Map<String, Font> pinned() {
+        Map<String, Font> fonts = new java.util.LinkedHashMap<>();
+        load(fonts, CN, "jtbz.ttf");
+        load(fonts, HK, "transport_medium.ttf");
+        load(fonts, USA, "roadgeek_d.ttf");
+        String local = System.getenv("LOCALAPPDATA");
+        if (local != null) {
+            var file = java.nio.file.Path.of(local, "Microsoft", "Windows", "Fonts", "GdHighwaygothicjaOtf-7BGdR.otf");
+            if (java.nio.file.Files.isRegularFile(file)) try (var in = java.nio.file.Files.newInputStream(file)) {
+                fonts.put(JP, Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(64f));
+            } catch (Exception e) { Lupai.LOG.warn("无法读取本机日本公路字体", e); }
+        }
+        if (!fonts.containsKey(JP)) {
+            Font f = new Font("GD-HighwayGothicJA-OTF", Font.PLAIN, 64);
+            if (!f.getFamily().equals(Font.DIALOG)) fonts.put(JP, f);
+        }
+        for (String series : List.of("C", "B", "E", "EM", "EEM", "F")) {
+            load(fonts, "美国 · Roadgeek Series " + series, "roadgeek_" + series.toLowerCase(java.util.Locale.ROOT) + ".ttf");
+        }
+        return fonts;
+    }
+    private static void load(Map<String,Font> fonts, String key, String file) {
+        try (var in = FontLibrary.class.getResourceAsStream("/assets/lupai/font/" + file)) {
+            fonts.put(key, Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(64f));
+        } catch (Exception e) { Lupai.LOG.warn("无法读取内置字体 {}", file, e); }
+    }
     private static volatile List<String> all;
     private static volatile boolean warming;
 
@@ -60,6 +91,7 @@ public final class FontLibrary {
             if (all == null) {
                 List<String> list = new ArrayList<>();
                 list.add(BUILTIN);
+                list.addAll(PINNED.keySet());
                 try {
                     String[] names = GraphicsEnvironment.getLocalGraphicsEnvironment()
                             .getAvailableFontFamilyNames();
@@ -68,6 +100,9 @@ public final class FontLibrary {
                         if (n != null && !n.isBlank()) sys.add(n);
                     }
                     sys.sort(String.CASE_INSENSITIVE_ORDER);
+                    for (String preferred : List.of("Noto Sans HK", "Noto Sans JP", "黑体", "SimHei")) {
+                        if (sys.remove(preferred)) list.add(preferred);
+                    }
                     list.addAll(sys);
                 } catch (Throwable t) {
                     Lupai.LOG.warn("[lupai] 枚举系统字体失败，只能用内置字体", t);
@@ -96,6 +131,8 @@ public final class FontLibrary {
      */
     public static Font get(String family) {
         if (isBuiltin(family)) return null;
+        Font pinned = PINNED.get(family);
+        if (pinned != null) return pinned;
         Font cached = LOOKUP.computeIfAbsent(family, k -> {
             for (String n : systemFamilies()) {
                 if (n.equalsIgnoreCase(k)) return new Font(n, Font.PLAIN, 64);

@@ -71,7 +71,7 @@ public final class CopperTextTextures {
     }
 
     private static final int GLYPH_HEIGHT_PX = 512, MAX_NEAR_WIDTH = 8192, MAX_LOD_H = 96, SLOT_COUNT = 128;
-    private static final String TEX_VERSION = "v11";
+    private static final String TEX_VERSION = "v13";
     /** nh 查表；视角方向本身连续参与计算，查表只压缩 pow 成本，不量化视角。 */
     private static final float[] SPEC_LUT = new float[1025];
     static {
@@ -255,7 +255,7 @@ public final class CopperTextTextures {
     }
 
     public static Layout layout(CopperTextConfig cfg) {
-        String key = cfg.text() + "|" + cfg.font() + "|" + cfg.size() + "|" + cfg.thickness();
+        String key = cfg.text() + "|" + cfg.font() + "|" + cfg.size() + "|" + cfg.thickness() + "|" + (cfg.vertical() ? "v" : "h");
         Layout old = LAYOUTS.get(key);
         if (old != null) return old;
         Font base = SignDataProvider.fontFor(cfg.font()).deriveFont(96f);
@@ -263,12 +263,26 @@ public final class CopperTextTextures {
         Graphics2D g = tmp.createGraphics();
         FontMetrics fm = g.getFontMetrics(base);
         float adv = fm.stringWidth(cfg.text());
+        int chars = Math.max(1, cfg.text().codePointCount(0, cfg.text().length()));
         g.dispose();
         float stroke = cfg.thickness() * 1.6f;
-        float logicalW = Math.max(24f, adv + stroke + 4f), logicalH = 96f + stroke + 4f;
+        float logicalW, logicalH;
+        if (cfg.vertical()) {
+            float maxAdv = 0f;
+            for (int off = 0, n = cfg.text().length(); off < n; ) {
+                int cp = cfg.text().codePointAt(off);
+                off += Character.charCount(cp);
+                maxAdv = Math.max(maxAdv, fm.stringWidth(new String(Character.toChars(cp))));
+            }
+            logicalW = Math.max(24f, maxAdv + stroke + 4f);
+            logicalH = Math.max(24f, chars * 96f * 1.12f + stroke + 4f);
+        } else {
+            logicalW = Math.max(24f, adv + stroke + 4f);
+            logicalH = 96f + stroke + 4f;
+        }
         // 每个字保持相同的 512px 像素高度，沿横向按字数延展；仅超长文本受最大宽度约束。
         float scale = GLYPH_HEIGHT_PX / 96f;
-        if (logicalW * scale > MAX_NEAR_WIDTH) scale = MAX_NEAR_WIDTH / logicalW;
+        scale = Math.min(scale, Math.min(MAX_NEAR_WIDTH / logicalW, MAX_NEAR_WIDTH / logicalH));
         int W = Math.max(8, Math.round(logicalW * scale)), H = Math.max(8, Math.round(logicalH * scale));
         float wb = logicalW / 96f * cfg.size(), hb = logicalH / 96f * cfg.size();
         Layout l = new Layout(W, H, wb, hb, stroke);
@@ -507,7 +521,9 @@ public final class CopperTextTextures {
     private static LiveData prepareLiveData(CopperTextConfig cfg, Layout layout, BufferedImage albedo, float[] mask) {
         int w = layout.texW(), h = layout.texH();
         int n = w * h;
-        int r = Math.max(1, Math.round(h * (.010f + .0015f * cfg.thickness())));
+        float glyphPx = glyphPixelHeight(layout, cfg);
+        float refPx = cfg.vertical() ? glyphPx * 1.06f : h;
+        int r = Math.max(1, Math.round(refPx * (.010f + .0015f * cfg.thickness())));
         float[] height = blur(blur(blur(mask, w, h, r), w, h, r), w, h, r);
         int crownRadius = r * 4;
         float[] crown = blur(blur(mask, w, h, crownRadius), w, h, crownRadius);
@@ -564,6 +580,10 @@ public final class CopperTextTextures {
             edge[i] = (byte) Math.round(s * 127f);
         }
         return new LiveData(w, h, base, nx, ny, cover, edge);
+    }
+
+    private static float glyphPixelHeight(Layout l, CopperTextConfig cfg) {
+        return Math.max(1f, l.texW() * cfg.size() / Math.max(1e-4f, l.widthBlocks()));
     }
 
     private static void compose(Live live, Layout layout, float sx, float sy, float sz, CopperTextConfig cfg) {
@@ -637,11 +657,32 @@ public final class CopperTextTextures {
         float fontPx = 96f * sc;
         Font f = SignDataProvider.fontFor(cfg.font()).deriveFont(fontPx);
         String text = cfg.text();
-        GlyphVector gv = f.createGlyphVector(g.getFontRenderContext(), text);
-        Shape outline = gv.getOutline();
-        Area area = new Area(outline);
         float strokePx = cfg.thickness() * 1.6f * sc;
-        if (strokePx > .1f) area.add(new Area(new BasicStroke(strokePx, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND).createStrokedShape(outline)));
+        Area area = new Area();
+        if (cfg.vertical()) {
+            float step = fontPx * 1.12f, cursor = 0f;
+            for (int off = 0, len = text.length(); off < len; ) {
+                int cp = text.codePointAt(off);
+                off += Character.charCount(cp);
+                String ch = new String(Character.toChars(cp));
+                GlyphVector gv = f.createGlyphVector(g.getFontRenderContext(), ch);
+                Shape outline = gv.getOutline();
+                Rectangle2D gb = outline.getBounds2D();
+                if (gb.getWidth() > 0 && gb.getHeight() > 0) {
+                    Shape placed = AffineTransform.getTranslateInstance(-gb.getCenterX(), step * .5f - gb.getCenterY()).createTransformedShape(outline);
+                    Area cell = new Area(placed);
+                    if (strokePx > .1f) cell.add(new Area(new BasicStroke(strokePx, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND).createStrokedShape(placed)));
+                    cell.transform(AffineTransform.getTranslateInstance(0, cursor));
+                    area.add(cell);
+                }
+                cursor += step;
+            }
+        } else {
+            GlyphVector gv = f.createGlyphVector(g.getFontRenderContext(), text);
+            Shape outline = gv.getOutline();
+            area = new Area(outline);
+            if (strokePx > .1f) area.add(new Area(new BasicStroke(strokePx, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND).createStrokedShape(outline)));
+        }
         Rectangle2D bb = area.getBounds2D();
         // 长行远景有宽度上限，按实际墨迹缩放，避免首尾和下伸笔画被裁掉。
         double fit = Math.min(1, Math.min((W - 2) / bb.getWidth(), (H - 2) / bb.getHeight()));
@@ -688,7 +729,10 @@ public final class CopperTextTextures {
         BufferedImage albedo = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         BufferedImage normal = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         BufferedImage spec = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        int r = Math.max(1, Math.round(h * (.010f + .0015f * cfg.thickness())));
+        float glyphPx = glyphPixelHeight(l, cfg);
+        float refPx = cfg.vertical() ? glyphPx * 1.06f : h;
+        float patternPx = cfg.vertical() ? glyphPx * 1.06f : h;
+        int r = Math.max(1, Math.round(refPx * (.010f + .0015f * cfg.thickness())));
         float[] height = blur(blur(blur(mask, w, h, r), w, h, r), w, h, r);
         // 宽面保留微弧，移动视角时反射能扫过笔画中心。
         int crownRadius = r * 4;
@@ -715,7 +759,7 @@ public final class CopperTextTextures {
 
             float bevel = 1 - nz;
             float key = -.58f * nx + .81f * ny;
-            float u = (float) x / h, v = (float) y / h;
+            float u = (float) x / patternPx, v = (float) y / patternPx;
             float sweep = v + .26f * u + .05f * (float) Math.sin(6 * u);
             float band = (float) Math.cos(8 * sweep - 2.2f);
             float brush = noise(x / 32, y) * .024f + noise(x, y) * .012f;
@@ -762,10 +806,34 @@ public final class CopperTextTextures {
                 int a = argb >>> 24, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
                 ni.setPixelRGBA(x, y, (a << 24) | (b << 16) | (g << 8) | r);
             }
-            DynamicTexture tex = new DynamicTexture(ni);
+            DynamicTexture tex = new MipDynamicTexture(ni);
             tm.register(loc, tex);
             return tex;
         } catch (Throwable ignored) { return null; }
+    }
+
+    /**
+     * 铜字贴图会随视角频繁重传；每次上传后刷新 mipmap 并设为线性过滤，
+     * 否则缩小采样仍是最近邻/旧 mip，稍远就会闪烁。
+     */
+    private static final class MipDynamicTexture extends DynamicTexture {
+        MipDynamicTexture(NativeImage image) {
+            super(image);
+        }
+
+        @Override
+        public void upload() {
+            super.upload();
+            if (getPixels() == null) return;
+            com.mojang.blaze3d.platform.GlStateManager._bindTexture(getId());
+            com.mojang.blaze3d.platform.GlStateManager._texParameter(
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER,
+                    org.lwjgl.opengl.GL11.GL_LINEAR_MIPMAP_LINEAR);
+            com.mojang.blaze3d.platform.GlStateManager._texParameter(
+                    org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER,
+                    org.lwjgl.opengl.GL11.GL_LINEAR);
+            org.lwjgl.opengl.GL30.glGenerateMipmap(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
+        }
     }
 
     private static int clamp(int v, int lo, int hi) { return v < lo ? lo : Math.min(v, hi); }

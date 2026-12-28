@@ -514,7 +514,7 @@ public final class ObjModel {
     public void feedWorldFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                   float cr, float cg, float cb, float ca,
                                   java.util.function.Predicate<String> matFilter) {
-        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, false);
+        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, false, 0);
     }
 
     /**
@@ -524,12 +524,20 @@ public final class ObjModel {
     public void feedWorldFilteredBlock(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                                        float cr, float cg, float cb, float ca,
                                        java.util.function.Predicate<String> matFilter) {
-        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, true);
+        feedFiltered(vc, mat, light, cr, cg, cb, ca, matFilter, true, 0);
+    }
+
+    public void feedFilm(VertexConsumer vc, Matrix4f mat, int light, java.util.function.Predicate<String> filter, long seed) {
+        feedFiltered(vc, mat, light, 1, 1, 1, 1, filter, false, seed);
+    }
+
+    private static float filmUV(float uv, long seed, int shift) {
+        return seed == 0 ? uv : uv * .8f + ((seed >>> shift) & 65535L) * (.2f / 65535f);
     }
 
     private void feedFiltered(VertexConsumer vc, org.joml.Matrix4f mat, int light,
                               float cr, float cg, float cb, float ca,
-                              java.util.function.Predicate<String> matFilter, boolean beam) {
+                              java.util.function.Predicate<String> matFilter, boolean beam, long seed) {
         float bias = beam ? .002f : 0;
         for (Baked g : baked) {
             if (g.v.length == 0) continue;
@@ -542,7 +550,7 @@ public final class ObjModel {
                 vc.vertex(mat.m00()*x + mat.m10()*y + mat.m20()*z + mat.m30(),
                         mat.m01()*x + mat.m11()*y + mat.m21()*z + mat.m31(),
                         mat.m02()*x + mat.m12()*y + mat.m22()*z + mat.m32(),
-                        cr, cg, cb, ca, a[i+3], a[i+4], OverlayTexture.NO_OVERLAY, light,
+                        cr, cg, cb, ca, filmUV(a[i+3], seed, 0), filmUV(a[i+4], seed, 16), OverlayTexture.NO_OVERLAY, light,
                         mat.m00()*nx + mat.m10()*ny + mat.m20()*nz,
                         mat.m01()*nx + mat.m11()*ny + mat.m21()*nz,
                         mat.m02()*nx + mat.m12()*ny + mat.m22()*nz);
@@ -851,7 +859,7 @@ public final class ObjModel {
     public void renderTranslucentOverlay(PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buf,
                                          float alpha, int light,
                                          java.util.function.Function<String, ResourceLocation> texOf,
-                                         java.util.function.Predicate<String> translucentTest) {
+                                         java.util.function.Predicate<String> translucentTest, long seed) {
         PoseStack.Pose p = pose.last();
         Matrix4f mat = p.pose();
         Matrix3f nmat = p.normal();
@@ -863,7 +871,7 @@ public final class ObjModel {
             VertexConsumer vc = buf.getBuffer(tr ? RenderType.entityTranslucent(tex) : rt(tex, false));
             float[] a = g.v;
             for (int i = 0; i < a.length; i += 8) {
-                emitVertex(vc, mat, nmat, a, i, 1f, 1f, 1f, alpha, a[i + 3], a[i + 4], light);
+                emitVertex(vc, mat, nmat, a, i, 1f, 1f, 1f, alpha, tr ? filmUV(a[i+3], seed, 0) : a[i+3], tr ? filmUV(a[i+4], seed, 16) : a[i+4], light);
             }
         }
     }

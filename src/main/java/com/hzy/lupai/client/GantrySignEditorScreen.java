@@ -968,8 +968,7 @@ public class GantrySignEditorScreen extends Screen {
 
         int sx = rx + 9, sw = Math.max(80, rw - 18);
         int y = ry + 26;
-        addBtn(sx, y, sw, 18, this::fontBtnText, () -> openChildScreen(
-                new FontPickScreen(this, fontFamily, fam -> fontFamily = fam == null ? "" : fam)));
+        addBtn(sx, y, sw, 18, this::fontBtnText, () -> openChildScreen(fontPicker()));
         y += 22;
         addBtn(sx, y, (sw - 5) / 2, 18, () -> "缩小−", () -> stepSize(-1f));
         addBtn(sx + (sw - 5) / 2 + 5, y, (sw - 5) / 2, 18, () -> "放大＋", () -> stepSize(1f));
@@ -1062,8 +1061,17 @@ public class GantrySignEditorScreen extends Screen {
         }
     }
 
+    FontPickScreen fontPicker() {
+        if (!loaded) load();
+        return new FontPickScreen(this, fontFamily, fam -> {
+            fontFamily = FontLibrary.isBuiltin(fam) ? "" : fam;
+            previewDirty = true;
+            lastPreviewImage = null;
+        });
+    }
+
     private String fontBtnText() {
-        if (FontLibrary.isBuiltin(fontFamily)) return "字体：交通体";
+        if (FontLibrary.isBuiltin(fontFamily)) return "选择字体：交通体";
         String f = fontFamily == null ? "" : fontFamily;
         return "字体：" + (f.length() > 5 ? f.substring(0, 4) + "…" : f);
     }

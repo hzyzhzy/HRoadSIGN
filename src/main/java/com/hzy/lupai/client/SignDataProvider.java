@@ -102,7 +102,7 @@ public final class SignDataProvider {
         }
     }
 
-    private static void ensureAssets() {
+    static synchronized void ensureAssets() {
         if (smallPainter != null) return;
         Font font = loadBuiltinFont();
         builtinFont = font;
@@ -298,15 +298,28 @@ public final class SignDataProvider {
         // 路名仍然由 smallAt(..., facing) 按朝向筛选，两者本来就该一致。
         boolean eastWest = (facing == 0 || facing == 2);
 
-        if (cn == null || cn.isEmpty()) {
-            if (!ensureLoaded()) return null;
-            double x = be.getBlockPos().getX() + 0.5;
-            double z = be.getBlockPos().getZ() + 0.5;
-            SignContent.Small s = SignContent.smallAt(x, z, facing);
-            cn = s.cn;
-            en = s.en;
+        var region = com.hzy.lupai.block.RegionalSignBlock.style(be.getBlockState());
+        if ((cn == null || cn.isEmpty()) && (region == null || !be.isManualEdit())) {
+            if (!ensureLoaded() && region == null) {
+                if (!be.isManualEdit()) return null;
+                cn = en = "";
+            } else {
+                double x = be.getBlockPos().getX() + 0.5;
+                double z = be.getBlockPos().getZ() + 0.5;
+                SignContent.Small s = SignContent.smallAt(x, z, facing);
+                cn = s.cn;
+                en = s.en;
+            }
         }
 
+        if (region != null) {
+            String a = be.isManualEdit() ? be.getCustomText().getOrDefault("small_front", "") : "";
+            String b = be.isManualEdit() ? be.getCustomText().getOrDefault("small_back", "") : "";
+            String baseCn = stripAux(cn == null ? "" : cn), baseEn = stripAuxEn(en == null ? "" : en);
+            String key = String.join("\u0001", region.id, "v1", baseCn, baseEn, a, b, Integer.toString(facing), be.getFontFamily());
+            return SignCache.getOrCreate(be.getBlockPos(), key, () -> com.hzy.lupai.render.RegionalSignPainter.paint(
+                    region, baseCn, baseEn, a, b, facing, FontLibrary.get(be.getFontFamily())));
+        }
         BufferedImage tpl = eastWest ? smallTplEw : smallTplNs;
         if (tpl == null) return null;
 
@@ -334,7 +347,7 @@ public final class SignDataProvider {
         final String bEn = backEn;
         final SmallSignPainter sp = smallFor(be.getFontFamily());
         if (sp == null) return null;
-        String key = "small|L7|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + bCn
+        String key = "small|L8|" + theme + "\u0001" + fCn + "\u0001" + fEn + "\u0001" + bCn
                 + "\u0001" + bEn + "\u0001" + eastWest + "\u0001f" + be.getFontFamily();
         return SignCache.getOrCreate(be.getBlockPos(), key, () -> sp.generate(tpl, fCn, fEn, bCn, bEn));
     }

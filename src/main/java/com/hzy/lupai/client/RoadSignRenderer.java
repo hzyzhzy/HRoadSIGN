@@ -310,7 +310,7 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             int shape = be.getShape(slot);
             int icon = be.getIcon(slot);
             if (icon < 0) icon = SignFlagLibrary.firstOfShape(shape);   // 没选 → 默认该形状第一个预制标志
-            RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_BACK_LOCAL_Z, PLATE_HALF_W);
+            RoadSignShapes.renderPlate(pose, buf, light, shape, icon, cy, PLATE_BACK_LOCAL_Z, PLATE_HALF_W, be, slot);
         }
         // 牌面背后的横杆：单独模型，按所选标志在该高度的宽度同步缩短
         RoadSignBars.render(pose, buf, light, be);
@@ -391,11 +391,11 @@ public class RoadSignRenderer implements BlockEntityRenderer<RoadSignBlockEntity
             if (p.rect) {
                 ResourceLocation tex = editorTexture(be.getPosterName(s), p.aspect(), be, s);
                 RoadSignShapes.renderRectPlate(pose, buf, light, tex, p.icon, p.cy, p.w * .5f, p.h * .5f,
-                        PLATE_BACK_LOCAL_Z);
+                        PLATE_BACK_LOCAL_Z, be, s);
             } else {
                 int icon = p.icon;
                 if (icon < 0) icon = SignFlagLibrary.firstOfShape(p.shape);
-                RoadSignShapes.renderPlate(pose, buf, light, p.shape, icon, p.cy, PLATE_BACK_LOCAL_Z, PLATE_HALF_W);
+                RoadSignShapes.renderPlate(pose, buf, light, p.shape, icon, p.cy, PLATE_BACK_LOCAL_Z, PLATE_HALF_W, be, s);
             }
         }
     }

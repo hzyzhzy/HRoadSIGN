@@ -95,20 +95,24 @@ final class OctaLod {
         }
     }
 
-    /** 铜字远景：每个配置哈希生成独立低清文字贴图，正反面按相机侧选正确可读的那面。 */
+    /** 铜字远景：平面位置、内退量与近景共用同一公式，正反面按相机侧选正确可读的那面。 */
     void copper(com.hzy.lupai.block.CopperTextConfig cfg) {
         CopperTextTextures.LodTex tex = CopperTextTextures.lod(cfg);
         RenderType type = copperTypes.get(tex.hash());
         if (type == null) {
-            type = RenderType.entityCutoutNoCull(tex.loc());
+            type = CopperTextRenderTypes.cutoutNoCull(tex.loc());
             fixed.put(type, new BufferBuilder(1024));
             copperTypes.put(tex.hash(), type);
         }
         VertexConsumer vc = buffers.getBuffer(type);
         float hw = tex.widthBlocks() * .5f, hh = tex.heightBlocks() * .5f;
-        float x0 = -hw, x1 = hw, y0 = .5f - hh, y1 = .5f + hh, z = .02f;
-        boolean front = camera.z >= 0f;
+        float x0 = -hw, x1 = hw, y0 = -hh, y1 = hh;
+        float halfDepth = Math.max(.025f, .025f + cfg.thickness() * .012f);
+        float zFront = -.5f + CopperTextRenderer.SURFACE_OFFSET;
+        float zBack = zFront - Math.min(.06f, Math.max(.03f, halfDepth * .8f));
+        boolean front = camera.z >= (zFront + zBack) * .5f;
         float nz = front ? 1f : -1f;
+        float z = front ? zFront : zBack;
         int light = cfg.glow() ? LightTexture.FULL_BRIGHT : ambientLight;
         if (front) {
             vc.vertex(pose.pose(), x0, y0, z).color(255,255,255,255).uv(0,1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
@@ -121,6 +125,20 @@ final class OctaLod {
             vc.vertex(pose.pose(), x0, y1, z).color(255,255,255,255).uv(1,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
             vc.vertex(pose.pose(), x1, y1, z).color(255,255,255,255).uv(0,0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(pose.normal(),0,0,nz).endVertex();
         }
+    }
+
+    /** 铜字按完整方块朝向进入，支持侧/顶/底与 ROT；局部原点在方块中心。 */
+    void beginCopper(PoseStack stack, Vec3 eye, double x, double y, double z, net.minecraft.core.Direction facing, int rot) {
+        double dx = x + .5 - eye.x, dy = y + .5 - eye.y, dz = z + .5 - eye.z;
+        stack.translate(dx, dy, dz);
+        stack.mulPoseMatrix(CopperTextRenderer.orientation(facing, rot));
+        pose = stack.last();
+        camera.set(0f, 0f, (float) ((eye.x - (x + .5)) * facing.getStepX()
+                + (eye.y - (y + .5)) * facing.getStepY()
+                + (eye.z - (z + .5)) * facing.getStepZ()));
+        sin = 0f;
+        cos = 1f;
+        view = 0;
     }
 
     private void cityVertex(VertexConsumer vc, float x, float y, float z, float u, float v,

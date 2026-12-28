@@ -39,6 +39,26 @@ public final class RoadClient {
     private static ClientLevel level;
     private static boolean wasHeld, attacking, using;
     private static int waiting;
+    private static final long RAIL_HIGHLIGHT_MS = 30_000L;
+    private static final java.util.Map<BlockPos, Long> RAIL_HIGHLIGHTS = new java.util.LinkedHashMap<>();
+    private static ResourceLocation railHighlightDim;
+
+    /** 建造被范围内 MTR 轨道节点拦下后，记录这些节点位置做 30 秒高亮。 */
+    public static void highlightRailNodes(ResourceLocation dimension, List<BlockPos> nodes) {
+        railHighlightDim = dimension;
+        RAIL_HIGHLIGHTS.clear();
+        long until = System.currentTimeMillis() + RAIL_HIGHLIGHT_MS;
+        for (BlockPos p : nodes) if (p != null) RAIL_HIGHLIGHTS.put(p.immutable(), until);
+    }
+
+    static java.util.Map<BlockPos, Long> railHighlights() {
+        long now = System.currentTimeMillis();
+        var it = RAIL_HIGHLIGHTS.entrySet().iterator();
+        while (it.hasNext()) if (it.next().getValue() <= now) it.remove();
+        return RAIL_HIGHLIGHTS;
+    }
+
+    static ResourceLocation railHighlightDim() { return railHighlightDim; }
 
     static boolean held(Minecraft mc) {
         return mc.level != null && mc.player != null && !mc.player.isSpectator()
@@ -46,6 +66,24 @@ public final class RoadClient {
     }
     static BlockPos target(Minecraft mc) {
         return mc.hitResult instanceof BlockHitResult h && h.getType() == HitResult.Type.BLOCK ? h.getBlockPos() : null;
+    }
+    static BlockPos selectionTarget(Minecraft mc) {
+        Vec3 start = mc.player.getEyePosition(), dir = mc.player.getLookAngle();
+        var ctx = net.minecraft.world.phys.shapes.CollisionContext.of(mc.player);
+        // 分段仅用于控制浮点精度；遇到未加载区块就停，不能穿过未知地形。
+        while (true) {
+            Vec3 from = start, to = from.add(dir.scale(128));
+            BlockPos result = net.minecraft.world.level.BlockGetter.traverseBlocks(from, to, mc.level, (world, p) -> {
+                if (!world.hasChunkAt(p) || world.isOutsideBuildHeight(p) || !world.getWorldBorder().isWithinBounds(p))
+                    return BlockPos.ZERO;
+                var state = world.getBlockState(p);
+                if (state.isAir()) return null;
+                var shape = state.getShape(world, p, ctx);
+                return shape.clip(from, to, p) == null ? null : p.immutable();
+            }, world -> null);
+            if (result != null) return result == BlockPos.ZERO ? null : result;
+            start = to;
+        }
     }
     static Template template(String name) {
         for (Template t : data.templates()) if (t.name().equals(name)) return t;
@@ -62,6 +100,8 @@ public final class RoadClient {
         selected = "";
         wasHeld = attacking = using = false;
         waiting = 0;
+        RAIL_HIGHLIGHTS.clear();
+        railHighlightDim = null;
     }
     static ClientLevel levelOf() { return level; }
     static Snapshot dataOf() { return data; }
@@ -90,8 +130,17 @@ public final class RoadClient {
     }
     @SubscribeEvent public static void disconnect(ClientPlayerNetworkEvent.LoggingOut e) { reset(null); }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
+        if (e.phase == TickEvent.Phase.START) {
+            // 原版 pickBlock 在 MISS 时不派发 InteractionKeyMappingTriggered。
+            if (mc.level == level && held(mc) && mc.screen == null && draft.first != null && waiting == 0) {
+                while (mc.options.keyPickItem.consumeClick()) {
+                    BlockPos point = selectionTarget(mc);
+                    if (point != null) draft.extend(point);
+                }
+            }
+            return;
+        }
         if (mc.level != level) {
             reset(mc.level);
             if (mc.level != null) RoadNet.request(); // 不持工具也同步，供连续路面渲染与碰撞形状使用
@@ -207,6 +256,14 @@ public final class RoadClient {
         if (e.getHand() != InteractionHand.MAIN_HAND || waiting > 0) return;
         if (e.isAttack()) { if (attacking) return; attacking = true; }
         if (e.isUseItem()) { if (using) return; using = true; }
+        if (draft.first != null && (e.isAttack() || e.isPickBlock() || (e.isUseItem() && !mc.player.isShiftKeyDown()))) {
+            BlockPos point = selectionTarget(mc);
+            if (point == null) { message("未瞄准已加载的方块，退格取消框选"); return; }
+            if (e.isAttack()) draft.begin(point, mc.player.getDirection());
+            else if (e.isPickBlock()) draft.extend(point);
+            else draft.last = point;
+            return;
+        }
         BlockPos beam=e.isUseItem()?RoadBeams.pick(mc):null;
         RoadHit hit = beam==null ? roadHit(mc) : new RoadHit(beam,Vec3.atCenterOf(beam),null);
         BlockPos p = hit == null ? null : hit.pos;
@@ -228,6 +285,14 @@ public final class RoadClient {
                 }
             }
             mc.setScreen(new RoadSettingsScreen(data));
+            return;
+        }
+        if (p == null && e.isAttack()) {
+            BlockPos point = selectionTarget(mc);
+            if (point != null) {
+                draft.begin(point, mc.player.getDirection());
+                message("保存朝向：" + directionName(draft.forward) + "   Ctrl+R 旋转");
+            }
             return;
         }
         if (p == null) {
@@ -255,10 +320,7 @@ public final class RoadClient {
         }
         if (!e.isUseItem()) return;
         var state = mc.level.getBlockState(p);
-        if (draft.first != null) {
-            draft.last = p.immutable();
-            return;
-        }
+
         if (draft.start != null) {
             if (state.getBlock() instanceof RoadNodeBlock) {
                 if (p.equals(draft.start)) { draft.clear(); message("已取消连线"); }

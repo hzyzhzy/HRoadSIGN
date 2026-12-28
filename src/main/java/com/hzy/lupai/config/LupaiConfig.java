@@ -58,12 +58,7 @@ public final class LupaiConfig {
                         "这就是「车在离道口四十格就停住」的元凶。保留这个键只是为了让旧 toml 不报错。")
                 .defineInRange("radius", 40.0, 4.0, 200.0);
         MTR_PRECISE = b
-                .comment("精确停到停止线（默认开）。",
-                        "开：注入 mtr.data.Train#simulateTrain，按「灯在轨道上的投影点」限速 + 夹位，",
-                        "    停车点误差 ≤ 1 格，并且不再借用 MTR 的 isRailBlocked（那个注入点天生早一个车距）。",
-                        "关：退回老做法（isRailBlocked），列车会停在「前方一个车距」的段边界上，",
-                        "    误差取决于你铺轨的节点间距，通常 10~40 格。",
-                        "⚠ 两者是二选一：开了 precise 就不再用 isRailBlocked 拦灯，避免叠加导致停太早。")
+                .comment("道路信号限速；关闭则只保留 MTR 原生停车和闭塞，不再切回旧硬停。")
                 .define("precise_stop", true);
         MTR_PERP = b
                 .comment("灯杆离轨道中心线多远还算「这条线的停止线」（格，水平垂距）。",
@@ -71,25 +66,18 @@ public final class LupaiConfig {
                         "放太大会把隔壁平行线路的灯也算进来，放太小会漏掉立得远的杆。")
                 .defineInRange("stop_perp_tolerance", 14.0, 2.0, 40.0);
         MTR_LOOKAHEAD = b
-                .comment("往前看多远去找停止线（格，沿轨道）。默认 24。",
-                        "只影响搜索范围，不影响停车点；列车在还差 3 格左右才开始被限速。")
+                .comment("最短前视距离（格），高速时按制动距离扩展。")
                 .defineInRange("stop_lookahead", 24.0, 4.0, 96.0);
         MTR_BRAKE_TICKS = b
-                .comment("限速曲线的时间余量（tick）。",
-                        "每个 tick 把速度压到「剩余距离 / brake_ticks」以内，靠它把车平滑收到停止线，",
-                        "而不是瞬移或原地急停。默认 1.5；调大更早开始减速（更平缓），调小更贴线（更急）。")
+                .comment("按 MTR 减速度计算停车速度时预留的反应时间（tick）。")
                 .defineInRange("brake_ticks", 1.5, 1.05, 4.0);
         MTR_HOLD_TIMEOUT = b
-                .comment("同一列车连续被拦超过这么多秒就放行一次（防卡死）。默认 20。",
-                        "灯色判错 / 灯杆被拆一半 / 区块卸载残留都可能让车永远停着，",
-                        "这一项是最后一道兜底：到点放它走，过一会儿再重新拦。",
-                        "设 0 或负数 = 关闭兜底（不建议）。")
+                .comment("旧配置兼容，不再因超时放行红灯。")
                 .defineInRange("hold_timeout_seconds", 20, 0, 600);
         MTR_MAX_DY = b
                 .comment("轨道与灯杆的**高度差**上限（格），默认 3.0。",
                         "公交在地面（Y 与灯接近），轻轨常在高架上 —— XZ 完全重合时只能靠 Y 分开。",
-                        "超过这个差值 ⇒ 这段轨道不算这个路口的停止线，不拦。",
-                        "拿不到车厢数时它是唯一判据；拿得到时它仍然生效（更保险）。")
+                        "按轨道与停止线交点的实际高度判断。")
                 .defineInRange("max_height_diff", 3.0, 0.5, 16.0);
         b.pop();
         SPEC = b.build();

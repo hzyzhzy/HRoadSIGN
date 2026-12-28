@@ -172,3 +172,21 @@
 0	daobiao_min_120.png	最低限速 120（道标）
 0	daobiao_unlimited.png	不限速道路（道标）
 0	daobiao_unlimited_blank.png	不限速道路·无数字（道标）
+0	jp_limit_40.png	日本 · 限速40（日式）
+0	jp_no_parking.png	日本 · 駐車禁止
+1	jp_warning_school.png	日本 · 学校/儿童注意
+2	jp_tomare.png	日本 · 止まれ（停车让行）
+2	jp_kokudo_1.png	日本 · 国道1号
+0	hk_limit_50.png	香港 · 限速50
+0	hk_no_stopping.png	香港 · 禁停（NO STOPPING）
+1	hk_warning_pedestrian.png	香港 · 小心行人警告
+2	hk_give_way.png	香港 · 讓路 GIVE WAY
+3	hk_stop.png	香港 · 停車 STOP
+0	us_do_not_enter.png	美国 · DO NOT ENTER 禁入
+0	us_no_parking.png	美国 · NO PARKING 禁停
+2	us_yield.png	美国 · YIELD 让路
+3	us_stop.png	美国 · STOP 停车
+0	cn_old_no_parking.png	中国上世纪 · 禁止停车
+1	cn_old_warning_slow.png	中国上世纪 · 红边警告「慢」
+2	cn_old_yield.png	中国上世纪 · 老式让行「让」
+3	cn_old_stop.png	中国上世纪 · 老式停车「停」

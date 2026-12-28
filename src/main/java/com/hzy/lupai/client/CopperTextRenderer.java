@@ -33,6 +33,7 @@ public class CopperTextRenderer implements BlockEntityRenderer<CopperTextBlockEn
     public void render(CopperTextBlockEntity be, float partial, PoseStack pose, MultiBufferSource buf,
                        int light, int overlay) {
         DecorLodIndex.rememberCopper(be);
+        if (SignLodRenderer.outside(be.getBlockPos())) return;
         NearLodTracker.mark(NearLodTracker.Kind.DECOR, be.getBlockPos());
         CopperTextConfig cfg = be.config();
         CopperTextTextures.Tex tex = CopperTextTextures.ensure(cfg);
@@ -51,42 +52,35 @@ public class CopperTextRenderer implements BlockEntityRenderer<CopperTextBlockEn
         Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         Vec3 center = Vec3.atCenterOf(be.getBlockPos());
         float zFront = -.5f + SURFACE_OFFSET;
-        float zBack = zFront - Math.min(.022f, halfD * .35f);
+        float zBack = zFront - Math.min(.06f, Math.max(.03f, halfD * .8f));
         Vector3f delta = new Vector3f((float) (cam.x - center.x), (float) (cam.y - center.y), (float) (cam.z - center.z));
         new org.joml.Matrix3f(basis).transformTranspose(delta);
         boolean viewingFront = delta.z >= (zFront + zBack) * .5f;
+        // 只提交相机侧那一面：双面共存会从正面透明处透出背面镜像字，两面间距在稍远处也不足以分开深度。
         float faceZ = viewingFront ? zFront : zBack;
         var loc = CopperTextTextures.applyView(cfg, tex, be.getBlockPos(), delta.x, delta.y, delta.z - faceZ, viewingFront);
 
-        VertexConsumer vc = buf.getBuffer(RenderType.entityCutout(loc));
-        int layers = Math.max(1, Math.min(4, Math.round(cfg.thickness() * .35f) + 1));
         // mulPoseMatrix 只更新位置矩阵，法线需另乘方块朝向。
         Vector3f normal = pose.last().normal().transform(new Vector3f(facing.getStepX(), facing.getStepY(), facing.getStepZ())).normalize();
         float fnx = normal.x, fny = normal.y, fnz = normal.z;
-        if (TrafficLightRenderer.shadowPassNow()) {
+        boolean shadow = TrafficLightRenderer.shadowPassNow();
+        // 阴影 pass 保留原版 RenderType，避免光影对自定义渲染类型走不同路径。
+        VertexConsumer vc = buf.getBuffer(shadow ? RenderType.entityCutout(loc) : CopperTextRenderTypes.cutout(loc));
+        if (shadow) {
             // 大面片在 shadow pass 的阴影坐标插值会畸变自阴影；用一张零厚度细分片替代前后多层。
-            float midZ = (zFront + zBack) * .5f;
-            shadowSheet(vc, m, -halfW, halfW, -halfH, halfH, midZ, light, fnx, fny, fnz);
+            shadowSheet(vc, m, -halfW, halfW, -halfH, halfH, (zFront + zBack) * .5f, light, fnx, fny, fnz);
             pose.popPose();
             return;
         }
-        for (int i = 0; i < layers; i++) {
-            float fz = zFront - i * Math.min(.025f, halfD * .25f);
-            face(vc, m, -halfW, halfW, -halfH, halfH, fz, true, light, fnx, fny, fnz);
-            face(vc, m, -halfW, halfW, -halfH, halfH, zBack, false, light, -fnx, -fny, -fnz);
-        }
-        boolean night = isNight(be);
-        if (cfg.glow() && night) {
-            // 发光层与主层共用同一张已含高光的贴图，方向与白天一致；只在镜头侧叠一层防重影。
-            VertexConsumer glow = buf.getBuffer(RenderType.entityTranslucentEmissive(loc));
-            if (viewingFront) face(glow, m, -halfW, halfW, -halfH, halfH, zFront + .001f, true, LightTexture.FULL_BRIGHT, fnx, fny, fnz);
-            else face(glow, m, -halfW, halfW, -halfH, halfH, zBack - .001f, false, LightTexture.FULL_BRIGHT, -fnx, -fny, -fnz);
-        }
+        // 夜间发光直接用满亮度画同一层，不再叠半透明发光片（同位置叠层在稍远距离同样会深度冲突）。
+        int drawLight = cfg.glow() && isNight(be) ? LightTexture.FULL_BRIGHT : light;
+        if (viewingFront) face(vc, m, -halfW, halfW, -halfH, halfH, zFront, true, drawLight, fnx, fny, fnz);
+        else face(vc, m, -halfW, halfW, -halfH, halfH, zBack, false, drawLight, -fnx, -fny, -fnz);
         pose.popPose();
     }
 
     /** 本地 +Z 指向所贴面朝外法线，+Y 为文字上方，+X 为视觉右方。 */
-    private static Matrix4f orientation(Direction facing, int rot) {
+    static Matrix4f orientation(Direction facing, int rot) {
         Vector3f z = new Vector3f(facing.getStepX(), facing.getStepY(), facing.getStepZ());
         Vector3f y;
         if (facing.getAxis().isHorizontal()) {

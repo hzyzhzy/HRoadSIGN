@@ -52,6 +52,7 @@ public final class SignLodRenderer {
         SignLodIndex.tickAutoSave();
         DecorLodIndex.tickAutoSave();
         if (lod == null) lod = new OctaLod();
+        NearLodTracker.nextFrame();
         double from = SignRenderer.viewDistanceBlocks();
         double to = Math.max(Math.max(from * 6, 512), SignRenderer.lodDistanceBlocks() * .95);
         var eye = event.getCamera().getPosition();
@@ -66,7 +67,7 @@ public final class SignLodRenderer {
         if (SignLodIndex.size() > 0) {
         try {
         for (var e : SignLodIndex.all()) {
-            if (e.kind() == SignLodIndex.Kind.SMALL) continue;
+
             double dx = e.x()+.5-eye.x, dz = e.z()+.5-eye.z;
             double d2 = dx*dx + dz*dz;
             if (d2 > to*to || d2 < 1e-6) continue;
@@ -79,9 +80,8 @@ public final class SignLodRenderer {
                 case SIGNAL -> NearLodTracker.Kind.SIGNAL;
                 default -> NearLodTracker.Kind.SIGN;
             };
+            // 只看近景上一帧是否真的画过；BE 还在但渲染器被剔除或超距时也要让粗模接管。
             if (NearLodTracker.active(nearKind, ep)) continue;
-            // 近景里方块实体还在就不叠粗模：NearLodTracker 的 80ms 超时在移动/掉帧时会闪出粗模
-            if (d2 < from * from && mc.level.getBlockEntity(ep) != null) continue;
             int span = switch (e.kind()) {
                 case SIGNAL, GANTRY -> e.slots().length + 5;
                 case SCREEN -> (e.flags() & 255) + 2;
@@ -96,6 +96,7 @@ public final class SignLodRenderer {
                 switch (e.kind()) {
                     case SIGNAL -> TrafficLightLodRenderer.draw(lod, e, mc.level.getGameTime());
                     case GANTRY, SCREEN -> gantry(e);
+                    case SMALL -> small(e);
                     default -> sign(e);
                 }
             } finally {
@@ -113,6 +114,19 @@ public final class SignLodRenderer {
             Lupai.LOG.info("[lupai] LOD: 索引={} 本帧画={} 装饰索引={} 装饰画={} from={} to={} 清理幽灵={} 相机=({},{},{})",
                     SignLodIndex.size(), drawn, DecorLodIndex.size(), decorDrawn, (int) from, (int) to, purged, (int) eye.x, (int) eye.y, (int) eye.z);
         }
+    }
+
+    private static void small(SignLodIndex.Entry e) {
+        var s = com.hzy.lupai.block.RegionalSignBlock.Style.fromCode(e.flags() >>> 12);
+        if (s == null) {
+            lod.post(0, -.5f, 2f, .10f);
+            lod.part(OctaLod.RAIL, 0, 1.89f, 0, 1.77f, .5f, .1f, (e.facing() & 1)==0 ? 0x2164b0 : 0x168865);
+            return;
+        }
+        if (s.code == 2) {
+            lod.post(-.66f, 0, s.y, .075f); lod.post(.66f, 0, s.y, .075f);
+        } else lod.post(0, 0, s.code == 1 ? 2.66f : s.y, .10f);
+        lod.part(OctaLod.RAIL, s.x, s.y, 0, s.width, s.height, .05f, s.rgb);
     }
 
     private static void sign(SignLodIndex.Entry e) {

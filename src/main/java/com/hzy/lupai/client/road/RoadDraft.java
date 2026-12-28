@@ -67,13 +67,13 @@ final class RoadDraft {
         return new Probe(d.dot(f.forward()), d.dot(f.right()), d.dot(f.up()));
     }
 
-    private static double coverage(RoadCurve curve, Vec3 hit, double t, double halfWidth, double height) {
+    private static double coverage(RoadCurve curve, Vec3 hit, double t, double halfWidth, double height, double offset) {
         Probe p = probe(curve, hit, t);
-        if (Math.abs(p.along) > HIT_EPS || p.right < -halfWidth - HIT_EPS
-                || p.right > halfWidth + HIT_EPS || p.up < -HIT_EPS || p.up > height + HIT_EPS) {
+        if (Math.abs(p.along) > HIT_EPS || p.right < offset - halfWidth - HIT_EPS
+                || p.right > offset + halfWidth + HIT_EPS || p.up < -HIT_EPS || p.up > height + HIT_EPS) {
             return Double.POSITIVE_INFINITY;
         }
-        return p.right * p.right + p.up * p.up;
+        return (p.right-offset) * (p.right-offset) + p.up * p.up;
     }
 
     private static double bisectAlong(RoadCurve curve, Vec3 hit, double lo, double hi, double gLo) {
@@ -89,7 +89,7 @@ final class RoadDraft {
 
     /**
      * 返回表面覆盖 hit 的最匹配路段；按渲染同源的局部标架判断，而非只比世界 AABB。
-     * 横向 [-宽/2,+宽/2]、竖向 [0,高]、纵向端点均为闭区间，超界容差 1e-6 格。
+     * 横向按实际模板偏移后的左右边界、竖向 [0,高]、纵向端点均为闭区间，超界容差 1e-6 格。
      */
     static Segment segmentAt(Snapshot data, Function<String, Template> templates, Vec3 hit, BlockPos hitBlock) {
         if (data == null || templates == null || hit == null || hitBlock == null) return null;
@@ -109,7 +109,7 @@ final class RoadDraft {
             // 所以中心线在弦中点半径 5/6 弦长的水平球内；再留出模板横断面的最大平移量。
             Vec3 ca = center(s.a()), cb = center(s.b());
             double chord = Math.hypot(cb.x() - ca.x(), cb.z() - ca.z());
-            double reach = Math.hypot(halfWidth, height) + 2 * HIT_EPS;
+            double reach = Math.hypot(halfWidth + .5, height) + 2 * HIT_EPS;
             double radius = chord * (5.0 / 6.0) + reach;
             double hx = hit.x() - .5 * (ca.x() + cb.x()), hz = hit.z() - .5 * (ca.z() + cb.z());
             if (hx * hx + hz * hz > radius * radius) continue;
@@ -118,17 +118,17 @@ final class RoadDraft {
             double bestHere = Double.POSITIVE_INFINITY;
             double prevG = probe(curve, hit, 0).along;
             if (Math.abs(prevG) <= HIT_EPS) {
-                bestHere = coverage(curve, hit, 0, halfWidth, height);
+                bestHere = coverage(curve, hit, 0, halfWidth, height, curve.deckOffset(t.width()));
             }
             for (int i = 1; i <= HIT_SAMPLES; i++) {
                 double tt = i / (double) HIT_SAMPLES;
                 double g = probe(curve, hit, tt).along;
                 if (Math.abs(g) <= (i == HIT_SAMPLES ? HIT_EPS : ROOT_EPS)) {
-                    bestHere = Math.min(bestHere, coverage(curve, hit, tt, halfWidth, height));
+                    bestHere = Math.min(bestHere, coverage(curve, hit, tt, halfWidth, height, curve.deckOffset(t.width())));
                 }
                 if ((prevG < 0.0 && g > 0.0) || (prevG > 0.0 && g < 0.0)) {
                     double root = bisectAlong(curve, hit, (i - 1) / (double) HIT_SAMPLES, tt, prevG);
-                    bestHere = Math.min(bestHere, coverage(curve, hit, root, halfWidth, height));
+                    bestHere = Math.min(bestHere, coverage(curve, hit, root, halfWidth, height, curve.deckOffset(t.width())));
                 }
                 prevG = g;
             }

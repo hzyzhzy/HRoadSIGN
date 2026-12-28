@@ -123,7 +123,7 @@ public final class RoadStore extends SavedData {
                 for (var p : section.originals().keySet()) if (occupied.contains(p)) reserved.add(p);
                 if (reserved.size() == n) { occupied.addAll(section.originals().keySet()); break; }
                 if (round >= 7) throw new IllegalArgumentException("路段交叠过密，请调整连接位置");
-        s = new RoadData.Segment(s.a(),s.b(),s.dirA(),s.dirB(),s.template(),s.bank(),s.radius(),s.gradeA(),s.gradeB(),true,reserved,s.rail(),s.replace(),s.projectedDeck());
+        s = new RoadData.Segment(s.a(),s.b(),s.dirA(),s.dirB(),s.template(),s.bank(),s.radius(),s.gradeA(),s.gradeB(),true,reserved,s.rail(),s.replace(),s.projectedDeck(),s.gridAligned());
                 entry.setValue(s);
             }
         }
@@ -136,7 +136,7 @@ public final class RoadStore extends SavedData {
         if(s==null || !s.a().equals(a))throw new IllegalArgumentException("请按已有路段的起点、终点顺序选择");
         var changed=new LinkedHashMap<>(segments);
         changed.put(key,new RoadData.Segment(a,b,s.dirA(),s.dirB(),s.template(),s.bank(),s.radius(),
-                s.gradeA(),s.gradeB(),true,s.reserved(),path,s.replace(),s.projectedDeck()));
+                s.gradeA(),s.gradeB(),true,s.reserved(),path,s.replace(),s.projectedDeck(),s.gridAligned()));
         RoadData.encode(new RoadData.Snapshot(version,java.util.List.copyOf(templates.values()),java.util.List.copyOf(changed.values())));
         segments=changed;
     }
@@ -399,7 +399,7 @@ public final class RoadStore extends SavedData {
                     target ? checkedRadius : segment.radius(),
                     atA ? checkedGrade : segment.gradeA(),
                     atB ? checkedGrade : segment.gradeB(),segment.singleCells(),segment.reserved(),segment.rail(),
-                    target ? replace : segment.replace(),segment.projectedDeck()));
+                    target ? replace : segment.replace(),segment.projectedDeck(),segment.gridAligned()));
         }
         LinkedHashMap<BlockPos, RoadData.Endpoint> nextNodes = new LinkedHashMap<>(nodes);
         nextNodes.put(pn, new RoadData.Endpoint(endpoint.dir(), checkedGrade));

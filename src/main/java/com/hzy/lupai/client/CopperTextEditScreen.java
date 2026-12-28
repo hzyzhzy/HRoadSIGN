@@ -28,6 +28,7 @@ public class CopperTextEditScreen extends Screen {
     private int colorValue = COLORS[0];
     private float thickness = 1f, size = 1.5f;
     private boolean glow;
+    private boolean vertical;
     private float reflection = 1f, highlightWidth = 1f, brightness = 1f;
     private int dragSlider = -1;
     private static final String[] SLIDER_LABELS = {"镜面反射度", "高光宽度", "底色明暗"};
@@ -35,7 +36,7 @@ public class CopperTextEditScreen extends Screen {
     private static final float[] SLIDER_MAX = {2f, 3f, 1.5f};
     private EditBox textBox;
     private EditBox fontSearch;
-    private Button bFontDrop, bColorPrev, bColorNext, bThickMinus, bThickPlus, bSizeMinus, bSizePlus, bGlow;
+    private Button bFontDrop, bColorPrev, bColorNext, bThickMinus, bThickPlus, bSizeMinus, bSizePlus, bGlow, bVertical;
     private boolean fontMenuOpen;
     private boolean fontDragging;
     private int fontScroll;
@@ -53,7 +54,7 @@ public class CopperTextEditScreen extends Screen {
     }
 
     private CopperTextConfig cfg() {
-        return new CopperTextConfig(text, fontName, colorValue, thickness, size, glow, reflection, highlightWidth, brightness);
+        return new CopperTextConfig(text, fontName, colorValue, thickness, size, glow, reflection, highlightWidth, brightness, vertical);
     }
 
     @Override
@@ -63,7 +64,7 @@ public class CopperTextEditScreen extends Screen {
             first = false;
             CopperTextConfig c = e.config();
             text = c.text(); fontName = c.font(); colorValue = c.color(); thickness = c.thickness(); size = c.size(); glow = c.glow();
-            reflection = c.reflection(); highlightWidth = c.highlightWidth(); brightness = c.brightness();
+            reflection = c.reflection(); highlightWidth = c.highlightWidth(); brightness = c.brightness(); vertical = c.vertical();
         }
         fonts.clear();
         FontLibrary.warmUp();
@@ -95,6 +96,8 @@ public class CopperTextEditScreen extends Screen {
         bColorNext = addRenderableWidget(Button.builder(Component.literal("›"), b -> cycleColor(1)).bounds(x + 176, y, 26, 18).build());
         bThickMinus = addRenderableWidget(Button.builder(Component.literal("−0.5"), b -> stepThickness(-.5f)).bounds(x + 310, y, 42, 18).build());
         bThickPlus = addRenderableWidget(Button.builder(Component.literal("＋0.5"), b -> stepThickness(.5f)).bounds(x + 358, y, 42, 18).build());
+        bVertical = addRenderableWidget(Button.builder(Component.literal(""), b -> { vertical = !vertical; apply(); })
+                .bounds(x + 404, y, Math.max(1, right - (x + 404)), 18).build());
         y += 28;
         bSizeMinus = addRenderableWidget(Button.builder(Component.literal("−0.5格"), b -> stepSize(-.5f)).bounds(x + 92, y, 58, 18).build());
         bSizePlus = addRenderableWidget(Button.builder(Component.literal("＋0.5格"), b -> stepSize(.5f)).bounds(x + 156, y, 58, 18).build());
@@ -167,7 +170,7 @@ public class CopperTextEditScreen extends Screen {
         CopperTextConfig c = cfg();
         e.apply(c);
         CopperTextNet.send(new CopperTextNet.Set(pos, c.text(), c.font(), c.color(), c.thickness(), c.size(), c.glow(),
-                c.reflection(), c.highlightWidth(), c.brightness()));
+                c.reflection(), c.highlightWidth(), c.brightness(), c.vertical()));
         CopperTextTextures.ensure(c);
         refresh();
         updateCamera();
@@ -175,6 +178,7 @@ public class CopperTextEditScreen extends Screen {
 
     private void refresh() {
         if (bGlow != null) bGlow.setMessage(Component.literal("夜间发光：" + (glow ? "开" : "关")));
+        if (bVertical != null) bVertical.setMessage(Component.literal("文字方向：" + (vertical ? "竖排" : "横排")));
         if (bFontDrop != null) {
             String f = fontName == null || fontName.isEmpty() ? FontLibrary.BUILTIN : fontName;
             bFontDrop.setMessage(Component.literal("字体：" + this.font.plainSubstrByWidth(f, 130) + " ▾"));

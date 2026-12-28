@@ -200,7 +200,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                        MultiBufferSource buf, int light, int overlay) {
         ensureModels();
         syncLiveLevel();
-        NearLodTracker.mark(NearLodTracker.Kind.SIGN, be.getBlockPos());
+        var region = com.hzy.lupai.block.RegionalSignBlock.style(be.getBlockState());
         // 记进远景索引：区块卸载后 afterEntities 那边还要靠它画低模
         SignLodIndex.remember(be);
         BlockState state = be.getBlockState();
@@ -226,7 +226,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                     : ratioModel("big_" + ratioTag(ratioL) + ".obj");
             if (model == null) model = bigModel;
         } else {
-            model = big ? bigModel : smallModel;
+            model = big ? bigModel : smallModelFor(be);
         }
         if (model == null) return;
 
@@ -307,7 +307,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         int textHash = be.getCustomText().hashCode();
         String sig = be.textureSignature(revision, textHash);
         if (sig == null) {
-            sig = (big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
+            sig = (region != null ? region.id : big ? "big" : "small") + "|" + theme + "|" + be.getRoadName()
                     + "|" + be.getRoadEn() + "|" + be.getCacheKey() + "|" + facing
                     + "|p" + be.getPosterIndex() + "|" + be.getPosterName()
                     + "|p2" + be.getPosterIndex2() + "|" + be.getPosterName2()
@@ -377,7 +377,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
             }
         }
 
-        final ResourceLocation panelLoc = loc;
+        final ResourceLocation panelLoc = PlateFinish.face(be, 0, loc);
         // 双面海报牌右侧牌面（m_panel_r）的贴图：没选图就回退成左图
         // 必须带 sig 缓存判断 —— 否则每帧都调 bigTexture（会刷「POSTER 诊断」日志、白算）
         ResourceLocation locR = null;
@@ -403,10 +403,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 }
             }
         }
-        final ResourceLocation panelLocR = (locR != null) ? locR : panelLoc;
+        final ResourceLocation panelLocR = poster2Kind ? PlateFinish.face(be, 1, locR != null ? locR : loc) : panelLoc;
         // VBO 优化（与红绿灯灯箱同一套）：整块路牌（模型 + 出口牌 + 竖杆延伸）烘成静态 VertexBuffer，
         // 帧末在 AFTER_BLOCK_ENTITIES 用 BER 的 pose（view×方块）矩阵 drawWithShader。
         // 贴图/比例/出口编号/光照任一变化 → 签名变 → 只重建这一块牌；异常自动走下面逐顶点。
+        NearLodTracker.mark(NearLodTracker.Kind.SIGN, bp);
         if (SignVbo.trySubmit(be, light, pose, model, panelLoc, panelLocR,
                 poster2Kind, posterKind, facing, ratioL, ratioR)) {
             return;
@@ -428,7 +429,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
         // light 用真实世界光照（不要 FULL_BRIGHT，否则阴天/夜里也发亮）
         ObjModel geometry = model;
         java.util.function.Function<String, ResourceLocation> texture = mat ->
-                mat != null && mat.contains("metal") ? METAL_TEX :
+                mat != null && mat.contains("metal") ? metalFor(be) :
                 mat != null && mat.contains("panel_r") ? panelLocR : panelLoc;
         if (!TrafficLightRenderer.shadowPassNow() || !StaticObjMesh.draw(geometry, pose, light, false, panelLoc, panelLocR,
                 target -> geometry.render(new PoseStack(), target, 1f, light, texture))) {
@@ -606,11 +607,11 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
     static ResourceLocation exitBadgeTex(SignBlockEntity be, int side, String code) {
         String key = "exitbadge|" + be.getBlockPos().asLong() + "|" + side + "|" + code;
         ResourceLocation cached = TEX.get(key);
-        if (cached != null) return cached;
+        if (cached != null) return PlateFinish.face(be, 100 + side, cached);
         BufferedImage img = SignDataProvider.exitBadgeTexture(be, side);
         if (img == null) return null;
         ResourceLocation loc = upload(key, img);
-        return loc;
+        return PlateFinish.face(be, 100 + side, loc);
     }
 
     /**
@@ -663,6 +664,17 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 }
             }
         }
+    }
+
+    private static final ResourceLocation US_METAL = new ResourceLocation(Lupai.MOD_ID, "textures/sign/metal_us.png");
+    static ResourceLocation metalFor(SignBlockEntity be) {
+        return be.getBlockState().is(com.hzy.lupai.block.ModBlocks.SMALL_US.get()) ? US_METAL : METAL_TEX;
+    }
+
+    static ObjModel smallModelFor(SignBlockEntity be) {
+        ensureModels();
+        var style = com.hzy.lupai.block.RegionalSignBlock.style(be.getBlockState());
+        return style == null ? smallModel : ratioModel(style.id + ".obj");
     }
 
     public static ObjModel modelFor(boolean big) {
@@ -732,6 +744,7 @@ public class SignRenderer implements BlockEntityRenderer<SignBlockEntity> {
                 if (pixels != null && pixels.getWidth() == w && pixels.getHeight() == h) {
                     copyPixels(img, pixels);
                     dt.upload();
+                    PlateFinish.changed(cur.location);
                     clearLivePoster(pos, 1 - s);
                     return;
                 }

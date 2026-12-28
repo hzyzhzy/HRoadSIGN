@@ -42,8 +42,9 @@ public class WarningSignRenderer implements BlockEntityRenderer<WarningSignBlock
         pose.translate(0.5, 0.0, 0.5);
         pose.mulPose(Axis.YP.rotationDegrees(180f - dir.toYRot()));
 
+        ResourceLocation faceTex = PlateFinish.face(be, 0, TEX);
         for (int layer = 0; layer <= 1; layer++) {
-            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(layer == 0 ? TEX : METAL));
+            VertexConsumer vc = buf.getBuffer(RenderType.entityCutoutNoCull(layer == 0 ? faceTex : METAL));
             renderLayer(layer, vc, pose, packedLight, packedOverlay);
         }
         pose.popPose();

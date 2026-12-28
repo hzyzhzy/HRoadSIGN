@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"lupai:block/sign_small_jp"},"facing=east":{"model":"lupai:block/sign_small_jp","y":90},"facing=south":{"model":"lupai:block/sign_small_jp","y":180},"facing=west":{"model":"lupai:block/sign_small_jp","y":270}}}

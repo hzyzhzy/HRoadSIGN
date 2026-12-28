@@ -208,18 +208,10 @@ public final class SmallSignPainter {
 
         // 4) 写路名（ink 顶部对齐原字形顶部）
         if (name != null && !name.isEmpty()) {
-            double[] cxs = positions(name.length());
-            int inkTop = (tBot >= 0) ? tTop : Math.max(0, yLimit - CN_INK_H - 20);
-            for (int i = 0; i < name.length(); i++) {
-                Shape s = glyphShape(name.charAt(i), CN_INK_H);
-                if (s == null) continue;
-                g.setColor(Color.WHITE);
-                AffineTransform old = g.getTransform();
-                // 底部对齐 -> 传的是「原字底部」的 y
-                g.translate(cxs[i] - CN_INK_H / 2.0, inkTop + CN_INK_H);
-                g.fill(s);
-                g.setTransform(old);
-            }
+            int inkTop = tBot >= 0 ? tTop : Math.max(0, yLimit - CN_INK_H - 20);
+            g.setColor(Color.WHITE);
+            NameLine.draw(g, name, TEXT_CX, inkTop, 2 * Math.min(TEXT_CX - SAFE_X0, SAFE_X1 - TEXT_CX),
+                    CN_INK_H, null, cnFont, fallbackFont);
         }
 
         // 5) 写英文（白条内，居中）
@@ -227,7 +219,7 @@ public final class SmallSignPainter {
             Shape s = lineShape(en);
             Rectangle2D b = s.getBounds2D();
             if (b.getHeight() > 0) {
-                double sc = Math.min(1.0, (SAFE_X1 - SAFE_X0 - 20) / Math.max(1, b.getWidth()));
+                double sc = Math.min(1.0, Math.min((SAFE_X1 - SAFE_X0 - 20) / Math.max(1, b.getWidth()), (sy1 - sy0 + 1) / b.getHeight()));
                 AffineTransform old = g.getTransform();
                 g.translate(TEXT_CX - b.getWidth() * sc / 2.0 - b.getX() * sc,
                         sy0 + ((sy1 - sy0 + 1) - b.getHeight() * sc) / 2.0 - b.getY() * sc);

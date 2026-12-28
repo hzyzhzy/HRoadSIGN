@@ -151,6 +151,8 @@ public class SignEditScreen extends Screen {
                     : (int) (previewH * canvasW() / canvasH());
         }
 
+        if (isSmall()) previewW = Math.min(width - 24, Math.max(284, previewW));
+
         // 操作区两行：
         // 第一行 [自动获取] [编辑：正面/背面]
         // 第二行 [输入框 ............] [应用]
@@ -202,23 +204,19 @@ public class SignEditScreen extends Screen {
             }).bounds(pvX() + 206, barY, 84, 18).build());
         }
 
+        EditBox previous = input;
         input = new EditBox(this.font, pvX(), barY + 22,
-                Math.max(80, previewW - 78), 18, Component.literal("文字"));
+                Math.max(80, previewW - 108), 18, Component.literal("文字"));
         input.setMaxLength(120);
-        input.setHint(Component.literal("点牌面文字框 → 随便输（中英都行）→ 回车"));
+        if (previous != null) {
+            input.setValue(previous.getValue());
+            input.moveCursorTo(previous.getCursorPosition());
+        } else if (isSmall() && sbe != null && sbe.isManualEdit()) {
+            input.setValue(currentText(smallSide == 0 ? "small_front" : "small_back"));
+        }
+        input.setHint(Component.literal("输入文字后按回车"));
         addRenderableWidget(input);
 
-        // 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 '?'），但粘贴不受影响。
-        addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
-            try {
-                Object o = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
-                        .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
-                if (o != null) input.setValue(String.valueOf(o));
-            } catch (Throwable ignored) {
-            }
-        }).bounds(pvX() + 226, barY, 72, 18).build());
-
-        // 中文输入法在 MC 的 EditBox 里打不出字（IME 逐字变 '?'，实测存进 NBT 就是 "????"）。
         // 粘贴走的是剪贴板字符串，不经过 GLFW 的 char 回调，中文原样保留。
         addRenderableWidget(Button.builder(Component.literal("粘贴"), b -> {
             try {
@@ -230,10 +228,10 @@ public class SignEditScreen extends Screen {
                 }
             } catch (Throwable ignored) {
             }
-        }).bounds(pvX() + 226, barY, 72, 18).build());
+        }).bounds(pvX() + previewW - 104, barY + 22, 50, 18).build());
 
         addRenderableWidget(Button.builder(Component.literal("应用"), b -> applyInput())
-                .bounds(pvX() + previewW - 74, barY + 22, 74, 18).build());
+                .bounds(pvX() + previewW - 50, barY + 22, 50, 18).build());
 
         // 关闭放标题栏右边，不再跟操作区抢位置
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
@@ -252,7 +250,8 @@ public class SignEditScreen extends Screen {
     /** 字体按钮上显示的字：内置就写「内置」，否则截断显示字体名 */
     private Component fontText(SignBlockEntity sbe) {
         String f = sbe == null ? "" : sbe.getFontFamily();
-        if (FontLibrary.isBuiltin(f)) return Component.literal("字体：内置");
+        if (FontLibrary.isBuiltin(f)) return Component.literal(sbe != null && sbe.getBlockState().getBlock() instanceof com.hzy.lupai.block.RegionalSignBlock
+                ? "选择字体：地区默认" : "选择字体：内置");
         String shortName = f.length() > 5 ? f.substring(0, 5) + "…" : f;
         return Component.literal((FontLibrary.exists(f) ? "字体：" : "§c字体：") + shortName);
     }
@@ -487,18 +486,17 @@ public class SignEditScreen extends Screen {
         tiltY += (Math.max(-TILT_MAX, Math.min(TILT_MAX, tyTo)) - tiltY) * 0.22f;
         tiltX += (Math.max(-TILT_MAX, Math.min(TILT_MAX, txTo)) - tiltX) * 0.22f;
 
-        var model = SignRenderer.modelFor(false);
+        var style = com.hzy.lupai.block.RegionalSignBlock.style(sbe.getBlockState());
+        var model = SignRenderer.smallModelFor(sbe);
         if (model == null) return;
-        java.awt.image.BufferedImage tex = SignDataProvider.smallTexture(sbe, sbe.getTheme());
-        if (tex == null) return;
-        // key 必须含内容快照，否则永远是第一次那张图
-        net.minecraft.resources.ResourceLocation panel = SignRenderer.uploadPublic(
-                "gui_panel_" + pos.asLong() + "_" + uploadedFor, tex);
-        net.minecraft.resources.ResourceLocation metal = SignRenderer.metalTex();
+        if (previewTex == null) return;
+        net.minecraft.resources.ResourceLocation panel = previewTex;
+        net.minecraft.resources.ResourceLocation metal = SignRenderer.metalFor(sbe);
 
         Minecraft mc = Minecraft.getInstance();
         // 小牌模型包围盒：宽 1.8、高 3.2（含底座）、深 0.4 —— 按高度铺满 85% 的预览区
-        float scale = (float) (previewH * 0.85 / 3.2) * smallZoom;
+        float scale = style == null ? (float) (previewH * 0.85 / 3.2) * smallZoom
+                : Math.min(previewH * .86f / 2.8f, previewW * .87f / 2.1f) * Math.min(1.09f, smallZoom);
 
         var pose = new com.mojang.blaze3d.vertex.PoseStack();
         pose.translate(x + previewW / 2.0, y + previewH / 2.0, 200.0);
@@ -515,7 +513,8 @@ public class SignEditScreen extends Screen {
         // 负 Y 缩放已经把模型上下翻过来了：模型中心 y=1.1 会跑到屏幕上方，
         // 所以要再减 1.1 把它拉回预览区正中（写 +1.1 会把整块牌顶出屏幕上沿，
         // 只剩底座留在画面里 —— 实测就是这个现象）。
-        pose.translate(0f, -1.1f, 0f);
+        if (style == null) pose.translate(0f, -1.1f, 0f);
+        else pose.translate(-style.x, -1.34f, 0f);
 
         // 关键：把模型裁在预览区里，否则它会盖到下面的按钮条上
         g.enableScissor(x, y, x + previewW, y + previewH);
@@ -665,16 +664,22 @@ public class SignEditScreen extends Screen {
 
         String tip;
         if (isSmall()) {
-            tip = "小牌：先切「正面 / 背面」，再在下面输入（可写 中文|English）";
+            var style = sbe == null ? null : com.hzy.lupai.block.RegionalSignBlock.style(sbe.getBlockState());
+            tip = style == null ? "先选正反面，输入 中文|English" : switch (style) {
+                case JP -> "路名|罗马字|都道编号（可省略）";
+                case HK -> "路名|英文|左门牌段|右门牌段";
+                case US -> "英文街名，例如 Madison Ave";
+                case SH -> "路名，方向按牌面自动确定";
+            };
         } else {
             tip = selected == null ? "点牌面上的文字框选中槽位"
                     : "已选中：" + LABELS.get(selected) + "   （点空白处取消）";
         }
-        g.drawString(this.font, tip, x - 4, y - 10, 0xBFD7FF);
-        if (sbe != null && sbe.isManualEdit()) {
-            g.drawString(this.font, "· 手动编辑中，牌面不再随路网更新",
-                    x + 200, y - 10, 0xFFC24B);
-        }
+        boolean manual = sbe != null && sbe.isManualEdit();
+        String status = "手动：不跟随路网";
+        int statusWidth = manual ? font.width(status) + 8 : 0;
+        g.drawString(font, font.plainSubstrByWidth(tip, previewW - statusWidth), x, y - 10, 0xBFD7FF);
+        if (manual) g.drawString(font, status, x + previewW - font.width(status), y - 10, 0xFFC24B);
 
         // 底部操作条衬底
         int barY = y + previewH + 8;

@@ -149,6 +149,7 @@ public final class SignLodIndex {
             case POSTER2 -> Kind.POSTER2;
             default -> Kind.SMALL;
         };
+        if (kind == Kind.SMALL) flags = sb instanceof com.hzy.lupai.block.RegionalSignBlock r ? r.style.code << 12 : 0;
         remember(be, kind, be.getFacing(), flags, 0);
     }
 

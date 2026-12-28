@@ -22,11 +22,12 @@ public class LampPlacerScreen extends Screen {
         String lampId = CityLampSpec.PLACER_LAMP_IDS[0];
         Direction headDir;
         int spacing = 8;
+        int count = 8;
         boolean clearBox, hideAd;
         String poster = "";
         Saved copy() {
             Saved s = new Saved();
-            s.lampId = lampId; s.headDir = headDir; s.spacing = spacing; s.clearBox = clearBox;
+            s.lampId = lampId; s.headDir = headDir; s.spacing = spacing; s.count = count; s.clearBox = clearBox;
             s.hideAd = hideAd; s.poster = poster;
             return s;
         }
@@ -37,15 +38,17 @@ public class LampPlacerScreen extends Screen {
     private String lampId;
     private Direction headDir;
     private int spacing;
+    private int count;
     private boolean clearBox, hideAd;
     private String poster;
     private String status = "";
     private boolean statusError;
 
     private int cardX, cardY, cardW, cardH, pvX, pvY, pvW, pvH, rx, rw;
-    private EditBox spacingBox;
+    private EditBox spacingBox, countBox;
+    private int lampRowY, dirRowY, spacingRowY, countRowY, posterRowY, undoRowY;
     private final Button[] directionButtons = new Button[4];
-    private Button lampPrev, lampNext, clearButton, posterButton, posterClearButton, hideButton;
+    private Button lampPrev, lampNext, clearButton, posterButton, posterClearButton, hideButton, undoButton;
     private float tiltY, tiltX;
 
     public static void open(BlockPos anchor, Direction travelDir) {
@@ -60,6 +63,7 @@ public class LampPlacerScreen extends Screen {
         lampId = s.lampId == null ? CityLampSpec.PLACER_LAMP_IDS[0] : s.lampId;
         if (java.util.Arrays.asList(CityLampSpec.PLACER_LAMP_IDS).indexOf(lampId) < 0) lampId = CityLampSpec.PLACER_LAMP_IDS[0];
         spacing = Math.max(1, Math.min(64, s.spacing));
+        count = Math.max(1, Math.min(LampPlacerNet.MAX_BATCH, s.count));
         clearBox = s.clearBox;
         hideAd = s.hideAd;
         poster = s.poster == null ? "" : s.poster;
@@ -89,7 +93,7 @@ public class LampPlacerScreen extends Screen {
     @Override
     protected void init() {
         cardW = Math.min(900, Math.max(580, this.width - 28));
-        cardH = Math.min(520, Math.max(360, this.height - 20));
+        cardH = Math.min(520, Math.max(420, this.height - 20));
         cardX = (this.width - cardW) / 2;
         cardY = (this.height - cardH) / 2;
         pvX = cardX + 18;
@@ -98,12 +102,14 @@ public class LampPlacerScreen extends Screen {
         pvH = cardH - 32;
         rx = pvX + pvW + 20;
         rw = cardX + cardW - 18 - rx;
-        int y = cardY + 44;
+        int row = cardY + 40;
+        lampRowY = row;
         lampPrev = addRenderableWidget(Button.builder(Component.literal("‹"), b -> cycleLamp(-1))
-                .bounds(rx, y + 10, 28, 20).build());
+                .bounds(rx + rw - 60, row, 28, 20).build());
         lampNext = addRenderableWidget(Button.builder(Component.literal("›"), b -> cycleLamp(1))
-                .bounds(rx + rw - 28, y + 10, 28, 20).build());
-        y += 40;
+                .bounds(rx + rw - 28, row, 28, 20).build());
+        row += 30;
+        dirRowY = row;
         int gap = 6;
         int dw = (rw - gap * 3) / 4;
         for (int i = 0; i < 4; i++) {
@@ -112,39 +118,51 @@ public class LampPlacerScreen extends Screen {
                 headDir = d;
                 status = "";
                 refresh();
-            }).bounds(rx + i * (dw + gap), y + 10, dw, 20).build());
+            }).bounds(rx + i * (dw + gap), row + 18, dw, 20).build());
         }
-        y += 40;
-        spacingBox = new EditBox(this.font, rx + rw - 64, y + 1, 64, 18, Component.literal("摆放间隔"));
+        row += 46;
+        spacingRowY = row;
+        spacingBox = new EditBox(this.font, rx + rw - 64, row + 1, 64, 18, Component.literal("摆放间隔"));
         spacingBox.setMaxLength(2);
         spacingBox.setFilter(s -> s.matches("\\d{0,2}"));
         spacingBox.setValue(String.valueOf(spacing));
         addRenderableWidget(spacingBox);
-        y += 28;
+        row += 26;
+        countRowY = row;
+        countBox = new EditBox(this.font, rx + rw - 52, row + 1, 52, 18, Component.literal("摆放路灯个数"));
+        countBox.setMaxLength(2);
+        countBox.setFilter(s -> s.matches("\\d{0,2}"));
+        countBox.setValue(String.valueOf(count));
+        addRenderableWidget(countBox);
+        row += 28;
         clearButton = addRenderableWidget(Button.builder(Component.literal("拆掉包围盒内方块"), b -> {
             clearBox = !clearBox;
             refresh();
-        }).bounds(rx, y, rw, 22).build());
-        y += 32;
+        }).bounds(rx, row, rw, 20).build());
+        row += 26;
+        posterRowY = row;
+        int hideW = 112, clearW = 70;
+        int posterW = Math.max(60, rw - hideW - clearW - gap * 2);
         posterButton = addRenderableWidget(Button.builder(Component.literal("选择广告图片…"), b -> openPosterPicker())
-                .bounds(rx, y + 10, Math.max(96, rw - 80), 20).build());
+                .bounds(rx, row + 18, posterW, 20).build());
         posterClearButton = addRenderableWidget(Button.builder(Component.literal("恢复默认"), b -> {
             poster = "";
             refresh();
-        }).bounds(rx + rw - 74, y + 10, 74, 20).build());
-        y += 36;
+        }).bounds(rx + rw - hideW - gap - clearW, row + 18, clearW, 20).build());
         hideButton = addRenderableWidget(Button.builder(Component.literal("不显示广告牌"), b -> {
             hideAd = !hideAd;
             refresh();
-        }).bounds(rx, y, rw, 22).build());
-        int by = cardY + cardH - 42;
-        int startW = 158, saveW = 166;
-        int startX = cardX + cardW - 18 - startW;
-        int saveX = startX - 10 - saveW;
+        }).bounds(rx + rw - hideW, row + 18, hideW, 20).build());
+        row += 46;
+        undoRowY = row;
+        undoButton = addRenderableWidget(Button.builder(Component.literal("撤销上次批量摆放（恢复覆盖）"), b -> undoLast())
+                .bounds(rx, row, rw, 22).build());
+        int by = cardY + cardH - 40;
+        int half = (rw - 8) / 2;
         addRenderableWidget(Button.builder(Component.literal("保存选项并退出"), b -> saveAndExit())
-                .bounds(saveX, by, saveW, 26).build());
+                .bounds(rx, by, half, 24).build());
         addRenderableWidget(Button.builder(Component.literal("立刻开始摆放"), b -> startPlacing())
-                .bounds(startX, by, startW, 26).build());
+                .bounds(rx + half + 8, by, rw - half - 8, 24).build());
         refresh();
     }
 
@@ -187,36 +205,67 @@ public class LampPlacerScreen extends Screen {
         }
     }
 
+    private boolean readCount() {
+        try {
+            int n = Integer.parseInt(countBox.getValue().trim());
+            if (n < 1 || n > LampPlacerNet.MAX_BATCH) throw new NumberFormatException();
+            count = n;
+            return true;
+        } catch (Exception e) {
+            status = "摆放路灯个数请输入 1–" + LampPlacerNet.MAX_BATCH + " 的整数";
+            statusError = true;
+            return false;
+        }
+    }
+
+    private String totalLengthText() {
+        try {
+            int n = Integer.parseInt(countBox.getValue().trim());
+            int sp = Integer.parseInt(spacingBox.getValue().trim());
+            if (n < 1 || n > LampPlacerNet.MAX_BATCH || sp < 1 || sp > 64) return "总长：--";
+            return "总长：" + ((long) (n - 1) * sp + 1) + " 格";
+        } catch (Exception e) {
+            return "总长：--";
+        }
+    }
+
     private void remember() {
         Saved s = new Saved();
-        s.lampId = lampId; s.headDir = headDir; s.spacing = spacing; s.clearBox = clearBox;
+        s.lampId = lampId; s.headDir = headDir; s.spacing = spacing; s.count = count; s.clearBox = clearBox;
         s.hideAd = hideAd; s.poster = poster;
         lastSaved = s;
     }
 
     private void saveAndExit() {
         if (!readSpacing()) return;
+        if (!readCount()) return;
         remember();
         onClose();
     }
 
     private void startPlacing() {
         if (!readSpacing()) return;
+        if (!readCount()) return;
         remember();
         boolean ad = isAdLamp();
         LampPlacerNet.CHANNEL.sendToServer(new LampPlacerNet.PlaceRow(anchor, lampId, actualFacing(), travelDir,
-                spacing, clearBox, ad ? poster : "", ad && hideAd));
+                spacing, count, clearBox, ad ? poster : "", ad && hideAd));
+        onClose();
+    }
+
+    private void undoLast() {
+        LampPlacerNet.CHANNEL.sendToServer(new LampPlacerNet.UndoLast());
         onClose();
     }
 
     private void renderPreview(GuiGraphics g, int mouseX, int mouseY) {
         float targetY = 0, targetX = 0;
         if (mouseX >= pvX && mouseX < pvX + pvW && mouseY >= pvY && mouseY < pvY + pvH) {
-            targetY = (mouseX - (pvX + pvW / 2f)) / (pvW / 2f) * 0.42f;
-            targetX = (mouseY - (pvY + pvH / 2f)) / (pvH / 2f) * 0.16f;
+            targetY = (mouseX - (pvX + pvW / 2f)) / (pvW / 2f) * 0.88f;
+            targetX = (mouseY - (pvY + pvH / 2f)) / (pvH / 2f) * 0.38f;
         }
-        tiltY += (Math.max(-0.42f, Math.min(0.42f, targetY)) - tiltY) * 0.2f;
-        tiltX += (Math.max(-0.16f, Math.min(0.16f, targetX)) - tiltX) * 0.2f;
+        tiltY += (Math.max(-0.88f, Math.min(0.88f, targetY)) - tiltY) * 0.2f;
+        tiltX += (Math.max(-0.38f, Math.min(0.38f, targetX)) - tiltX) * 0.2f;
         float availW = pvW - 24f, availH = pvH - 62f;
         float cx = pvX + pvW / 2f, cy = pvY + 36f + availH / 2f;
         float h = LampPreviewRenderer.previewHeight(lampId), w = LampPreviewRenderer.previewWidth(lampId);
@@ -252,28 +301,24 @@ public class LampPlacerScreen extends Screen {
         LupaiUi.outline(g, pvX, pvY, pvX + pvW, pvY + pvH, 12, 0x443B5266);
         g.drawString(this.font, "灯杆预览", pvX + 12, pvY + 10, 0xFFF2F7FC);
         g.drawString(this.font, lampName(lampId), pvX + 12, pvY + pvH - 19, 0xFF8ED4FF);
-        g.drawString(this.font, "移动鼠标 · 轻微旋转", pvX + pvW - 12 - this.font.width("移动鼠标 · 轻微旋转"), pvY + pvH - 19, 0xFF7890A3);
+        g.drawString(this.font, "移动鼠标 · 旋转预览", pvX + pvW - 12 - this.font.width("移动鼠标 · 旋转预览"), pvY + pvH - 19, 0xFF7890A3);
         renderPreview(g, mouseX, mouseY);
 
         int rx2 = rx + rw;
-        int y = cardY + 18;
-        g.drawString(this.font, "路灯批量摆放", rx, y, 0xFFFFFFFF);
-        y = cardY + 44;
-        g.drawString(this.font, "路灯选择（" + (lampIndex() + 1) + " / " + CityLampSpec.PLACER_LAMP_IDS.length + "）", rx, y, 0xFFA9C3D7);
-        g.drawCenteredString(this.font, lampName(lampId), rx + rw / 2, y + 16, 0xFFFFFFFF);
-        y += 40;
-        g.drawString(this.font, "摆放方向（灯头指向）  ·  默认：玩家左侧", rx, y, 0xFFA9C3D7);
-        y += 40;
-        g.drawString(this.font, "摆放间隔（1–64 格）", rx, y + 5, 0xFFA9C3D7);
-        y += 28;
-        // clearButton occupies this row; note drawn below
-        y += 32;
+        g.drawString(this.font, "路灯批量摆放", rx, cardY + 18, 0xFFFFFFFF);
+        g.drawString(this.font, "路灯选择（" + (lampIndex() + 1) + " / " + CityLampSpec.PLACER_LAMP_IDS.length + "）", rx, lampRowY + 6, 0xFFA9C3D7);
+        g.drawCenteredString(this.font, lampName(lampId), rx + rw / 2, lampRowY + 6, 0xFFFFFFFF);
+        g.drawString(this.font, "摆放方向（灯头指向）  ·  默认：玩家左侧", rx, dirRowY + 5, 0xFFA9C3D7);
+        g.drawString(this.font, "摆放间隔（1–64 格）", rx, spacingRowY + 6, 0xFFA9C3D7);
+        g.drawString(this.font, "摆放路灯个数", rx, countRowY + 6, 0xFFA9C3D7);
+        String total = totalLengthText();
+        g.drawString(this.font, total, rx + rw - 52 - 8 - this.font.width(total), countRowY + 6, 0xFF8ED4FF);
         if (isAdLamp()) {
             String shown = poster.isEmpty() ? "默认广告图" : "已选：" + poster;
             if (shown.length() > 24) shown = shown.substring(0, 23) + "…";
-            g.drawString(this.font, "广告图片  ·  " + shown, rx, y, 0xFFA9C3D7);
+            g.drawString(this.font, "广告图片  ·  " + shown, rx, posterRowY + 5, 0xFFA9C3D7);
         } else {
-            g.drawString(this.font, "广告设置：该款路灯没有广告屏", rx, y + 12, 0xFF7890A3);
+            g.drawString(this.font, "广告设置：该款路灯没有广告屏", rx, posterRowY + 5, 0xFF7890A3);
         }
         int footY = cardY + cardH - 64;
         if (!status.isEmpty()) g.drawString(this.font, status, rx, footY, statusError ? 0xFFFF7777 : 0xFF8ED4FF);
@@ -282,6 +327,28 @@ public class LampPlacerScreen extends Screen {
             if (clearBox) g.drawString(this.font, "清理开启：其他路灯与灯珠会保留", rx, footY + 12, 0xFFFFC56B);
         }
         super.render(g, mouseX, mouseY, partial);
+        if (mouseX >= rx && mouseX <= rx + rw && mouseY >= spacingRowY - 2 && mouseY < spacingRowY + 24) {
+            drawSpacingTooltip(g, mouseX, mouseY);
+        }
+    }
+
+    private void drawSpacingTooltip(GuiGraphics g, int mouseX, int mouseY) {
+        String[] lines = {
+                "摆放间隔 n 格 = 相邻两个灯位的坐标差。",
+                "包含一侧端点方块：输入 n = 真实空隙 + 1。",
+                "例：间隔 8 格 → 两盏灯之间空 7 格。",
+                "N 盏灯含两端总长 = (N - 1) × n + 1 格。"
+        };
+        int w = 0;
+        for (String s : lines) w = Math.max(w, this.font.width(s));
+        int x = Math.min(this.width - w - 16, mouseX + 10);
+        int y = Math.max(4, Math.min(this.height - lines.length * 11 - 12, mouseY + 10));
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        LupaiUi.rr(g, x - 5, y - 5, x + w + 5, y + lines.length * 11 + 5, 6, 0xF0101418);
+        LupaiUi.outline(g, x - 5, y - 5, x + w + 5, y + lines.length * 11 + 5, 6, 0x8056717B);
+        for (int i = 0; i < lines.length; i++) g.drawString(this.font, lines[i], x, y + i * 11, i == 1 ? 0xFFFFD080 : 0xFFE8F0F6);
+        g.pose().popPose();
     }
 
     @Override
